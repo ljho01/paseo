@@ -16,11 +16,13 @@ import { NoProjectFolderIcon } from "@/components/icons/no-project-folder-icon";
 import GitBranch from "lucide-react-native/icons/git-branch";
 import GitPullRequest from "lucide-react-native/icons/git-pull-request";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { backdropFocusProps } from "@/components/ui/backdrop-focus";
 import { Modal } from "@/components/ui/modal";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { ProjectIconView } from "@/components/project-icon-view";
 import { StatusIcon } from "@/components/status-icon";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { useAppSettings, type WorkspaceTitleSource } from "@/hooks/use-settings";
 import { useCompactTimeAgo } from "@/hooks/use-time-ago";
@@ -244,6 +246,7 @@ export function WorkspaceSwitcherHud() {
       <Modal visible transparent animationType="none" onRequestClose={handleCancel}>
         <View style={styles.overlay}>
           <PressHighlight
+            {...backdropFocusProps}
             accessibilityRole="button"
             accessibilityLabel={t("common.actions.close")}
             style={styles.backdrop}
@@ -256,7 +259,7 @@ export function WorkspaceSwitcherHud() {
             accessibilityRole="menu"
             accessibilityLabel={t("workspaceSwitcher.title")}
             aria-activedescendant={activeRowId}
-            tabIndex={isWeb ? -1 : undefined}
+            tabIndex={usesDesktopPresentation ? -1 : undefined}
             style={styles.card}
           >
             <View style={styles.header}>
@@ -419,7 +422,7 @@ const WorkspaceSwitcherRow = memo(function WorkspaceSwitcherRow({
         accessibilityRole="menuitem"
         accessibilityState={accessibilityState}
         aria-selected={selected}
-        tabIndex={isWeb ? -1 : undefined}
+        tabIndex={usesDesktopPresentation ? -1 : undefined}
         testID={`workspace-switcher-row-${item.workspaceKey}`}
         onPress={handlePress}
         style={[styles.row, rowStateStyle]}

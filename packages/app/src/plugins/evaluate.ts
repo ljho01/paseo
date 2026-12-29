@@ -2,6 +2,8 @@ import { requirePluginText } from "@getpaseo/plugin/client/host";
 import type { createPluginHosts } from "./hosts";
 import { openExternalUrl } from "@/utils/open-external-url";
 import * as pluginUiRuntime from "./react-native/ui";
+import { annotationAdapter } from "./annotations/adapter";
+import { visualizeUi } from "./react-native/visualize";
 import { useRevealedText } from "@/hooks/use-revealed-text";
 import { useSettings } from "./settings/use-settings";
 import * as pluginSharedRuntime from "@getpaseo/plugin";
@@ -46,6 +48,7 @@ import type {
 } from "./types";
 import type { ComponentType } from "react";
 import { parsePluginIcon, parseSerializablePluginIcon } from "./icons";
+import { closeNativeAccess, limitReactNative } from "./native-access";
 import { parsePluginThemeContribution } from "./themes/palette";
 import { evaluatePluginSource } from "./uncaught-errors";
 import { createPluginShortcutRuntime, requireBareId } from "./shortcuts";
@@ -183,7 +186,7 @@ export function createPluginReactNativeRuntime(
 }
 
 const pluginReactNativeRuntime = createPluginReactNativeRuntime(
-  ReactNative as unknown as Record<string, unknown>,
+  limitReactNative(ReactNative as unknown as Record<string, unknown>),
 );
 
 export function runPluginClientBundle(
@@ -968,8 +971,10 @@ export function runPluginClientBundle(
       return trackButton(runtime.addHeaderButton(contribution));
     },
   };
-  const uiRuntime = { ...pluginUiRuntime, Shortcut: shortcutRuntime.Shortcut };
+  const uiRuntime = { ...pluginUiRuntime, ...visualizeUi(id), Shortcut: shortcutRuntime.Shortcut };
+  const annotation = annotationAdapter(installation, bundle, runtime.lifetimeSignal);
   const runtimeRequire = (name: string): unknown => {
+    if (annotation && name === "paseo:selection") return { install: annotation.install };
     // COMPAT(pluginReactNativeEntrypoint): added in v0.13.0, remove after 2027-04-20
     if (name === "@getpaseo/plugin/client/react-native") return pluginReactNativeCompatRuntime;
     if (name === "@getpaseo/plugin/client/ui") return uiRuntime;
@@ -997,7 +1002,8 @@ export function runPluginClientBundle(
     if (name === "zod") return Zod;
     throw new Error(`Module "${name}" is not available in plugin client code`);
   };
-  const factory = evaluatePluginSource(bundle, installation);
+  closeNativeAccess();
+  const factory = evaluatePluginSource(annotation?.source ?? bundle, installation);
   if (typeof factory !== "function")
     throw new Error(`Plugin ${id} client bundle is not executable`);
   const exports = factory(runtimeRequire);

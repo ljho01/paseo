@@ -3,14 +3,15 @@
 
 use std::sync::Arc;
 
-use paseo_ghostty_vt::{CharacterWidths, CursorStyle, Palette, Rgb, TerminalOptions};
+use paseo_ghostty_vt::{CharacterWidths, CursorStyle, Direction, Palette, Rgb, TerminalOptions};
 use rn_gpui_module::{log_error, ArrayBuffer, ModuleError};
 
 use crate::screen::Highlight;
 use crate::session::{ReportedModes, SessionRegistry, TerminalSession};
 use crate::{
-    shared_registry, InputModeChange, NativeGhosttyTerminalEvents, NativeGhosttyTerminalSpec,
-    SessionConfig, SessionConfigCharacterWidths, TerminalPalette,
+    shared_registry, ClipboardWrite, InputModeChange, NativeGhosttyTerminalEvents,
+    NativeGhosttyTerminalSpec, ProgramReply, SessionConfig, SessionConfigCharacterWidths,
+    TerminalPalette,
 };
 
 pub struct GhosttyTerminalModule {
@@ -50,7 +51,7 @@ impl GhosttyTerminalModule {
 impl NativeGhosttyTerminalSpec for GhosttyTerminalModule {
     fn new(events: NativeGhosttyTerminalEvents) -> Self {
         GhosttyTerminalModule {
-            registry: shared_registry().clone(),
+            registry: shared_registry(events.host()),
             events,
         }
     }
@@ -86,7 +87,22 @@ impl NativeGhosttyTerminalSpec for GhosttyTerminalModule {
     }
 
     fn write_output(&self, session_id: String, data: ArrayBuffer) {
-        self.with_session(session_id, |session| session.write(&data));
+        let Some(session) = self.registry.get(&session_id) else {
+            return;
+        };
+        let modes = session.write(&data);
+        if let Some(text) = session.take_clipboard_write() {
+            let session_id = session_id.clone();
+            self.events
+                .on_clipboard_write(ClipboardWrite { session_id, text });
+        }
+        if let Ok(data) = String::from_utf8(session.take_replies()) {
+            if !data.is_empty() {
+                let session_id = session_id.clone();
+                self.events.on_reply(ProgramReply { session_id, data });
+            }
+        }
+        self.report(session_id, modes);
     }
 
     fn replay_begin(&self, session_id: String) {
@@ -121,8 +137,40 @@ impl NativeGhosttyTerminalSpec for GhosttyTerminalModule {
         });
     }
 
+    fn set_scrollback(&self, session_id: String, lines: f64) {
+        self.with_session(session_id, |session| {
+            if let Err(error) = session.set_scrollback_lines(lines as usize) {
+                failed("setScrollback", error);
+            }
+            None
+        });
+    }
+
     fn clear(&self, session_id: String) {
         self.with_session(session_id, TerminalSession::clear);
+    }
+
+    fn find(&self, session_id: String, query: String, direction: String) {
+        let direction = match direction.as_str() {
+            "next" => Some(Direction::Newer),
+            "previous" => Some(Direction::Older),
+            _ => None,
+        };
+        self.with_session(session_id, |session| {
+            if let Err(error) = session.find(&query, direction) {
+                failed("find", error);
+            }
+            None
+        });
+    }
+
+    fn end_find(&self, session_id: String) {
+        self.with_session(session_id, |session| {
+            if let Err(error) = session.end_find() {
+                failed("endFind", error);
+            }
+            None
+        });
     }
 
     async fn get_selection(&self, session_id: String) -> Result<String, ModuleError> {
@@ -154,9 +202,13 @@ fn palette(theme: &TerminalPalette) -> Result<Palette, ModuleError> {
 }
 
 fn highlight(theme: &TerminalPalette) -> Highlight {
+    let ansi = |index| theme.ansi.get(index).copied().map(color);
     Highlight {
         background: theme.selection_background as u32,
         foreground: theme.selection_foreground.map(color),
+        // Yellow and blue.
+        found: ansi(3).unwrap_or_default(),
+        found_selected: ansi(4).unwrap_or_default(),
     }
 }
 

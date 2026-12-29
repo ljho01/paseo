@@ -20,7 +20,7 @@ import {
   type ViewProps,
   type ViewStyle,
 } from "react-native";
-import { isWeb } from "@/constants/platform";
+import { usesTouchLongPressHold } from "@/constants/touch-timing";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import {
   MenuHint,
@@ -222,10 +222,11 @@ export function ContextMenuTrigger({
     },
     [propsOnLongPress, openAtEvent],
   );
-  // The web menu opens on right-click, not long press. Any onLongPress makes react-native-web cancel
-  // the click that ends a held press, and only a later press-in clears that, which Ctrl+click never
-  // gets. So on web, pass the caller's onLongPress through and nothing else.
-  const handleLongPress = isWeb ? propsOnLongPress : handleNativeLongPress;
+  // With a mouse the menu opens on right-click, not long press. Any onLongPress makes
+  // react-native-web cancel the click that ends a held press, and only a later press-in clears
+  // that, which Ctrl+click never gets. So there, pass the caller's onLongPress through and nothing
+  // else.
+  const handleLongPress = usesTouchLongPressHold ? handleNativeLongPress : propsOnLongPress;
 
   const handleContextMenu = useCallback(
     (event: unknown) => {

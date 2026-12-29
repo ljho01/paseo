@@ -2,13 +2,12 @@ import { ActionScope } from "@/actions";
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Keyboard, Platform, Text, View } from "react-native";
 import type { DimensionValue, StyleProp, TextInputProps, ViewProps, ViewStyle } from "react-native";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { getOverlayRoot, OverlayLayerProvider, useGlobalOverlayLayer } from "../lib/overlay-root";
+import { OverlayLayerProvider, useGlobalOverlayLayer } from "../lib/overlay-root";
 import {
   BottomSheetHandle,
   useBottomSheetGestureHandlers,
@@ -29,7 +28,7 @@ import {
 } from "@/components/ui/isolated-bottom-sheet-modal";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { ScrollView } from "@/components/ui/scroll-view";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { BottomSafeAreaInset } from "@/components/ui/bottom-safe-area-inset";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
 import { useDismissibleOverlay } from "@/components/ui/overlay-dismissal";
@@ -38,6 +37,7 @@ import {
   useDialogLifetime,
   type DialogLifetime,
 } from "@/components/ui/dialog-fade";
+import { DialogPortal, hasDialogPortal } from "@/components/ui/dialog-portal";
 import { DismissBackdrop } from "@/components/ui/dismiss-backdrop";
 import {
   IconButtonChromeProvider,
@@ -740,7 +740,7 @@ export function getCompactSheetKeyboardBehavior(
 /**
  * What a sheet looks like follows the screen, and where it is hosted follows the platform. A
  * compact screen shows a bottom sheet and a wide one a centered dialog, on every platform. Wherever
- * there is no DOM to portal into, and for every bottom sheet, the host is the app-wide sheet stack:
+ * dialogs have no portal, and for every bottom sheet, the host is the app-wide sheet stack:
  * a dialog rendered into a root-owned native modal cannot present over another native dialog.
  *
  * `back` is what a Back press does when the header has no back step of its own: a bottom sheet is
@@ -754,14 +754,14 @@ export interface DialogPresentation {
 
 export function getDialogPresentation({
   isCompact,
-  hasDom,
+  hasPortal,
 }: {
   isCompact: boolean;
-  hasDom: boolean;
+  hasPortal: boolean;
 }): DialogPresentation {
   return {
     surface: isCompact ? "sheet" : "dialog",
-    host: hasDom && !isCompact ? "portal" : "stack",
+    host: hasPortal && !isCompact ? "portal" : "stack",
     back: isCompact ? "dismiss" : "close",
   };
 }
@@ -770,10 +770,10 @@ export function AdaptiveModalSheet(props: AdaptiveModalSheetProps) {
   const panelActive = useRetainedPanelActive();
   const isCompact = useIsCompactFormFactor();
   const { visible, onClose, onDismiss } = props;
-  const canRenderPresentation = !isWeb || panelActive;
+  const canRenderPresentation = !usesDesktopPresentation || panelActive;
   const layout = getDialogPresentation({
     isCompact,
-    hasDom: isWeb && typeof document !== "undefined",
+    hasPortal: hasDialogPortal,
   });
   const [mounted, setMounted] = useState(canRenderPresentation && visible);
   const dismissalPending = useRef(false);
@@ -817,7 +817,7 @@ export function AdaptiveModalSheet(props: AdaptiveModalSheetProps) {
 
   useLayoutEffect(() => {
     if (visible) dismissalPending.current = true;
-    if (!isWeb || panelActive) return;
+    if (!usesDesktopPresentation || panelActive) return;
 
     // Complete dismissal when the inactive commit removes the portal, including when
     // a close animation was already running. Compact portal cleanup can also report dismissal.
@@ -825,7 +825,7 @@ export function AdaptiveModalSheet(props: AdaptiveModalSheetProps) {
     finishDismissal();
   }, [panelActive, visible, onClose, finishDismissal]);
 
-  // A web portal escapes its hidden panel. Unmount its presentation in the inactive commit
+  // A portal escapes its hidden panel. Unmount its presentation in the inactive commit
   // so a chat that freezes on the next commit cannot strand the overlay above another screen.
   return canRenderPresentation && (mounted || visible || dialog.present) ? (
     <AdaptiveModalSheetPresentation
@@ -900,7 +900,7 @@ function AdaptiveModalSheetPresentation({
     [footer, footerContainerStyle],
   );
   useEffect(() => {
-    if (!isWeb && visible) {
+    if (!usesDesktopPresentation && visible) {
       // A newly opened sheet owns input. A keyboard belonging to the sheet below
       // would cover controls in the new sheet, which has no focused input yet.
       Keyboard.dismiss();
@@ -1070,10 +1070,8 @@ function AdaptiveModalSheetPresentation({
     </DialogFadeOverlay>
   );
 
-  // On web, use portal to overlay root for consistent stacking with toasts
   if (host === "portal") {
-    if (!dialog.present) return null;
-    return createPortal(desktopContent, getOverlayRoot());
+    return dialog.present ? <DialogPortal>{desktopContent}</DialogPortal> : null;
   }
 
   return (

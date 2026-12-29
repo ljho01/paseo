@@ -21,6 +21,7 @@ EnrichedMarkdownProps::EnrichedMarkdownProps(
 
     markdown(convertRawProp(context, rawProps, "markdown", sourceProps.markdown, {})),
     markdownStyle(convertRawProp(context, rawProps, "markdownStyle", sourceProps.markdownStyle, {})),
+    desktop(convertRawProp(context, rawProps, "desktop", sourceProps.desktop, {})),
     enableImagePress(convertRawProp(context, rawProps, "enableImagePress", sourceProps.enableImagePress, {false})),
     enableTaskListItemToggle(convertRawProp(context, rawProps, "enableTaskListItemToggle", sourceProps.enableTaskListItemToggle, {true})),
     enableCodeBlockPress(convertRawProp(context, rawProps, "enableCodeBlockPress", sourceProps.enableCodeBlockPress, {false})),
@@ -72,6 +73,10 @@ folly::dynamic EnrichedMarkdownProps::getDiffProps(
     
   if (markdownStyle != oldProps->markdownStyle) {
     result["markdownStyle"] = toDynamic(markdownStyle);
+  }
+    
+  if (desktop != oldProps->desktop) {
+    result["desktop"] = desktop;
   }
     
   if (enableImagePress != oldProps->enableImagePress) {
@@ -339,6 +344,7 @@ EnrichedMarkdownTextProps::EnrichedMarkdownTextProps(
 
     markdown(convertRawProp(context, rawProps, "markdown", sourceProps.markdown, {})),
     markdownStyle(convertRawProp(context, rawProps, "markdownStyle", sourceProps.markdownStyle, {})),
+    desktop(convertRawProp(context, rawProps, "desktop", sourceProps.desktop, {})),
     enableImagePress(convertRawProp(context, rawProps, "enableImagePress", sourceProps.enableImagePress, {false})),
     enableTaskListItemToggle(convertRawProp(context, rawProps, "enableTaskListItemToggle", sourceProps.enableTaskListItemToggle, {true})),
     enableCodeBlockPress(convertRawProp(context, rawProps, "enableCodeBlockPress", sourceProps.enableCodeBlockPress, {false})),
@@ -390,6 +396,10 @@ folly::dynamic EnrichedMarkdownTextProps::getDiffProps(
     
   if (markdownStyle != oldProps->markdownStyle) {
     result["markdownStyle"] = toDynamic(markdownStyle);
+  }
+    
+  if (desktop != oldProps->desktop) {
+    result["desktop"] = desktop;
   }
     
   if (enableImagePress != oldProps->enableImagePress) {

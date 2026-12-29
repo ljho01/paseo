@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FileFind, FileFindModel } from "../find/index.web";
-import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
+import { createEditorView, EditorFrame, EditorHost, type EditorParent } from "./host";
+import { Annotation, Compartment, EditorState, Transaction, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { getCM, vim } from "@replit/codemirror-vim";
 import type { WorkspaceFileLocation } from "@/workspace/file-open";
-import type { FileEditorModel } from "./model";
-import { editorBaseExtensions, editorTheme, type EditorVisualTheme } from "./extensions.web";
+import type { FileEditorModel, FileEditorText } from "./model";
+import type { EditorVisualTheme } from "./editing-extensions";
+import { editorBaseExtensions, editorTheme } from "./extensions";
 import { getLanguageForFile } from "./language";
 
 interface FileEditorViewProps {
@@ -46,7 +48,7 @@ export function FileEditorView({
   onReady,
 }: FileEditorViewProps) {
   const [find] = useState(() => new FileFindModel());
-  const hostRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<EditorParent>(null);
   const viewRef = useRef<EditorView | null>(null);
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
   const initial = useRef({
@@ -54,19 +56,21 @@ export function FileEditorView({
     model,
     theme,
     vimEnabled,
-    content: snapshot.content,
+    text: snapshot.text,
     onReady,
   });
+  // What the editor's document holds, as the model has it.
+  const shownText = useRef(snapshot.text);
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
 
   useEffect(() => {
     if (!hostRef.current) return;
     const values = initial.current;
-    const view = new EditorView({
-      parent: hostRef.current,
-      state: EditorState.create({
-        doc: values.content,
+    const view = createEditorView(
+      hostRef.current,
+      EditorState.create({
+        doc: values.text.toString(),
         extensions: [
           vimCompartment.of(values.vimEnabled ? vim() : []),
           find.extension,
@@ -80,7 +84,8 @@ export function FileEditorView({
               !update.transactions.some((tr) => tr.annotation(remoteUpdate))
             ) {
               const { lineSeparator } = values.model.getSnapshot();
-              values.model.edit(update.state.doc.sliceString(0, undefined, lineSeparator));
+              shownText.current = textOfDocument(update.state.doc, lineSeparator);
+              values.model.edit(shownText.current);
             }
             if (update.selectionSet || update.docChanged) {
               const head = update.state.selection.main.head;
@@ -90,7 +95,7 @@ export function FileEditorView({
           }),
         ],
       }),
-    });
+    );
     viewRef.current = view;
     onCursorChangeRef.current({ line: 1, column: 1 });
     values.onReady();
@@ -102,8 +107,9 @@ export function FileEditorView({
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
-    const document = view.state.toText(snapshot.content);
+    if (!view || snapshot.text === shownText.current) return;
+    shownText.current = snapshot.text;
+    const document = view.state.toText(snapshot.text.toString());
     if (view.state.doc.eq(document)) return;
     const head = Math.min(view.state.selection.main.head, document.length);
     view.dispatch({
@@ -111,7 +117,7 @@ export function FileEditorView({
       selection: { anchor: head },
       annotations: [remoteUpdate.of(true), Transaction.addToHistory.of(false)],
     });
-  }, [snapshot.content]);
+  }, [snapshot.text]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -160,28 +166,20 @@ export function FileEditorView({
   }, [onVimModeChange, vimEnabled]);
 
   return (
-    <div style={FRAME_STYLE}>
-      <div
-        ref={hostRef}
-        data-pmono=""
-        data-testid="file-source-editor"
-        aria-label={`Source editor for ${filename}`}
-        style={HOST_STYLE}
-      />
+    <EditorFrame>
+      <EditorHost ref={hostRef} label={`Source editor for ${filename}`} />
       <FileFind model={find} editor={viewRef} />
-    </div>
+    </EditorFrame>
   );
 }
 
 const remoteUpdate = Annotation.define<boolean>();
-const FRAME_STYLE = {
-  display: "flex",
-  position: "relative",
-  flex: 1,
-  minHeight: 0,
-  minWidth: 0,
-} as const;
-// CodeMirror's scrollIntoView scrolls every overflowing ancestor and stops at a fixed or sticky
-// one. Sticky (with no offsets it lays out like relative) keeps line reveals inside the editor, so
-// they don't shift the host around it, such as the compact workspace sheet.
-const HOST_STYLE = { flex: 1, minHeight: 0, overflow: "hidden", position: "sticky" } as const;
+
+function textOfDocument(document: Text, lineSeparator: string): FileEditorText {
+  let joined: string | undefined;
+  return {
+    length: document.length + (document.lines - 1) * (lineSeparator.length - 1),
+    lineCount: document.lines,
+    toString: () => (joined ??= document.sliceString(0, undefined, lineSeparator)),
+  };
+}

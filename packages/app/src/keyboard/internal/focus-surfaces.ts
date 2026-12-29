@@ -1,8 +1,11 @@
-import { hasFocusedTextInput } from "./focused-text-input";
+import { hasFocusedTextInput, terminalReadsThroughTextInput } from "./focused-text-input";
 import type { KeyboardFocusScope } from "./key-event";
-export type KeyboardFocusSurface = "message-input" | "terminal";
+export type KeyboardFocusSurface = "message-input" | "terminal" | "editable";
 
-export function createKeyboardFocusScope(hasEditableFocus: () => boolean = () => false) {
+export function createKeyboardFocusScope(
+  hasEditableFocus: () => boolean = () => false,
+  isTerminalEditable = true,
+) {
   const surfaces = new Map<symbol, KeyboardFocusSurface>();
   const listeners = new Set<() => void>();
   const notify = () => {
@@ -21,7 +24,12 @@ export function createKeyboardFocusScope(hasEditableFocus: () => boolean = () =>
     resolve(commandCenterOpen: boolean, editableFocused = hasEditableFocus()): KeyboardFocusScope {
       if (commandCenterOpen) return "command-center";
       let focused: KeyboardFocusScope = editableFocused ? "editable" : "other";
-      for (const surface of surfaces.values()) focused = surface;
+      for (const surface of surfaces.values()) {
+        // A terminal declares itself for as long as its pane is the current one, also while a text
+        // field beside it has the keyboard.
+        if (surface === "terminal" && editableFocused && !isTerminalEditable) continue;
+        focused = surface;
+      }
       return focused;
     },
     subscribe(listener: () => void) {
@@ -32,4 +40,7 @@ export function createKeyboardFocusScope(hasEditableFocus: () => boolean = () =>
     },
   };
 }
-export const focusSurfaces = createKeyboardFocusScope(hasFocusedTextInput);
+export const focusSurfaces = createKeyboardFocusScope(
+  hasFocusedTextInput,
+  terminalReadsThroughTextInput,
+);

@@ -15,7 +15,7 @@ import Unlink from "lucide-react-native/icons/unlink";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useProviderIcon } from "@/components/provider-icons";
 import { ComposerTrackActions, ComposerTrackPill, ComposerTrackRow } from "@/composer/tracks";
-import { useMenuContext } from "@/components/ui/menu";
+import { useMenuContext, useMenuControlsRef } from "@/components/ui/menu";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
 import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -456,8 +456,10 @@ function SubagentRowActions({
 }): ReactElement {
   const { t } = useTranslation();
   const iconSize = paneContentToolbarIconSize(compact);
+  const controlsRef = useMenuControlsRef();
   return (
     <View
+      ref={controlsRef}
       style={visible ? styles.actionClusterVisible : styles.actionClusterHidden}
       pointerEvents={visible ? "auto" : "none"}
     >

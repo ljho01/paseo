@@ -1,11 +1,11 @@
 import { useFetchQuery } from "@/data/query";
-import {
-  getDesktopHost,
-  type BrowserProfileCatalogEntry,
-  type BrowserProfileColor,
-  type BrowserProfileEntry,
+import type {
+  BrowserProfileCatalogEntry,
+  BrowserProfileColor,
+  BrowserProfileEntry,
 } from "@/desktop/host";
 import { IDENTITY_COLOR_NAMES } from "@/styles/identity-colors";
+import { getBrowserHost } from "./host";
 
 export const DEFAULT_BROWSER_PROFILE_SLUG = "default";
 export const PASEO_BROWSER_DEFAULT_PARTITION = "persist:paseo-browser";
@@ -57,7 +57,7 @@ export function resolveBrowserProfile(
 
 /** One catalog cache shared across browser panes and Settings. */
 export function useBrowserProfileCatalog() {
-  const list = getDesktopHost()?.browser?.listProfiles;
+  const list = getBrowserHost()?.listProfiles;
   return useFetchQuery({
     dataShape: "list",
     queryKey: BROWSER_PROFILES_QUERY_KEY,

@@ -3,6 +3,6 @@
 // entry and the native regression fixtures both start here, so a fixture runs
 // on the same globals the shipped app does.
 import "./adapters/intl";
-import "./adapters/text-encoding";
 import "./adapters/web-globals";
+import "./adapters/paseo-links";
 import "../src/polyfills/install-early";

@@ -1,4 +1,4 @@
-import { getIsElectron } from "@/constants/platform";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import { createWorkspaceBrowser } from "@/desktop/browser/store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
@@ -13,7 +13,7 @@ export function openUrlInWorkspaceBrowser({
   workspaceId: string;
   url: string;
 }): void {
-  if (!getIsElectron()) return;
+  if (!hasBrowserTabs()) return;
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
   if (!workspaceKey) return;
   const { browserId } = createWorkspaceBrowser({ initialUrl: url });

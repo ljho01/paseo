@@ -35,12 +35,17 @@ const gpuiKeySource = {
   setClaimedShortcuts: gpuiHardware.setHardwareKeyboardClaimedShortcuts,
 };
 
-function attachGpuiShortcuts(isMac: boolean, overrides: ShortcutOverrides = {}) {
+function attachGpuiShortcuts(
+  isMac: boolean,
+  overrides: ShortcutOverrides = {},
+  shortcutsEnabled = true,
+) {
   const core = createRecordingCoreRegistries(overrides);
   const pipeline = createKeyboardPipeline({
     getContext: () => ({ isMac, usesDesktopBindings: true, commandCenterOpen: false }),
     keybindings: core.keybindings,
     isCapturing: () => false,
+    shortcutsEnabled: () => shortcutsEnabled,
     overlays,
   });
   const source = createHardwareKeyboardSource(gpuiKeySource);
@@ -59,7 +64,7 @@ function attachGpuiShortcuts(isMac: boolean, overrides: ShortcutOverrides = {}) 
       chordState: { step: 0, candidateIds: [] },
       isMac,
       usesDesktopBindings: true,
-      enabled: true,
+      enabled: shortcutsEnabled,
     });
   publishBindings();
   return {
@@ -108,6 +113,29 @@ function watchClaims() {
           .filter(Boolean)
           .join("+"),
       ),
+  };
+}
+
+/** The presses the runtime is told to leave to the app, with or without a focused text input. */
+function watchKeyClaims() {
+  let claims: readonly gpuiHardware.GpuiClaimedKey[] = [];
+  onTestFinished(
+    gpuiHardware.subscribeGpuiKeyClaims((next) => {
+      claims = next;
+    }),
+  );
+  return {
+    commandKeys: (inTextInput: boolean) =>
+      claims.flatMap((claim) =>
+        "code" in claim &&
+        claim.inTextInput === inTextInput &&
+        claim.meta &&
+        !(claim.shift || claim.alt || claim.ctrl)
+          ? [claim.code]
+          : [],
+      ),
+    textInputKeys: () =>
+      claims.flatMap((claim) => ("key" in claim && claim.inTextInput ? [claim.key] : [])),
   };
 }
 
@@ -252,6 +280,149 @@ describe("GPUI keyboard shortcuts", () => {
 
     list.release();
     expect(view.names()).not.toContain("Alt+KeyJ");
+  });
+
+  it("claims the presses that would otherwise edit a focused text input", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const claims = watchKeyClaims();
+
+    expect(claims.commandKeys(true)).toContain("KeyK");
+    for (const editing of ["KeyA", "KeyC", "KeyV", "KeyX", "KeyZ"]) {
+      expect(claims.commandKeys(true)).not.toContain(editing);
+    }
+    // Undoing an archive is for when no text input has focus.
+    expect(claims.commandKeys(false)).toContain("KeyZ");
+  });
+
+  it("claims an overlay's navigation keys but none that edit its search text", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const claims = watchKeyClaims();
+    const unregister = overlays.register({
+      manageFocus: false,
+      getLayer: () => 0,
+      getKeys: () => ["Escape", "ArrowDown", "ArrowLeft", "Backspace", "1"],
+      onKeyDown: () => true,
+    });
+    expect(claims.textInputKeys()).toEqual(["Escape", "ArrowDown"]);
+
+    unregister();
+    expect(claims.textInputKeys()).toEqual([]);
+  });
+
+  it("gives an overlay its keys while the shortcuts are off", () => {
+    const shortcuts = attachGpuiShortcuts(true, {}, false);
+    onTestFinished(shortcuts.dispose);
+    const claims = watchKeyClaims();
+    const pressed: (string | undefined)[] = [];
+    const unregister = overlays.register({
+      manageFocus: false,
+      getLayer: () => 0,
+      getKeys: () => ["Escape"],
+      onKeyDown: (event) => {
+        pressed.push(event.key);
+        return event.key === "Escape";
+      },
+    });
+    onTestFinished(unregister);
+
+    gpuiHardware.forwardGpuiKeyEvent(gpuiKey("Escape", "Escape", {}), "down");
+    gpuiHardware.forwardGpuiKeyEvent(gpuiKey("k", "KeyK", { metaKey: true }), "down");
+
+    expect(pressed).toEqual(["Escape", "k"]);
+    expect(shortcuts.ranIds()).toEqual([]);
+    expect(claims.textInputKeys()).toEqual(["Escape"]);
+    expect(claims.commandKeys(true)).toEqual([]);
+  });
+
+  it("holds Shift+Tab from the renderer only where the composer has it", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const shiftTab = gpuiKey("Tab", "Tab", { shiftKey: true });
+    expect(gpuiHardware.isTabHeldForShortcut(shiftTab)).toBe(false);
+
+    const releaseComposer = focusSurfaces.declare("message-input");
+    onTestFinished(releaseComposer);
+    expect(gpuiHardware.isTabHeldForShortcut(shiftTab)).toBe(true);
+    expect(gpuiHardware.isTabHeldForShortcut(gpuiKey("Tab", "Tab", {}))).toBe(false);
+    expect(gpuiHardware.forwardGpuiKeyEvent(shiftTab, "down")).toBe(true);
+    expect(shortcuts.ranIds()).toEqual(["paseo/message-input.mode-cycle"]);
+
+    const owner = Symbol("autocomplete");
+    gpuiHardware.setTextInputKeys(owner, ["Tab"]);
+    onTestFinished(() => gpuiHardware.setTextInputKeys(owner, []));
+    expect(gpuiHardware.isTabHeldForShortcut(shiftTab)).toBe(false);
+  });
+
+  it("says when no action takes a press it held", () => {
+    const shortcuts = attachGpuiShortcuts(true, {}, false);
+    onTestFinished(shortcuts.dispose);
+
+    const shiftTab = gpuiKey("Tab", "Tab", { shiftKey: true });
+    expect(gpuiHardware.forwardGpuiKeyEvent(shiftTab, "down")).toBe(false);
+  });
+
+  it("claims the keys an editor acts on until it lets them go", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const claims = watchKeyClaims();
+    const editor = Symbol("editor");
+
+    gpuiHardware.setTextInputKeys(editor, ["Tab", "Enter"]);
+    expect(claims.textInputKeys()).toEqual(["Tab", "Enter"]);
+
+    gpuiHardware.setTextInputKeys(editor, []);
+    expect(claims.textInputKeys()).toEqual([]);
+  });
+
+  it("keeps a captured press from the focused view and still runs its shortcut", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const release = gpuiHardware.captureGpuiKeys((event) => event.key === "k", []);
+    onTestFinished(release);
+
+    expect(gpuiHardware.captureGpuiKeyEvent(gpuiKey("n", "KeyN", { metaKey: true }))).toBe(false);
+    expect(shortcuts.ranIds()).toEqual([]);
+
+    expect(gpuiHardware.captureGpuiKeyEvent(gpuiKey("k", "KeyK", { metaKey: true }))).toBe(true);
+    expect(shortcuts.ranIds()).toEqual(["paseo/command-center.toggle"]);
+
+    release();
+    expect(gpuiHardware.captureGpuiKeyEvent(gpuiKey("k", "KeyK", { metaKey: true }))).toBe(false);
+  });
+
+  it("claims captured keys for a subscribed view next to the app's shortcuts", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+    const view = watchClaims();
+    onTestFinished(view.unsubscribe);
+    const before = view.names();
+
+    const release = gpuiHardware.captureGpuiKeys(
+      () => true,
+      [{ code: "Escape", shift: false, alt: false }],
+    );
+    onTestFinished(release);
+    expect(view.names()).toEqual([...before, "Escape"]);
+    // The app's shortcuts change while the capture goes on.
+    shortcuts.rebind({});
+    expect(view.names()).toEqual([...before, "Escape"]);
+
+    release();
+    expect(view.names()).toEqual(before);
+  });
+
+  it("does not run a shortcut for a key that composes text", () => {
+    const shortcuts = attachGpuiShortcuts(true);
+    onTestFinished(shortcuts.dispose);
+
+    gpuiHardware.forwardGpuiKeyEvent(
+      { ...gpuiKey("k", "KeyK", { metaKey: true }), isComposing: true },
+      "down",
+    );
+
+    expect(shortcuts.ranIds()).toEqual([]);
   });
 
   it("stops delivering keys once the shortcut source detaches", () => {

@@ -12,8 +12,6 @@ export type {
   DesktopWindowChromeUpdate,
 } from "./window-chrome-host.types";
 
-const MAIN_WINDOW_ID = 1;
-
 export interface GpuiWindowStateResult {
   windowId?: number;
   isFullscreen?: boolean;
@@ -44,6 +42,8 @@ export interface GpuiEventSubscription {
 
 export interface GpuiWindowChromeDeps {
   getPlatformOS: () => string;
+  /** The window this JavaScript renders. */
+  getWindowId: () => number;
   getWindowsModule: () => GpuiWindowsModule | null;
   getDesktopModule: () => GpuiDesktopModule | null;
   getAppMenuModule?: () => GpuiAppMenuModule | null;
@@ -56,6 +56,8 @@ export interface GpuiWindowChromeDeps {
 
 const DEFAULT_GPUI_DEPS: GpuiWindowChromeDeps = {
   getPlatformOS: () => Platform.OS,
+  // Only GPUI installs the package.
+  getWindowId: () => require("@react-native-gpui/core/desktop").MAIN_WINDOW_ID as number,
   getWindowsModule: () => TurboModuleRegistry.get("GpuiWindows") as GpuiWindowsModule | null,
   getDesktopModule: () => TurboModuleRegistry.get("GpuiDesktop") as GpuiDesktopModule | null,
   getAppMenuModule: () => TurboModuleRegistry.get("GpuiAppMenu") as GpuiAppMenuModule | null,
@@ -81,7 +83,7 @@ function readWindowFlags(deps: GpuiWindowChromeDeps): {
   isMaximized: boolean;
 } {
   try {
-    const state = deps.getWindowsModule()?.windowGetStateSync?.(MAIN_WINDOW_ID);
+    const state = deps.getWindowsModule()?.windowGetStateSync?.(deps.getWindowId());
     return {
       isFullscreen: Boolean(state?.isFullscreen),
       isMaximized: Boolean(state?.isMaximized),
@@ -156,7 +158,7 @@ export function createGpuiWindowChromeHost(
       // Re-sync hidden menu bar so rn-gpui reclaims the 26pt strip reserved before bootstrap hid it.
       void deps
         .getAppMenuModule?.()
-        ?.menuSetMenuBarVisible?.(false, MAIN_WINDOW_ID)
+        ?.menuSetMenuBarVisible?.(false, deps.getWindowId())
         ?.catch(() => {});
     }
 
@@ -167,7 +169,7 @@ export function createGpuiWindowChromeHost(
         isFullscreen?: unknown;
         isMaximized?: unknown;
       };
-      if (event.windowId !== MAIN_WINDOW_ID) return;
+      if (event.windowId !== deps.getWindowId()) return;
       const current = ensureSnapshot();
       setSnapshot({
         mode: resolveChromeMode(deps),
@@ -225,16 +227,16 @@ export function createGpuiWindowChromeHost(
       };
     },
     async minimize() {
-      await deps.getWindowsModule()?.windowMinimize?.(MAIN_WINDOW_ID);
+      await deps.getWindowsModule()?.windowMinimize?.(deps.getWindowId());
     },
     async toggleMaximize() {
-      await deps.getWindowsModule()?.windowToggleMaximize?.(MAIN_WINDOW_ID);
+      await deps.getWindowsModule()?.windowToggleMaximize?.(deps.getWindowId());
     },
     async close() {
-      await deps.getWindowsModule()?.windowClose?.(MAIN_WINDOW_ID, false);
+      await deps.getWindowsModule()?.windowClose?.(deps.getWindowId(), false);
     },
     async setFullscreen(fullscreen: boolean) {
-      await deps.getWindowsModule()?.windowSetFullscreen?.(MAIN_WINDOW_ID, fullscreen);
+      await deps.getWindowsModule()?.windowSetFullscreen?.(deps.getWindowId(), fullscreen);
     },
     async updateChrome(update: DesktopWindowChromeUpdate) {
       if (deps.getPlatformOS() !== "macos") return;
@@ -244,12 +246,12 @@ export function createGpuiWindowChromeHost(
       if (update.backgroundColor !== undefined) {
         const argb = deps.resolveColor(update.backgroundColor);
         if (typeof argb === "number") {
-          tasks.push(ignoreUnsupported(win.windowSetBackgroundColor?.(MAIN_WINDOW_ID, argb)));
+          tasks.push(ignoreUnsupported(win.windowSetBackgroundColor?.(deps.getWindowId(), argb)));
         }
       }
       if (update.appearance !== undefined) {
         tasks.push(
-          ignoreUnsupported(win.windowSetChromeAppearance?.(MAIN_WINDOW_ID, update.appearance)),
+          ignoreUnsupported(win.windowSetChromeAppearance?.(deps.getWindowId(), update.appearance)),
         );
       }
       await Promise.all(tasks);

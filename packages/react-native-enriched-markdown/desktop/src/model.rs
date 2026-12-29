@@ -30,6 +30,84 @@ pub struct MarkdownSnapshot {
     pub enable_task_list_item_toggle: bool,
     #[serde(default)]
     pub number_of_lines: i32,
+    #[serde(default)]
+    pub desktop: DesktopOptions,
+}
+
+/// What only the desktop build takes, from the `desktop` prop: the parts of the
+/// web build's custom renderers that a painted view needs told.
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DesktopOptions {
+    /// Room code blocks and quotes keep free for a control in their corner.
+    pub control_room: ControlRoom,
+    /// Wraps code instead of scrolling it sideways.
+    pub wrap_code: bool,
+    /// Tokens of code the app highlighted itself, by [`code_key`]. The bridge
+    /// highlights nothing when they are sent.
+    pub code_tokens: HashMap<String, String>,
+    /// URLs whose links are painted but do nothing.
+    pub inert_links: Vec<String>,
+    /// Sends the box of every code block and quote, not only the hovered ones.
+    pub all_blocks: bool,
+    /// Width and height of images whose files the view cannot read, by URL.
+    pub image_sizes: HashMap<String, (f32, f32)>,
+    /// ARGB of the thumb of a table or formula that scrolls sideways.
+    pub scrollbar_color: u32,
+    /// What the message named as the source of an image that is shown from elsewhere,
+    /// by the URL it is shown from.
+    pub image_sources: HashMap<String, String>,
+    /// Names the message this Markdown is a part of. A selection inside one message
+    /// copies as Markdown, and any other as the text it shows.
+    pub copy_group: String,
+    /// More of the message is in a view below. The last block keeps the margins of
+    /// what is in it, and its own is the gap between the views.
+    pub is_followed: bool,
+    /// The control JavaScript draws in the corner of a code block or quote. The view
+    /// makes it a stop for Tab and tells assistive technology about it.
+    pub block_controls: Option<BlockControls>,
+    /// The code blocks JavaScript draws something else over.
+    pub embeds: Embeds,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Embeds {
+    pub language: String,
+    /// The room of each, in the order of the document. One without a height shows
+    /// its code.
+    pub heights: Vec<Option<f32>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BlockControls {
+    pub code_label: String,
+    pub quote_label: String,
+    pub size: f32,
+    /// How far it is from the top and the right edge of its block.
+    pub inset: f32,
+    pub radius: f32,
+    /// The space between it and its focus ring.
+    pub ring_offset: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Default)]
+#[serde(default)]
+pub struct ControlRoom {
+    pub top: f32,
+    pub right: f32,
+}
+
+/// Names a piece of code in [`DesktopOptions::code_tokens`]: its length and 32 bit
+/// FNV-1a hash, both over UTF-16 units because JavaScript computes it too.
+pub fn code_key(code: &str) -> String {
+    let (mut length, mut hash) = (0usize, 0x811c_9dc5u32);
+    for unit in code.encode_utf16() {
+        length += 1;
+        hash = (hash ^ u32::from(unit)).wrapping_mul(0x0100_0193);
+    }
+    format!("{length}:{hash:x}")
 }
 
 fn default_true() -> bool {
@@ -60,6 +138,28 @@ impl AstNode {
 
     pub fn children_slice(&self) -> &[AstNode] {
         self.children.as_deref().unwrap_or(&[])
+    }
+
+    /// The text of the node without its marks: line breaks are spaces and a
+    /// picture is its description.
+    pub fn plain_text(&self) -> String {
+        let mut text = String::new();
+        self.collect_text(&mut text);
+        text
+    }
+
+    fn collect_text(&self, out: &mut String) {
+        if matches!(self.node_type.as_str(), "SoftBreak" | "LineBreak") {
+            out.push(' ');
+        } else if let Some(alt) = self.attr("alt") {
+            out.push_str(alt);
+        } else if let Some(content) = &self.content {
+            out.push_str(content);
+        } else {
+            for child in self.children_slice() {
+                child.collect_text(out);
+            }
+        }
     }
 }
 
@@ -404,6 +504,10 @@ pub struct TableStyle {
     pub cell_padding_horizontal: f32,
     #[serde(default)]
     pub cell_padding_vertical: f32,
+    /// Shrinks the table to its content and puts it at this side; empty fills the
+    /// width.
+    #[serde(default)]
+    pub align: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]
@@ -458,6 +562,36 @@ pub struct ImageStyle {
 pub struct InlineImageStyle {
     #[serde(default)]
     pub size: f32,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VideoStyle {
+    pub margin_top: f32,
+    pub margin_bottom: f32,
+    pub border_radius: f32,
+    pub aspect_ratio: f32,
+    pub background_color: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScriptStyle {
+    pub font_scale: f32,
+    /// How far the text moves from the baseline, in its own ems.
+    pub baseline_offset_scale: f32,
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MathStyle {
+    pub font_size: f32,
+    pub color: u32,
+    pub background_color: u32,
+    pub padding: f32,
+    pub margin_top: f32,
+    pub margin_bottom: f32,
+    pub text_align: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]
@@ -524,23 +658,114 @@ pub struct MarkdownStyle {
     pub image: ImageStyle,
     #[serde(default)]
     pub inline_image: InlineImageStyle,
+    #[serde(default)]
+    pub video: VideoStyle,
+    #[serde(default)]
+    pub superscript: ScriptStyle,
+    #[serde(default)]
+    pub subscript: ScriptStyle,
+    #[serde(default)]
+    pub math: MathStyle,
+    #[serde(default)]
+    pub inline_math: ColorOnlyStyle,
 }
 
-pub fn normalize_font_family(family: &str) -> String {
-    let first = family
-        .split(',')
-        .next()
-        .map(str::trim)
-        .unwrap_or("")
-        .trim_matches(|c| c == '"' || c == '\'');
-    match first {
-        "" | "normal" | "System" | "sans-serif" | "system-ui" | "-apple-system"
-        | "BlinkMacSystemFont" | "Segoe UI" | "Roboto" => String::new(),
-        "monospace" | "ui-monospace" | "Menlo" | "Consolas" | "Monaco" | "Courier New"
-        | "Courier" => "monospace".to_string(),
-        other => other.to_string(),
+impl MarkdownStyle {
+    /// Replaces what the blocks are laid out with, the sizes of fonts left out, by what
+    /// `length` makes of it.
+    pub fn set_lengths(&mut self, length: impl Fn(f32) -> f32) {
+        let set = |lengths: &mut [&mut f32]| {
+            for value in lengths {
+                **value = length(**value);
+            }
+        };
+        for block in [
+            &mut self.paragraph,
+            &mut self.h1,
+            &mut self.h2,
+            &mut self.h3,
+            &mut self.h4,
+            &mut self.h5,
+            &mut self.h6,
+        ] {
+            set(&mut [
+                &mut block.margin_top,
+                &mut block.margin_bottom,
+                &mut block.line_height,
+            ]);
+        }
+        let quote = &mut self.blockquote;
+        set(&mut [
+            &mut quote.margin_top,
+            &mut quote.margin_bottom,
+            &mut quote.line_height,
+            &mut quote.gap_width,
+            &mut quote.padding,
+        ]);
+        let list = &mut self.list;
+        set(&mut [
+            &mut list.margin_top,
+            &mut list.margin_bottom,
+            &mut list.line_height,
+            &mut list.marker_min_width,
+            &mut list.gap_width,
+            &mut list.margin_left,
+            &mut list.item_spacing,
+        ]);
+        let code = &mut self.code_block;
+        set(&mut [
+            &mut code.margin_top,
+            &mut code.margin_bottom,
+            &mut code.line_height,
+            &mut code.padding,
+        ]);
+        let table = &mut self.table;
+        set(&mut [
+            &mut table.margin_top,
+            &mut table.margin_bottom,
+            &mut table.line_height,
+            &mut table.cell_padding_horizontal,
+            &mut table.cell_padding_vertical,
+        ]);
+        set(&mut [
+            &mut self.thematic_break.margin_top,
+            &mut self.thematic_break.margin_bottom,
+            &mut self.image.margin_top,
+            &mut self.image.margin_bottom,
+            &mut self.math.margin_top,
+            &mut self.math.margin_bottom,
+            &mut self.math.padding,
+        ]);
     }
 }
+
+/// The families of a CSS list that can be used, as a list again: the first one is for
+/// all text, the others for the characters it lacks. Empty for the interface font
+/// alone. `installed` finds a family under a name.
+pub fn usable_families(
+    families: &str,
+    installed: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let mut usable: Vec<String> = Vec::new();
+    for family in families.split(',') {
+        let name = family.trim().trim_matches(|c| c == '"' || c == '\'');
+        let family = match name {
+            "" => None,
+            "normal" | "System" | "sans-serif" | "system-ui" | "-apple-system"
+            | "BlinkMacSystemFont" | INTERFACE_FONT => Some(INTERFACE_FONT.to_string()),
+            "monospace" | "ui-monospace" => Some("monospace".to_string()),
+            name => installed(name),
+        };
+        usable.extend(family.filter(|family| !usable.contains(family)));
+    }
+    match usable.as_slice() {
+        [] => None,
+        [only] if only == INTERFACE_FONT => Some(String::new()),
+        _ => Some(usable.join(", ")),
+    }
+}
+
+const INTERFACE_FONT: &str = ".SystemUIFont";
 
 pub fn parse_font_weight(weight: &str) -> u16 {
     let trimmed = weight.trim();
@@ -600,6 +825,24 @@ impl MarkdownStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_list_keeps_the_families_that_are_installed() {
+        let installed = |name: &str| (name.to_lowercase() == "monaco").then(|| "Monaco".into());
+        let usable = |families: &str| usable_families(families, installed);
+        assert_eq!(usable("Monaco").as_deref(), Some("Monaco"));
+        assert_eq!(
+            usable("'Fira Code', \"monaco\", Menlo, monospace").as_deref(),
+            Some("Monaco, monospace")
+        );
+        assert_eq!(usable("Inter, system-ui, sans-serif").as_deref(), Some(""));
+        assert_eq!(
+            usable("system-ui, 'Segoe UI', Monaco, sans-serif").as_deref(),
+            Some(".SystemUIFont, Monaco")
+        );
+        assert_eq!(usable("Fira Code"), None);
+        assert_eq!(usable(""), None);
+    }
 
     #[test]
     fn paints_each_highlight_role_from_its_own_style_key() {

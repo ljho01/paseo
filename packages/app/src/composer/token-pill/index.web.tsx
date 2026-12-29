@@ -1,27 +1,14 @@
 import type { CSSProperties, ReactElement } from "react";
 import { withUnistyles } from "react-native-unistyles";
 import { MaterialFileIcon } from "@/components/material-file-icon";
-import { composerLineHeight } from "@/composer/line-height";
-import type { PromptToken } from "@/rich-text";
+import type { PromptToken, PromptTokenPill } from "@/rich-text";
 import type { Theme } from "@/styles/theme";
+import { pillAppearance, type PillAppearance } from "./appearance";
 
 // A file, command or skill in the composer, drawn inline in the prompt. The pill is a DOM span: it
 // lives inside the editor's text, where a React Native view would break the line into blocks.
 
 type PillToken = Omit<PromptToken, "start" | "end">;
-
-interface PillAppearance {
-  /** Composer line height minus 2 px, so a line with a pill is as tall as a line without. */
-  height: number;
-  background: string;
-  fileColor: string;
-  commandColor: string;
-  selectedOutline: string;
-  paddingX: number;
-  iconGap: number;
-  iconSize: number;
-  radius: number;
-}
 
 interface PillProps {
   token: PillToken;
@@ -29,21 +16,7 @@ interface PillProps {
   appearance: PillAppearance;
 }
 
-function pillAppearance(theme: Theme): { appearance: PillAppearance } {
-  return {
-    appearance: {
-      height: composerLineHeight(theme) - 2,
-      background: theme.colors.surface2,
-      fileColor: theme.colors.foreground,
-      commandColor: theme.colors.accentBright,
-      selectedOutline: theme.colors.borderFocus,
-      paddingX: theme.spacing[1],
-      iconGap: theme.spacing[1],
-      iconSize: theme.iconSize.xs,
-      radius: theme.borderRadius.base,
-    },
-  };
-}
+const themedAppearance = (theme: Theme) => ({ appearance: pillAppearance(theme) });
 
 interface PillStyleInput {
   appearance: PillAppearance;
@@ -117,5 +90,9 @@ function TokenPill({ token, selected, appearance }: PillProps): ReactElement {
 const ThemedTokenPill = withUnistyles(TokenPill);
 
 export function renderPromptToken(token: PillToken, state: { selected: boolean }): ReactElement {
-  return <ThemedTokenPill token={token} selected={state.selected} uniProps={pillAppearance} />;
+  return <ThemedTokenPill token={token} selected={state.selected} uniProps={themedAppearance} />;
+}
+
+export function promptTokenPill(_theme: Theme): PromptTokenPill | undefined {
+  return undefined;
 }

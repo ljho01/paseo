@@ -2,12 +2,17 @@ import {
   createContext,
   forwardRef,
   useContext,
+  useImperativeHandle,
   useMemo,
+  useRef,
   useState,
   type ComponentType,
   type Ref,
+  type RefObject,
 } from "react";
+import type { ScrollView } from "react-native";
 import type { AttachSheetContentDrag } from "./bottom-sheet-scope";
+import { DragScrollHost } from "./drag-scroll-host";
 
 /**
  * What a child that drags inside a scroll view needs to keep the touch: `setActive(true)` stops
@@ -49,6 +54,8 @@ export function withContentDrag<P extends { scrollEnabled?: boolean }, T>(
   return forwardRef<T, P>(function ContentDragScrollView(props, ref) {
     const attach = useAttach();
     const [dragging, setDragging] = useState(false);
+    const scrollRef = useRef<T>(null);
+    useImperativeHandle(ref, () => scrollRef.current as T);
     const contentDrag = useMemo(() => ({ attach, setActive: setDragging }), [attach]);
     // Overriding one prop of `P` keeps it a `P`; TypeScript cannot prove that for a generic.
     const scrollProps = {
@@ -57,7 +64,9 @@ export function withContentDrag<P extends { scrollEnabled?: boolean }, T>(
     } as P;
     return (
       <ContentDragContext.Provider value={contentDrag}>
-        <Scroll {...scrollProps} ref={ref} />
+        <DragScrollHost value={scrollRef as unknown as RefObject<ScrollView | null>}>
+          <Scroll {...scrollProps} ref={scrollRef} />
+        </DragScrollHost>
       </ContentDragContext.Provider>
     );
   });

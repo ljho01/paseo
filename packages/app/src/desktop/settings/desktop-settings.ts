@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getIsElectron } from "@/constants/platform";
+import { hasDesktopHost } from "@/constants/platform";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
 import {
   useDesktopIpcErrorReporter,
@@ -108,7 +108,7 @@ export function useDesktopSettings(): {
 
   const updateSettings = useCallback(
     async (updates: DesktopSettingsPatch) => {
-      if (!getIsElectron()) {
+      if (!hasDesktopHost()) {
         return;
       }
 
@@ -131,7 +131,7 @@ interface DesktopSettingsMutationContext {
 }
 
 export async function loadDesktopSettings(): Promise<DesktopSettings> {
-  if (!getIsElectron()) {
+  if (!hasDesktopHost()) {
     return DEFAULT_DESKTOP_SETTINGS;
   }
   return parseDesktopSettings(await invokeDesktopCommand<unknown>("get_desktop_settings"));
@@ -140,7 +140,7 @@ export async function loadDesktopSettings(): Promise<DesktopSettings> {
 export async function updatePersistedDesktopSettings(
   updates: DesktopSettingsPatch,
 ): Promise<DesktopSettings> {
-  if (!getIsElectron()) {
+  if (!hasDesktopHost()) {
     return DEFAULT_DESKTOP_SETTINGS;
   }
   return parseDesktopSettings(
@@ -152,7 +152,7 @@ export async function migrateLegacyDesktopSettings(input: {
   manageBuiltInDaemon?: boolean;
   releaseChannel?: ReleaseChannel;
 }): Promise<void> {
-  if (!getIsElectron()) {
+  if (!hasDesktopHost()) {
     return;
   }
   await invokeDesktopCommand("migrate_legacy_desktop_settings", input);

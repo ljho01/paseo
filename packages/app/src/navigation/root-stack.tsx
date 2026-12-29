@@ -1,12 +1,15 @@
 import { Stack } from "expo-router";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useHosts } from "@/runtime/host-runtime";
 import { ThemedStack } from "./themed-stack";
 
 export const ROOT_STACK_SCREEN_OPTIONS = {
   headerShown: false,
   animation: "none" as const,
+  // On a desktop this is the Escape key, which belongs to the app's own shortcuts.
+  ...(usesDesktopPresentation ? { gestureEnabled: false } : null),
 };
 
 export const COMPACT_SETTINGS_DETAIL_OPTIONS = {

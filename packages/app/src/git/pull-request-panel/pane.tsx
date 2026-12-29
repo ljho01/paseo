@@ -40,6 +40,7 @@ import {
   paneContentToolbarIconSize,
   paneContentToolbarIconButtonStyle,
 } from "@/components/ui/pane-content-toolbar";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { getForgePresentation } from "@/git/forge";
 import { CLIENT_FORGE_VIEW_MODULES } from "@/git/forges/view";
@@ -1400,7 +1401,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   threadPath: {
     fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     color: theme.colors.foreground,
     flexShrink: 1,
   },

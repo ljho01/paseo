@@ -507,7 +507,10 @@ function SetupCommandChevron({ showDetail }: { showDetail: boolean }) {
     [showDetail],
   );
   return (
-    <ThemedChevronRight size={14} uniProps={foregroundMutedColorMapping} style={chevronStyle} />
+    // An icon hands its style to its paths too, which a transform would turn a second time.
+    <View style={chevronStyle}>
+      <ThemedChevronRight size={14} uniProps={foregroundMutedColorMapping} />
+    </View>
   );
 }
 

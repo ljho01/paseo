@@ -21,12 +21,12 @@ import { Field, FormTextInput } from "@/components/ui/form-field";
 import { IdentityIconBadge } from "@/components/ui/identity-icon-badge";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useToast } from "@/contexts/toast-context";
-import {
-  getDesktopHost,
-  type BrowserProfileCatalogEntry,
-  type BrowserProfileColor,
-  type BrowserProfileMutationError,
+import type {
+  BrowserProfileCatalogEntry,
+  BrowserProfileColor,
+  BrowserProfileMutationError,
 } from "@/desktop/host";
+import { getBrowserHost } from "@/desktop/browser/host";
 import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
 import { useBrowserStore } from "@/desktop/browser/store";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
@@ -80,7 +80,7 @@ async function closeBrowserTabsForProfile(slug: string): Promise<void> {
       }
     }
   }
-  const unregister = getDesktopHost()?.browser?.unregisterWorkspaceBrowser;
+  const unregister = getBrowserHost()?.unregisterWorkspaceBrowser;
   for (const browserId of browserIds) {
     useBrowserStore.getState().removeBrowser(browserId);
     removeResidentBrowserWebview(browserId);
@@ -139,7 +139,7 @@ function BrowserProfileEditorModal({
 
   const handleSubmit = useCallback(async () => {
     if (!target || !trimmed || pending || !dirty) return;
-    const browser = getDesktopHost()?.browser;
+    const browser = getBrowserHost();
     setPending(true);
     setError(null);
     try {
@@ -391,7 +391,7 @@ export function BrowserDataSection() {
         });
         if (!confirmed) return;
 
-        const clearProfile = getDesktopHost()?.browser?.clearProfile;
+        const clearProfile = getBrowserHost()?.clearProfile;
         if (!clearProfile) {
           throw new Error("Electron browser profile bridge is unavailable");
         }
@@ -456,7 +456,7 @@ export function BrowserDataSection() {
         });
         if (!confirmed) return;
 
-        const removeProfile = getDesktopHost()?.browser?.removeProfile;
+        const removeProfile = getBrowserHost()?.removeProfile;
         if (!removeProfile) {
           throw new Error("Electron browser profile bridge is unavailable");
         }

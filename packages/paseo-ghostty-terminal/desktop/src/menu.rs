@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use gpui::{AnyElement, App, Modifiers, Window};
+use gpui::{AnyElement, App, Window};
 use react_native_gpui::extensions::input::{
     ContextMenuItem, ContextMenuTrigger, InputContext, InputSpec, Propagation,
 };
@@ -72,16 +72,10 @@ impl ComponentRenderer for TerminalMenu {
         trigger: &ContextMenuTrigger,
         context: &mut InputContext<'_>,
     ) -> Propagation {
-        let modifiers = Modifiers {
-            shift: trigger.modifiers.shift,
-            alt: trigger.modifiers.alt,
-            control: trigger.modifiers.ctrl,
-            platform: trigger.modifiers.meta,
-            ..Modifiers::default()
-        };
-        if let Some(offered) = view(node.tag).and_then(|view| view.menu(modifiers)) {
+        if let Some(offered) = view(node.tag).and_then(|view| view.menu()) {
             let tag = node.tag;
-            let items = offered.into_iter().map(item).collect();
+            let mut items: Vec<ContextMenuItem> = offered.into_iter().map(item).collect();
+            items.insert(items.len() - 1, ContextMenuItem::separator());
             context.show_menu(items, trigger.position, move |id, cx| {
                 let chosen = offered
                     .into_iter()

@@ -1829,6 +1829,16 @@ export const fr: TranslationResources = {
       },
       advancedSettings: "Paramètres avancés",
       openAdvancedSettings: "Ouvrir les paramètres avancés du daemon",
+      otherVersion: {
+        title: "Le daemon a une autre version",
+        description:
+          "Une autre application a lancé ce daemon. Il est en version {{daemonVersion}} et cette application en version {{appVersion}}.",
+        replace: "Remplacer le daemon",
+        confirmTitle: "Remplacer le daemon local ?",
+        confirmMessage:
+          "Paseo arrête ce daemon et démarre la version {{appVersion}}.\nRépertoire Paseo : {{home}}\nPID du superviseur : {{pid}}\nLe travail des agents en cours sera interrompu.",
+        failed: "Impossible de remplacer le daemon",
+      },
       versionMismatch:
         "Les versions de l’application et du daemon ne correspondent pas. Mettez-les à jour vers la même version pour une meilleure expérience.",
       loadFailed: "Impossible de charger le statut du daemon de l’application de bureau.",

@@ -2,10 +2,11 @@
 
 A list the user can reorder renders through `DraggableList` from `@/components/draggable-list`. Each row puts a `DraggableListHandle` where its grip is drawn. The Usage cards (`packages/app/src/usage/list.tsx`, `packages/app/src/usage/card.tsx`) and the agent profile roster (`packages/app/src/agent-profiles/settings/`) are the reference.
 
-| Platform | How a drag starts                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Web      | dnd-kit pointer drag. With `useDragHandle`, only the handle starts it, and the handle reorders by keyboard. Without it, the whole row starts it. |
-| Native   | Hold the handle for 180 ms without moving more than 4 px. The list then owns the touch until the finger lifts.                                   |
+| Platform     | How a drag starts                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Web          | dnd-kit pointer drag. With `useDragHandle`, only the handle starts it, and the handle reorders by keyboard. Without it, the whole row starts it. |
+| GPUI desktop | As on web, with its own drag in `components/drag-reorder/sortable-drag.ts`, because dnd-kit needs a DOM.                                         |
+| Native       | Hold the handle for 180 ms without moving more than 4 px. The list then owns the touch until the finger lifts.                                   |
 
 ## The scroll view must host the drag
 
@@ -17,6 +18,8 @@ These scroll views host content drags:
 - `PageLayout`, for a settings page or any other full page.
 
 If you put a reorderable list in another scroll view, such as a third-party keyboard-aware one, wrap it with `withContentDrag` from `@/components/ui/content-drag`. `packages/app/src/components/page-layout/index.tsx` shows the pattern. A plain `ScrollView` from `react-native` breaks the drag.
+
+On the GPUI desktop a mouse drag scrolls the list when it reaches an edge. A list with `scrollEnabled={false}` scrolls the `DragScrollHost` (`@/components/ui/drag-scroll-host`) around it, and does not scroll without one.
 
 Inside a sheet, the `ScrollView` also registers the drag gesture with the sheet, so the sheet's pan-to-close waits for it.
 

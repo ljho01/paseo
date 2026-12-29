@@ -2,7 +2,12 @@ import { useRouter, type Href } from "expo-router";
 import { useCallback, useMemo } from "react";
 import { useArchivedWorkspace, type ArchivedWorkspaceLookup } from "@/archived-workspaces";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
-import { getHostRuntimeStore, useHostRuntimeSnapshot, useHosts } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHostRuntimeConnectionStatus,
+  useHostRuntimeSnapshotField,
+  useHosts,
+} from "@/runtime/host-runtime";
 import {
   canSyncVisibleAgents,
   usePostUnarchiveWorkspaceRouteState,
@@ -89,7 +94,9 @@ function useResolvedWorkspaceRouteState(input: {
   recovery: WorkspaceRecoveryModel;
   isLookingUpArchive: boolean;
 }): WorkspaceRouteState {
-  const hostSnapshot = useHostRuntimeSnapshot(input.serverId);
+  const connectionStatus = useHostRuntimeConnectionStatus(input.serverId);
+  const lastError = useHostRuntimeSnapshotField(input.serverId, "lastError");
+  const helloRejection = useHostRuntimeSnapshotField(input.serverId, "helloRejection");
   const hasRestoredCachedDirectory = useSessionStore(
     (state) => state.sessions[input.serverId]?.hasRestoredCachedDirectory ?? false,
   );
@@ -97,9 +104,9 @@ function useResolvedWorkspaceRouteState(input: {
     () =>
       resolveWorkspaceRouteState({
         hostName: input.hostName,
-        connectionStatus: hostSnapshot?.connectionStatus ?? "connecting",
-        lastError: hostSnapshot?.lastError ?? null,
-        helloRejection: hostSnapshot?.helloRejection ?? null,
+        connectionStatus,
+        lastError,
+        helloRejection,
         workspace: input.workspace,
         hasHydratedWorkspaces: input.hasHydratedWorkspaces,
         hasRestoredCachedDirectory,
@@ -108,9 +115,9 @@ function useResolvedWorkspaceRouteState(input: {
       }),
     [
       input.hostName,
-      hostSnapshot?.connectionStatus,
-      hostSnapshot?.lastError,
-      hostSnapshot?.helloRejection,
+      connectionStatus,
+      lastError,
+      helloRejection,
       input.workspace,
       input.hasHydratedWorkspaces,
       hasRestoredCachedDirectory,

@@ -13,7 +13,11 @@ import { HostIconGlyph } from "@/hosts/host-icon-glyph";
 import { resolveHostRefusal } from "@/hosts/host-refusal";
 import { HostStatusIcon } from "@/hosts/host-status-icon";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
-import { useHostRuntimeSnapshot, useHosts } from "@/runtime/host-runtime";
+import {
+  useHostRuntimeSnapshot,
+  useHostRuntimeSnapshotField,
+  useHosts,
+} from "@/runtime/host-runtime";
 import type { Theme } from "@/styles/theme";
 import { formatLatency } from "@/utils/latency";
 
@@ -79,15 +83,13 @@ function ConnectionKindGlyph({ kind }: { kind: HostConnectionKind }): ReactEleme
 
 export function HostConnectionLine({ serverId }: { serverId: string }): ReactElement | null {
   const { t } = useTranslation();
-  const snapshot = useHostRuntimeSnapshot(serverId);
+  const activeConnection = useHostRuntimeSnapshotField(serverId, "activeConnection");
   const localServerId = useLocalDaemonServerId();
   const hosts = useHosts();
   const hostProfile = useMemo(
     () => hosts.find((candidate) => candidate.serverId === serverId),
     [hosts, serverId],
   );
-  const activeConnection = snapshot?.activeConnection ?? null;
-
   const described = useMemo(
     () =>
       describeDisplayedConnection({

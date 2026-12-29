@@ -13,7 +13,12 @@ import Plus from "lucide-react-native/icons/plus";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
-import { bySizing, iconSizeFor, TOUCH_TARGET } from "@/components/ui/control-geometry";
+import {
+  bySizing,
+  iconSizeFor,
+  NO_FOCUS_RING,
+  TOUCH_TARGET,
+} from "@/components/ui/control-geometry";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -224,6 +229,7 @@ const newWorkspaceStyles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+    ...NO_FOCUS_RING,
   },
   visual: {
     width: bySizing({ touch: 28, pointer: 24 }),

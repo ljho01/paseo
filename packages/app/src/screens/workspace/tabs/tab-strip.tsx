@@ -363,7 +363,26 @@ function useMiddleClickClose(onClose: () => void) {
     };
   }, [onClose]);
 
-  return ref;
+  // The native renderers have no `auxclick`. Only a mouse sends these events.
+  const pressedRef = useRef(false);
+  const pointerProps = useMemo(
+    () =>
+      isNative
+        ? {
+            onPointerDown: ({ nativeEvent }: RNPointerEvent) => {
+              if (nativeEvent.button === 1) pressedRef.current = true;
+            },
+            onPointerUp: ({ nativeEvent }: RNPointerEvent) => {
+              if (nativeEvent.button !== 1) return;
+              if (pressedRef.current) onClose();
+              pressedRef.current = false;
+            },
+          }
+        : undefined,
+    [onClose],
+  );
+
+  return { ref, pointerProps };
 }
 
 function TabHandleContent({
@@ -458,7 +477,7 @@ function TabChip({
   dragHandleProps: DraggableListDragHandleProps | undefined;
 }) {
   const { t } = useTranslation();
-  const middleClickRef = useMiddleClickClose(
+  const { ref: middleClickRef, pointerProps: middleClickProps } = useMiddleClickClose(
     useCallback(() => void onClose(tab.tabId), [onClose, tab.tabId]),
   );
   const revealsWithoutHover = useRevealsWithoutHover();
@@ -550,6 +569,7 @@ function TabChip({
       style={styles.tabHoverFrame}
       onPointerEnter={handleTabPointerEnter}
       onPointerLeave={handleTabPointerLeave}
+      {...middleClickProps}
     >
       <ContextMenu key={tab.key}>
         <Tooltip delayDuration={400} enabledOnDesktop enabledOnMobile={false}>
@@ -669,6 +689,7 @@ function OverflowTabScrollView({
 }) {
   const tabScrollBoundary = useHorizontalScrollBoundary({
     onViewportChange: scroll.onViewportChange,
+    onContentWidthChange: scroll.onContentWidthChange,
   });
   return (
     <>
@@ -684,6 +705,7 @@ function OverflowTabScrollView({
         onContentSizeChange={tabScrollBoundary.onContentSizeChange}
         onScroll={tabScrollBoundary.onScroll}
         scrollEventThrottle={16}
+        {...scroll.wheelProps}
       >
         {children}
       </Animated.ScrollView>
@@ -795,7 +817,8 @@ export function TabStrip({
           isActive={item.isActive}
           isClosing={item.isClosing}
           resolvePresentation={resolvePresentation}
-          isFocused={isFocused}
+          // The other tabs look the same either way, and then do not render when the focus moves.
+          isFocused={isFocused && item.isActive}
           isDragging={isActive}
           index={index}
           tabCount={tabs.length}
@@ -1042,9 +1065,10 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    flexGrow: 1,
     flexShrink: 1,
-    minWidth: 0,
+    // The minimum fills the slot. Growing to fill it would make Yoga size every tab to the
+    // maximum, because it measures a growing box with growing content at the full width.
+    minWidth: TAB_MIN_WIDTH,
     userSelect: "none",
   },
   tabFill: (backdrop: SurfaceBackdrop) => ({
@@ -1053,7 +1077,6 @@ const styles = StyleSheet.create((theme) => ({
   tabHoverFrame: {
     position: "relative",
     flexDirection: "row",
-    flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
   },
@@ -1061,7 +1084,6 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
     overflow: "visible",
     flexDirection: "row",
-    flexGrow: 1,
     flexShrink: 1,
     minWidth: 0,
   },

@@ -1,7 +1,8 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Pressable,
   View,
+  type FocusEvent,
   type GestureResponderEvent,
   type StyleProp,
   type ViewStyle,
@@ -42,6 +43,8 @@ interface SwitchTrackProps {
   trackOnColor: string;
   thumbOffColor: string;
   thumbOnColor: string;
+  ringColor: string;
+  focusVisible: boolean;
 }
 
 function SwitchTrack({
@@ -51,6 +54,8 @@ function SwitchTrack({
   trackOnColor,
   thumbOffColor,
   thumbOnColor,
+  ringColor,
+  focusVisible,
 }: SwitchTrackProps) {
   const progress = useDerivedValue(() => withTiming(value ? 1 : 0, TIMING));
 
@@ -82,8 +87,13 @@ function SwitchTrack({
     [geometry],
   );
   const trackStyle = useMemo(
-    () => [styles.switchTrack, trackSize, trackAnimatedStyle],
-    [trackSize, trackAnimatedStyle],
+    () => [
+      styles.switchTrack,
+      trackSize,
+      focusVisible && { outlineWidth: 2, outlineOffset: 2, outlineColor: ringColor },
+      trackAnimatedStyle,
+    ],
+    [focusVisible, ringColor, trackSize, trackAnimatedStyle],
   );
   const thumbStyle = useMemo(
     () => [thumbSize, styles.thumb, thumbAnimatedStyle],
@@ -102,6 +112,7 @@ const ThemedSwitchTrack = withUnistyles(SwitchTrack, (theme: Theme) => ({
   trackOnColor: theme.colors.accent,
   thumbOffColor: theme.colors.palette.white,
   thumbOnColor: theme.colors.accentForeground,
+  ringColor: theme.colors.ring,
 }));
 
 export function Switch({
@@ -120,6 +131,13 @@ export function Switch({
     },
     [disabled, onValueChange, value],
   );
+
+  // GPUI says whether focus came from the keyboard. The web page rings the track with CSS.
+  const [focusVisible, setFocusVisible] = useState(false);
+  const handleFocus = useCallback(({ nativeEvent }: FocusEvent) => {
+    setFocusVisible("focusVisible" in nativeEvent && nativeEvent.focusVisible === true);
+  }, []);
+  const handleBlur = useCallback(() => setFocusVisible(false), []);
 
   const size = useContainedControlSize() ?? "md";
   const isCompact = useIsCompactFormFactor();
@@ -153,6 +171,8 @@ export function Switch({
   return (
     <Pressable
       onPress={handlePress}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       disabled={disabled}
       hitSlop={8}
       accessibilityRole="switch"
@@ -162,7 +182,7 @@ export function Switch({
       testID={testID}
       style={pressableStyle}
     >
-      <ThemedSwitchTrack value={value} geometry={geometry} />
+      <ThemedSwitchTrack value={value} geometry={geometry} focusVisible={focusVisible} />
     </Pressable>
   );
 }

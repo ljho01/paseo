@@ -1,5 +1,12 @@
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import {
+  containsKeyboardFocus,
+  getInputCount,
+  isLastPressOn,
+  returnFocus,
+  subscribeFocusedView,
+} from "@/keyboard/native-focus";
+import {
   createContext,
   useCallback,
   useContext,
@@ -13,15 +20,23 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Dimensions, View, type Role, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Dimensions,
+  View,
+  type Role,
+  type StyleProp,
+  type ViewProps,
+  type ViewStyle,
+} from "react-native";
 import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { Portal, usePortal } from "@gorhom/portal";
 import { createPortal } from "react-dom";
 import { getOverlayRoot, OverlayLayerProvider, useOverlayLayer } from "@/lib/overlay-root";
-import { useRetainedPanelActive } from "@/components/retained-panel";
+import { useRetainedPanelActiveWhileOpen } from "@/components/retained-panel";
 import { FloatingSurface } from "@/components/ui/floating";
 import { useFloatingPanelPortalHostName } from "@/components/ui/floating-panel-portal";
+import { watchViewMotion } from "@/components/ui/view-motion";
 import { isWeb } from "@/constants/platform";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { computeHoverBridgeRect, type RectLike } from "@/hooks/hover-safe-zone-tracker";
@@ -29,6 +44,7 @@ import { useHoverSafeZone } from "@/hooks/use-hover-safe-zone";
 import {
   computePosition,
   measureElement,
+  placedSize,
   type Alignment,
   type Placement,
   type Rect,
@@ -36,6 +52,7 @@ import {
 } from "./anchor";
 
 const CLOSE_GRACE_MS = 100;
+const OPENING_KEYS = new Set(["ArrowDown", "Enter", " "]);
 const FADE_MS = 80;
 const FADE_IN = FadeIn.duration(FADE_MS);
 const FADE_OUT = FadeOut.duration(FADE_MS);
@@ -54,6 +71,8 @@ interface HoverCardContextValue {
   finishClose: () => void;
   openNow: () => void;
   scheduleClose: () => void;
+  /** Opens the card from its focused trigger, where no DOM listener does. */
+  triggerKeyHandlers: ViewProps | null;
   /** Keeps the card open while the pointer is on it, where no DOM safe zone tracks the pointer. */
   contentPointerHandlers: { onPointerEnter: () => void; onPointerLeave: () => void } | null;
 }
@@ -85,9 +104,9 @@ export function HoverCard({
   return <PointerHoverCard disabled={disabled}>{children}</PointerHoverCard>;
 }
 
-// The focus tracking, keyboard opening, scroll detaching and safe zone below read the DOM, so they
-// run on the web only. The GPUI desktop client opens and closes the card from pointer events and
-// closes it with Escape.
+// Off the web, only the GPUI desktop client hovers. It has no document to listen to, so its
+// renderer says what has focus and whether the trigger moved, and the card's own pointer events
+// stand in for the safe zone.
 function PointerHoverCard({
   disabled,
   children,
@@ -96,11 +115,12 @@ function PointerHoverCard({
   children: ReactNode;
 }): ReactElement {
   const layer = useOverlayLayer("floating");
-  const panelActive = useRetainedPanelActive();
-  const enabled = !disabled && panelActive;
   const triggerRef = useRef<View>(null);
   const contentRef = useRef<View>(null);
   const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
+  // On the web a closed card listens to the document too, and lets go of it with its panel.
+  const panelActive = useRetainedPanelActiveWhileOpen(isWeb || phase !== "closed");
+  const enabled = !disabled && panelActive;
   // Remove the portal in the inactive commit before the retained tab freezes.
   const isOpen = enabled && phase === "open";
   const isClosing = isWeb && enabled && phase === "closing";
@@ -126,6 +146,9 @@ function PointerHoverCard({
   // Keyboard focus keeps the card open for keyboard users; the focus a pointer click leaves
   // behind on the trigger or a button in the card does not outlast the pointer leaving.
   const keyboardFocusInside = useCallback(() => {
+    if (!isWeb) {
+      return containsKeyboardFocus(triggerRef.current) || containsKeyboardFocus(contentRef.current);
+    }
     return focusInside() && document.activeElement?.matches(":focus-visible") === true;
   }, [focusInside]);
 
@@ -178,8 +201,9 @@ function PointerHoverCard({
   const dismiss = useCallback(() => {
     const content = contentRef.current;
     const trigger = triggerRef.current;
-    if (
-      isWeb &&
+    if (!isWeb) {
+      returnFocus(content, trigger);
+    } else if (
       content instanceof HTMLElement &&
       content.contains(document.activeElement) &&
       trigger instanceof HTMLElement
@@ -199,11 +223,7 @@ function PointerHoverCard({
       if (!isWeb) return false;
       const trigger = triggerRef.current as unknown as HTMLElement | null;
       if (!trigger) return false;
-      if (
-        focusInside() &&
-        document.activeElement === trigger &&
-        ["ArrowDown", "Enter", " "].includes(event.key)
-      ) {
+      if (focusInside() && document.activeElement === trigger && OPENING_KEYS.has(event.key)) {
         event.preventDefault();
         openNow();
         requestAnimationFrame(() => {
@@ -261,12 +281,7 @@ function PointerHoverCard({
       }
     };
     const activateClosedTrigger = (event: KeyboardEvent) => {
-      if (
-        !isOpen &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        ["ArrowDown", "Enter", " "].includes(event.key)
-      )
+      if (!isOpen && !event.defaultPrevented && !event.isComposing && OPENING_KEYS.has(event.key))
         keyPressed(event);
     };
     // Only a scroll that moves the trigger detaches the card. A streaming chat beside it does not.
@@ -286,6 +301,40 @@ function PointerHoverCard({
       window.removeEventListener("resize", closeWithFade);
     };
   }, [clearGraceTimer, closeWithFade, enabled, isOpen, keyPressed, openNow, scheduleClose]);
+
+  // The key or press that closes a trigger's menu enables its card and gives focus back. A browser
+  // gives it before the card listens. Here it arrives after, and must not open the card either.
+  const enabledByInputRef = useRef(0);
+  useEffect(() => {
+    if (isWeb || !enabled) return;
+    enabledByInputRef.current = getInputCount();
+  }, [enabled]);
+
+  useEffect(() => {
+    if (isWeb || !enabled) return;
+    return subscribeFocusedView(({ view, fromKeyboard }) => {
+      const hadKeyboardFocus = keyboardFocusedRef.current;
+      keyboardFocusedRef.current = fromKeyboard;
+      if (view && triggerRef.current?.contains(view)) {
+        if (enabledByInputRef.current === getInputCount()) return;
+        // A click elsewhere that closes a menu gives focus back too. The pointer is not on the
+        // trigger then, so nothing would close the card again.
+        if (fromKeyboard || isLastPressOn(triggerRef.current)) openNow();
+      } else if (view && contentRef.current?.contains(view)) clearGraceTimer();
+      else if (hadKeyboardFocus && isOpen) scheduleClose();
+    });
+  }, [clearGraceTimer, enabled, isOpen, openNow, scheduleClose]);
+
+  useEffect(() => {
+    const trigger = triggerRef.current;
+    if (isWeb || !isOpen || !trigger) return;
+    const unwatch = watchViewMotion(trigger, closeWithFade);
+    const resized = Dimensions.addEventListener("change", closeWithFade);
+    return () => {
+      unwatch();
+      resized.remove();
+    };
+  }, [closeWithFade, isOpen]);
 
   // The fixed web overlay does not move with the workspace when a sidebar slides.
   useLayoutEffect(() => {
@@ -337,6 +386,15 @@ function PointerHoverCard({
     [clearGraceTimer],
   );
 
+  // A trigger that takes focus has a card without controls, so focus stays on it.
+  const triggerKeyHandlers = useMemo<ViewProps | null>(() => {
+    if (isWeb) return null;
+    const onKeyDown = (event: { nativeEvent: { key: string } }) => {
+      if (OPENING_KEYS.has(event.nativeEvent.key)) openNow();
+    };
+    return { onKeyDown } as ViewProps;
+  }, [openNow]);
+
   const contentPointerHandlers = useMemo(
     () => (isWeb ? null : { onPointerEnter: clearGraceTimer, onPointerLeave: scheduleClose }),
     [clearGraceTimer, scheduleClose],
@@ -353,6 +411,7 @@ function PointerHoverCard({
       finishClose,
       openNow,
       scheduleClose,
+      triggerKeyHandlers,
       contentPointerHandlers,
     }),
     [
@@ -363,6 +422,7 @@ function PointerHoverCard({
       finishClose,
       openNow,
       scheduleClose,
+      triggerKeyHandlers,
       contentPointerHandlers,
     ],
   );
@@ -399,6 +459,7 @@ export function HoverCardTrigger({
       collapsable={false}
       onPointerEnter={ctx.openNow}
       onPointerLeave={ctx.scheduleClose}
+      {...(focusable ? ctx.triggerKeyHandlers : null)}
     >
       {children}
     </View>
@@ -517,7 +578,7 @@ function measureCardLayout(
     measureElement(overlay),
     measureElement(content),
   ]).then(([triggerRect, overlayRect, contentRect]) => {
-    measured({ trigger: triggerRect, overlay: overlayRect, content: contentRect });
+    measured({ trigger: triggerRect, overlay: overlayRect, content: placedSize(contentRect) });
     return undefined;
   });
 }

@@ -676,24 +676,27 @@ export const OPACITY = {
   100: 1,
 } as const;
 
+const WEB_UI_FONT_STACK =
+  "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+const WEB_MONO_FONT_STACK =
+  "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace";
+
 // Platform default font stacks — copied verbatim from constants/theme.ts `Fonts`
 // (sans -> ui, mono -> mono). These seed the dynamic `fontFamily` theme token and
 // are the fallback an empty user-supplied family resolves to at apply time.
-//
-// The macOS app runs on GPUI, which looks families up by name. "normal" matches
-// no macOS family and falls back to Helvetica. gpui::font_name_with_fallbacks
-// maps ".SystemUIFont" to ".AppleSystemUIFont" (San Francisco).
+// The macOS app runs on GPUI, which reads a stack as CSS does.
 export const DEFAULT_UI_FONT_STACK: string = Platform.select({
   ios: "system-ui",
-  macos: ".SystemUIFont",
+  macos: WEB_UI_FONT_STACK,
   default: "normal",
-  web: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  web: WEB_UI_FONT_STACK,
 });
 
 export const DEFAULT_MONO_FONT_STACK: string = Platform.select({
   ios: "ui-monospace",
+  macos: WEB_MONO_FONT_STACK,
   default: "monospace",
-  web: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+  web: WEB_MONO_FONT_STACK,
 });
 
 // Chat and markdown content column; the appearance updater patches the user's width in.

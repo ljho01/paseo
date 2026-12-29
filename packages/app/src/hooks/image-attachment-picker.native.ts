@@ -57,8 +57,4 @@ export async function normalizePickedImageAssets(
   return normalizePickedImageAssetsWith(assets, renderPickedImage, readPickedImageHeader);
 }
 
-export async function pickImagesWithDesktopDialog(
-  _dialog?: unknown,
-): Promise<PickedImageAttachmentInput[]> {
-  throw new Error("Desktop dialog API is not available on native.");
-}
+export { pickImagesWithDesktopDialog } from "./desktop-image-dialog";

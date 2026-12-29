@@ -38,6 +38,7 @@ test-driver = ["react-native-gpui/test-driver"]
 runtime-shaders = ["react-native-gpui/runtime-shaders"]
 
 [dev-dependencies]
+tempfile = "3"
 rn_gpui_enriched_markdown = { package = "rn-gpui-enriched-markdown", path = "../../../react-native-enriched-markdown/desktop" }
 gpui = { git = "https://github.com/getpaseo/gpui-fast", rev = "ce2e17b218100dfa9b1b923852aacf05f24963a9" }
 gpui_platform = { git = "https://github.com/getpaseo/gpui-fast", rev = "ce2e17b218100dfa9b1b923852aacf05f24963a9", features = [
@@ -45,12 +46,48 @@ gpui_platform = { git = "https://github.com/getpaseo/gpui-fast", rev = "ce2e17b2
 ] }
 
 [dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2 = "1"
+futures = "0.3"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 rusqlite = { version = "0.38", features = ["bundled"] }
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 rn-gpui-module = { path = "../node_modules/@react-native-gpui/core/ReactGpui/rn-gpui-module" }
 rn-gpui-autolink = { path = "autolink" }
 react-native-gpui = { path = "../node_modules/@react-native-gpui/core/ReactGpui/rn-gpui" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rn_gpui_browser = { package = "rn-gpui-browser", path = "../../../paseo-browser/desktop" }
+# Updates: the signature of the feed, the order of versions, and downloads with the TLS and the
+# certificate store of `@react-native-gpui/fs`.
+ring = "0.17"
+semver = "1"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "NSApplication",
+  "NSDockTile",
+  "NSOpenPanel",
+  "NSPanel",
+  "NSResponder",
+  "NSSavePanel",
+  "NSWindow",
+  "block2",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSArray",
+  "NSBundle",
+  "NSDictionary",
+  "NSLocale",
+  "NSString",
+  "NSURL",
+  "NSUserDefaults",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "0.25.1", default-features = false, features = ["png"] }

@@ -45,7 +45,8 @@ export interface PluginHostProps {
   };
   layout: {
     compact: boolean;
-    platform: "ios" | "android" | "web";
+    /** `Platform.OS`. Only `web`, which includes the Electron app, has a DOM. */
+    platform: "ios" | "android" | "web" | "macos" | "windows" | "linux";
   };
 }
 
@@ -69,7 +70,7 @@ interface PluginNavigableHostProps extends PluginHostProps {
   readonly navigation?: PluginHostNavigationActions & {
     /** This client supports the focusHost option on agent/workspace navigation. */
     readonly supportsFocusHost?: boolean;
-    /** Present only on Electron. The browser runs locally; serverId selects workspace ownership. */
+    /** Present only on the desktop. The browser runs locally; serverId selects workspace ownership. */
     readonly openBrowser?: (input: {
       readonly url: string;
       readonly workspaceId: string;

@@ -60,6 +60,7 @@ import {
   type PluginExecutionDecision,
 } from "@/plugins/execution-approval";
 import { pluginDisplayName } from "@/plugins/plugin-list";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import type { Theme } from "@/styles/theme";
 import { openExternalUrl } from "@/utils/open-external-url";
 import type { PluginAction } from "./actions";
@@ -579,17 +580,17 @@ const styles = StyleSheet.create((theme) => ({
   },
   logStdout: {
     color: theme.colors.foregroundMuted,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
   },
   logStderr: {
     color: theme.colors.statusDanger,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
   },
   logMessage: {
     color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.base,
   },
 }));

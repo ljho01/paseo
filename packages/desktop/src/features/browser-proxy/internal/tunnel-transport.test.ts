@@ -448,6 +448,7 @@ test(
     const tickets: string[] = [];
     const manager = createBrowserProxyManager({
       verifySocketOwner: async () => true,
+      openTunnelWire: openTunnelWireConnection,
       getSessionForPartition: () => fakeElectronSession(),
       requestTicket: async (serverId) => {
         tickets.push(serverId);

@@ -145,6 +145,10 @@ export function createDesktopDaemonTransportFactory(
           emitMessage(payload.text, false);
           return;
         }
+        if (payload.binary) {
+          emitMessage(payload.binary, true);
+          return;
+        }
         if (payload.binaryBase64) {
           emitMessage(decodeBase64ToBytes(payload.binaryBase64), true);
         }
@@ -181,6 +185,10 @@ export function createDesktopDaemonTransportFactory(
         }
         if (typeof data === "string") {
           void rpc.sendMessage({ sessionId, text: data }).catch((error) => emitError(error));
+          return;
+        }
+        if (rpc.sendBinary) {
+          void rpc.sendBinary({ sessionId, data }).catch((error) => emitError(error));
           return;
         }
         const binaryBase64 = encodeBinaryToBase64(

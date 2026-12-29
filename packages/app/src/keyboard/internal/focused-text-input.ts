@@ -4,6 +4,9 @@ import { hasRegisteredFocusedTextInput } from "./native-focused-input";
 
 export { registerFocusedTextInput } from "./native-focused-input";
 
+/** A terminal types through a hidden text input. */
+export const terminalReadsThroughTextInput = true;
+
 export function hasFocusedTextInput(): boolean {
   return (
     hasRegisteredFocusedTextInput() || (TextInput.State?.currentlyFocusedInput?.() ?? null) !== null

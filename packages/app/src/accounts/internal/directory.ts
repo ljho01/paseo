@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { AccessAccountsSnapshot } from "@getpaseo/client";
-import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
+import { useHostRuntimeClient, useHostRuntimeSnapshotField } from "@/runtime/host-runtime";
 import { messageOf } from "@/utils/message-of";
 
 export interface Directory {
@@ -112,7 +112,7 @@ const directories = createAccountDirectories();
  */
 export function useAccountDirectory(serverId: string, enabled: boolean): Directory | null {
   const client = useHostRuntimeClient(serverId);
-  const epoch = useHostRuntimeSnapshot(serverId)?.connectionEpoch ?? 0;
+  const epoch = useHostRuntimeSnapshotField(serverId, "connectionEpoch") ?? 0;
   const key = useMemo(() => ({ serverId, epoch }), [serverId, epoch]);
   const subscribe = useMemo(() => {
     if (!enabled || !client) return () => () => {};

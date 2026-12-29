@@ -5,7 +5,9 @@ import {
 } from "@getpaseo/protocol/terminal-input-mode";
 import type { TerminalResizeEvent } from "../../components/terminal-emulator-contract";
 import type {
+  ClipboardWrite,
   InputModeChange,
+  ProgramReply,
   SessionConfig,
   TerminalPalette,
 } from "../../../../paseo-ghostty-terminal/src";
@@ -21,10 +23,16 @@ export interface GhosttyTerminalNative {
   replayEnd(sessionId: string): void;
   resize(sessionId: string, cols: number, rows: number): void;
   setTheme(sessionId: string, theme: TerminalPalette): void;
+  setScrollback(sessionId: string, lines: number): void;
   clear(sessionId: string): void;
   getSelection(sessionId: string): Promise<string>;
-  /** Returns how to stop listening. */
+  /** With no direction, selects the match that the selected one grows into. */
+  find(sessionId: string, query: string, direction: "next" | "previous" | ""): void;
+  endFind(sessionId: string): void;
+  /** Returns how to stop listening, as does the next. */
   onInputModeChange(listener: (change: InputModeChange) => void): () => void;
+  onClipboardWrite(listener: (write: ClipboardWrite) => void): () => void;
+  onReply(listener: (reply: ProgramReply) => void): () => void;
 }
 
 export interface TerminalGridSize {
@@ -36,14 +44,18 @@ export interface TerminalSessionEvents {
   onResize(event: TerminalResizeEvent): void;
   onReady(isReady: boolean): void;
   onInputModeChange(state: TerminalInputModeState): void;
+  /** The program put `text` on the clipboard. */
+  onClipboardWrite(text: string): void;
+  /** The terminal answers the program with `data`. */
+  onReply(data: string): void;
 }
 
 export interface TerminalSessionOptions {
   native: GhosttyTerminalNative;
   streamKey: string;
   characterWidths: TerminalCharacterWidths;
-  scrollbackLines: number;
-  /** The colors a new terminal starts with. */
+  /** What a new terminal starts with. */
+  currentScrollback(): number;
   currentTheme(): TerminalPalette;
   events: TerminalSessionEvents;
 }
@@ -64,7 +76,7 @@ export class TerminalSession {
   /** Counts terminals, so that a slow create cannot speak for a later one. */
   private attempt = 0;
   private replaying = false;
-  private stopModes: (() => void) | null = null;
+  private stopEvents: (() => void) | null = null;
 
   constructor(options: TerminalSessionOptions) {
     sessionCount += 1;
@@ -75,7 +87,7 @@ export class TerminalSession {
   start(): void {
     const { native, events } = this.options;
     this.running = true;
-    this.stopModes = native.onInputModeChange((change) => {
+    const stopModes = native.onInputModeChange((change) => {
       if (change.sessionId !== this.id) return;
       events.onInputModeChange({
         kittyKeyboardFlags: change.kittyKeyboardFlags,
@@ -83,14 +95,25 @@ export class TerminalSession {
         bracketedPaste: change.bracketedPaste,
       });
     });
+    const stopClipboard = native.onClipboardWrite((write) => {
+      if (write.sessionId === this.id) events.onClipboardWrite(write.text);
+    });
+    const stopReplies = native.onReply((reply) => {
+      if (reply.sessionId === this.id) events.onReply(reply.data);
+    });
+    this.stopEvents = () => {
+      stopModes();
+      stopClipboard();
+      stopReplies();
+    };
     events.onInputModeChange(DEFAULT_TERMINAL_INPUT_MODE_STATE);
     void this.create();
   }
 
   stop(): void {
     this.running = false;
-    this.stopModes?.();
-    this.stopModes = null;
+    this.stopEvents?.();
+    this.stopEvents = null;
     if (this.status === "none") return;
     const wasReady = this.status === "ready";
     this.status = "none";
@@ -148,6 +171,18 @@ export class TerminalSession {
     if (this.status !== "none") this.options.native.setTheme(this.id, theme);
   }
 
+  setScrollback(lines: number): void {
+    if (this.status !== "none") this.options.native.setScrollback(this.id, lines);
+  }
+
+  find(query: string, direction?: "next" | "previous"): void {
+    this.options.native.find(this.id, query, direction ?? "");
+  }
+
+  endFind(): void {
+    this.options.native.endFind(this.id);
+  }
+
   clear(): void {
     this.options.native.clear(this.id);
   }
@@ -159,7 +194,7 @@ export class TerminalSession {
   private async create(): Promise<void> {
     const size = this.size;
     if (!this.running || !size || this.status !== "none") return;
-    const { native, events, characterWidths, scrollbackLines } = this.options;
+    const { native, events, characterWidths } = this.options;
     this.status = "creating";
     this.attempt += 1;
     const attempt = this.attempt;
@@ -167,7 +202,7 @@ export class TerminalSession {
       await native.createSession(this.id, {
         ...size,
         characterWidths,
-        scrollbackLines,
+        scrollbackLines: this.options.currentScrollback(),
         theme: this.options.currentTheme(),
       });
     } catch (error) {

@@ -23,6 +23,7 @@ import {
 } from "@getpaseo/protocol/terminal-profiles";
 import type { TerminalProfile } from "@getpaseo/protocol/messages";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import type { Theme } from "@/styles/theme";
 import {
   BLANK_TERMINAL_PROFILE_ID,
@@ -235,7 +236,7 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.popoverForeground,
   },
   command: {
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },

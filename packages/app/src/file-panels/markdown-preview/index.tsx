@@ -10,6 +10,7 @@ import { useMemo } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import { parseMarkdownPreviewDocument } from "./document";
 
 export function FileMarkdownPreview({
@@ -129,7 +130,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   frontMatterKey: {
     color: theme.colors.foregroundMuted,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.base,
     lineHeight: 20,
   },

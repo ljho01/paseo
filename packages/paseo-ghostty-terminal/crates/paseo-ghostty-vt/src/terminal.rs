@@ -3,10 +3,12 @@ use std::ptr;
 
 use crate::error::{check, expect, present, Error};
 use crate::ffi;
+use crate::images::{self, IMAGE_BYTE_LIMIT};
 use crate::render::{CursorStyle, Frame, RenderState};
 use crate::search::{Search, SearchHandle};
 use crate::selection::{Gesture, Selection};
 use crate::selectors::{TerminalData, TerminalOption};
+use crate::tiles::Tiles;
 use crate::working_directory::{self, WorkingDirectory};
 
 /// Caps scrollback memory whatever the line limit is.
@@ -137,6 +139,25 @@ pub struct InputModes {
     pub kitty_keyboard_flags: u8,
 }
 
+/// The size of a cell in logical pixels, which images are measured in. Zero until
+/// it is known.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CellSize {
+    pub width: f32,
+    pub height: f32,
+    /// How many pixels of the display make up a logical one, each way.
+    pub scale: f32,
+}
+
+impl CellSize {
+    /// The size in whole pixels, as the Kitty graphics protocol needs it. It is
+    /// not taller than the cell, so that no image reaches into a row that the
+    /// terminal takes to be free.
+    pub fn whole(self) -> (u32, u32) {
+        (self.width.round() as u32, self.height.floor() as u32)
+    }
+}
+
 /// The viewport's place in the scrollback, in rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scrollbar {
@@ -157,15 +178,24 @@ struct RenderHold {
     count: u64,
 }
 
+/// What the library reports from inside its own calls.
+struct Reports {
+    hold: RenderHold,
+    /// The last text a program put on the clipboard that nobody has taken.
+    clipboard: Option<String>,
+    /// What to tell programs about their images.
+    replies: Vec<u8>,
+}
+
 /// Called from inside the library call that starts or ends a hold.
 unsafe extern "C" fn on_render_hold(
     terminal: ffi::GhosttyTerminal,
     userdata: *mut c_void,
     held: bool,
 ) {
-    // SAFETY: the userdata is the terminal's own `RenderHold`, which nothing
-    // else is reading while the library runs.
-    let hold = unsafe { &mut *userdata.cast::<RenderHold>() };
+    // SAFETY: the userdata is the terminal's own `Reports`, which nothing else
+    // is reading while the library runs.
+    let hold = unsafe { &mut (*userdata.cast::<Reports>()).hold };
     hold.active = held;
     if held {
         hold.count += 1;
@@ -176,16 +206,89 @@ unsafe extern "C" fn on_render_hold(
     }
 }
 
+/// Called from inside the write that carries a program's clipboard write (OSC
+/// 52). Only text for the clipboard proper is kept.
+unsafe extern "C" fn on_clipboard_write(
+    _terminal: ffi::GhosttyTerminal,
+    userdata: *mut c_void,
+    write: *const ffi::GhosttyClipboardWrite,
+) {
+    // SAFETY: the request and all it points to are live until this returns.
+    let request = unsafe { &*write };
+    let text = (request.location == ffi::GHOSTTY_CLIPBOARD_LOCATION_STANDARD)
+        .then(|| {
+            (0..request.contents_len)
+                // SAFETY: the array has `contents_len` entries.
+                .map(|index| unsafe { &*request.contents.add(index) })
+                // SAFETY: as above.
+                .find(|content| unsafe { bytes(&content.mime) }.starts_with(b"text/plain"))
+        })
+        .flatten()
+        // SAFETY: as above.
+        .map(|content| String::from_utf8_lossy(unsafe { bytes(&content.data) }).into_owned());
+    let reply = ffi::GhosttyClipboardWriteReply {
+        size: std::mem::size_of::<ffi::GhosttyClipboardWriteReply>(),
+        result: if text.is_some() {
+            ffi::GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS
+        } else {
+            ffi::GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED
+        },
+        ..Default::default()
+    };
+    if text.is_some() {
+        // SAFETY: the userdata is the terminal's own `Reports`, which nothing
+        // else is reading while the library runs.
+        unsafe { (*userdata.cast::<Reports>()).clipboard = text };
+    }
+    if let Some(answer) = request.reply {
+        // SAFETY: the library asks for the answer from inside this call.
+        unsafe { answer(write, &reply) };
+    }
+}
+
+/// Called from inside the write that a reply is for. The host answers programs,
+/// but its terminal knows nothing of images.
+unsafe extern "C" fn on_reply(
+    _terminal: ffi::GhosttyTerminal,
+    userdata: *mut c_void,
+    data: *const u8,
+    length: usize,
+) {
+    // SAFETY: the library vouches for the reply until this returns.
+    let reply = unsafe { std::slice::from_raw_parts(data, length) };
+    if reply.starts_with(b"\x1b_G") {
+        // SAFETY: the userdata is the terminal's own `Reports`, which nothing
+        // else is reading while the library runs.
+        unsafe { &mut *userdata.cast::<Reports>() }
+            .replies
+            .extend_from_slice(reply);
+    }
+}
+
+/// # Safety
+///
+/// The string must be live for as long as the result is used.
+unsafe fn bytes(string: &ffi::GhosttyString) -> &[u8] {
+    if string.len == 0 {
+        return &[];
+    }
+    // SAFETY: the caller vouches for the string.
+    unsafe { std::slice::from_raw_parts(string.ptr, string.len) }
+}
+
 pub struct Terminal {
     raw: ffi::GhosttyTerminal,
     // The library writes through this pointer, so it is not a `Box`.
-    hold: *mut RenderHold,
+    reports: *mut Reports,
     // Ghostty's change tracking has one consumer, so the terminal owns it.
     render: RenderState,
     // These are dropped after the terminal is freed. The library allows that:
     // freeing the terminal releases what they track inside it.
     pub(crate) search: SearchHandle,
     pub(crate) gesture: Gesture,
+    /// See [`Terminal::set_cell_size`].
+    cell: CellSize,
+    pub(crate) tiles: Tiles,
 }
 
 // SAFETY: libghostty-vt ties no object to a thread. It asks only that calls on
@@ -201,31 +304,33 @@ impl Terminal {
         check(unsafe {
             ffi::ghostty_terminal_new(ptr::null(), &mut raw, options.cols, options.rows)
         })?;
-        let hold = Box::into_raw(Box::new(RenderHold {
-            render: render.raw(),
-            active: false,
-            count: 0,
+        let reports = Box::into_raw(Box::new(Reports {
+            hold: RenderHold {
+                render: render.raw(),
+                active: false,
+                count: 0,
+            },
+            clipboard: None,
+            replies: Vec::new(),
         }));
         let mut terminal = Terminal {
             raw,
-            hold,
+            reports,
             render,
             search: SearchHandle::empty(),
             gesture,
+            cell: CellSize::default(),
+            tiles: Tiles::default(),
         };
         // On failure, dropping `terminal` frees it.
         terminal.search = SearchHandle::new(raw)?;
-        terminal.watch_render_holds()?;
-
-        let line_limit = options.scrollback_lines;
-        let byte_limit = if line_limit == 0 {
-            0
-        } else {
-            SCROLLBACK_BYTE_LIMIT
-        };
-        terminal.set(TerminalOption::SCROLLBACK_MAX_LINES, &line_limit)?;
-        terminal.set(TerminalOption::SCROLLBACK_MAX_BYTES, &byte_limit)?;
-        terminal.set(TerminalOption::KITTY_IMAGE_STORAGE_LIMIT, &0u64)?;
+        terminal.watch_reports()?;
+        terminal.set_scrollback_lines(options.scrollback_lines)?;
+        images::accept_png();
+        terminal.set(
+            TerminalOption::KITTY_IMAGE_STORAGE_LIMIT,
+            &(IMAGE_BYTE_LIMIT as u64),
+        )?;
         // A mode default, so that it survives the program resetting the terminal.
         let graphemes = ffi::GhosttyTerminalModeConfig {
             mode: ffi::GHOSTTY_MODE_GRAPHEME_CLUSTER,
@@ -238,22 +343,84 @@ impl Terminal {
     }
 
     /// Feeds output from the pty. Sequences may be split across calls.
-    pub fn write(&mut self, output: &[u8]) {
+    pub fn write(&mut self, mut output: &[u8]) {
+        while let Some(image) = self.write_until_image(&mut output) {
+            self.show_image(image.decode());
+        }
+    }
+
+    /// Gives `output` to the library as it is.
+    pub(crate) fn feed(&mut self, output: &[u8]) {
         // SAFETY: the slice is valid for the duration of the call.
         unsafe { ffi::ghostty_terminal_vt_write(self.raw, output.as_ptr(), output.len()) };
     }
 
+    /// Runs `write`, which writes to the terminal, with the viewport staying on the rows
+    /// it shows. At the bottom it would otherwise follow the output.
+    pub fn in_place<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        if !self.is_at_bottom() {
+            return write(self);
+        }
+        let top = ffi::GhosttyPoint {
+            tag: ffi::GHOSTTY_POINT_TAG_VIEWPORT,
+            value: ffi::GhosttyPointValue {
+                coordinate: ffi::GhosttyPointCoordinate { x: 0, y: 0 },
+            },
+        };
+        let mut row = ptr::null_mut();
+        // SAFETY: the terminal is live and has a row.
+        expect(unsafe { ffi::ghostty_terminal_grid_ref_track(self.raw, top, &mut row) });
+        let written = write(self);
+        let mut at = ffi::GhosttyPointCoordinate::default();
+        let screen = ffi::GHOSTTY_POINT_TAG_SCREEN;
+        // SAFETY: the reference is live, and freed once.
+        let kept = unsafe {
+            let result = ffi::ghostty_tracked_grid_ref_point(row, screen, &mut at);
+            ffi::ghostty_tracked_grid_ref_free(row);
+            result
+        };
+        // The row can have scrolled out of the history altogether.
+        self.scroll_to(if kept == ffi::GHOSTTY_SUCCESS {
+            u64::from(at.y)
+        } else {
+            0
+        });
+        written
+    }
+
     /// Resizes the grid, reflowing the primary screen. Ends a render hold.
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), Error> {
-        // Pixel sizes only feed size reports and images, and neither is enabled.
+        let (width, height) = self.cell.whole();
         // SAFETY: the handle is live.
-        check(unsafe { ffi::ghostty_terminal_resize(self.raw, cols, rows, 0, 0) })
+        check(unsafe { ffi::ghostty_terminal_resize(self.raw, cols, rows, width, height) })
+    }
+
+    /// Says how large a cell is, which images are measured against. None shows
+    /// before this is known. Ends a render hold.
+    pub fn set_cell_size(&mut self, cell: CellSize) -> Result<(), Error> {
+        if std::mem::replace(&mut self.cell, cell).whole() == cell.whole() {
+            return Ok(());
+        }
+        self.resize(self.cols(), self.rows())
+    }
+
+    pub(crate) fn cell_size(&self) -> CellSize {
+        self.cell
+    }
+
+    /// Changes [`TerminalOptions::scrollback_lines`]. Fewer lines drop the
+    /// oldest output.
+    pub fn set_scrollback_lines(&mut self, lines: usize) -> Result<(), Error> {
+        let bytes = if lines == 0 { 0 } else { SCROLLBACK_BYTE_LIMIT };
+        self.set(TerminalOption::SCROLLBACK_MAX_LINES, &lines)?;
+        self.set(TerminalOption::SCROLLBACK_MAX_BYTES, &bytes)
     }
 
     /// Clears the screen, scrollback, modes and selection, keeping size,
     /// options and the search query.
     pub fn reset(&mut self) {
         self.selection().clear();
+        self.tiles = Tiles::default();
         // SAFETY: the handle is live.
         unsafe { ffi::ghostty_terminal_reset(self.raw) };
     }
@@ -278,7 +445,7 @@ impl Terminal {
         self.set(TerminalOption::DEFAULT_CURSOR_STYLE, &style.raw())?;
         self.set(TerminalOption::DEFAULT_CURSOR_BLINK, &blink)?;
         // The defaults take effect when a program asks for them (DECSCUSR 0).
-        self.write(b"\x1b[0 q");
+        self.feed(b"\x1b[0 q");
         Ok(())
     }
 
@@ -286,11 +453,12 @@ impl Terminal {
     /// screen as it was when the hold began. Changes stay marked dirty until a
     /// frame clears them, however many frames are taken in between.
     pub fn frame(&mut self) -> Result<Frame<'_>, Error> {
-        if self.render_hold().is_some() {
-            return Ok(self.render.captured());
+        if self.render_hold().is_none() {
+            // SAFETY: the terminal is live and exclusively borrowed.
+            unsafe { self.render.update(self.raw) }?;
         }
-        // SAFETY: the terminal is live and exclusively borrowed.
-        unsafe { self.render.update(self.raw) }
+        // SAFETY: as above.
+        Ok(unsafe { self.render.captured(self.raw, &self.tiles) })
     }
 
     /// The hold the program has on painting while it draws a frame
@@ -300,7 +468,7 @@ impl Terminal {
     /// long. [`Terminal::resize`] and [`Terminal::reset`] end one too.
     pub fn render_hold(&self) -> Option<u64> {
         // SAFETY: the library writes it only while `self` is borrowed mutably.
-        let hold = unsafe { &*self.hold };
+        let hold = unsafe { &(*self.reports).hold };
         hold.active.then_some(hold.count)
     }
 
@@ -317,7 +485,25 @@ impl Terminal {
             .expect("turning synchronized output off");
         // Changing a mode from here does not report it.
         // SAFETY: the library is not running.
-        unsafe { (*self.hold).active = false };
+        unsafe { (*self.reports).hold.active = false };
+    }
+
+    /// The text a program put on the clipboard since the last call. Later
+    /// writes replace earlier ones, as they would there.
+    pub fn take_clipboard_write(&mut self) -> Option<String> {
+        // SAFETY: the library is not running.
+        unsafe { (*self.reports).clipboard.take() }
+    }
+
+    /// What to send programs that asked about their images, since the last call.
+    pub fn take_replies(&mut self) -> Vec<u8> {
+        // SAFETY: the library is not running.
+        std::mem::take(unsafe { &mut (*self.reports).replies })
+    }
+
+    pub(crate) fn reply(&mut self, reply: &str) {
+        // SAFETY: the library is not running.
+        unsafe { &mut (*self.reports).replies }.extend_from_slice(reply.as_bytes());
     }
 
     /// Finding text on the screen and in the scrollback.
@@ -395,11 +581,29 @@ impl Terminal {
         );
     }
 
+    /// Puts `row` of the scrollback at the top of the viewport, or as near as
+    /// there is a screenful for. See [`Scrollbar::offset`].
+    pub fn scroll_to(&mut self, row: u64) {
+        self.scroll(
+            ffi::GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW,
+            ffi::GhosttyTerminalScrollViewportValue { row: row as usize },
+        );
+    }
+
     pub fn scroll_to_bottom(&mut self) {
         self.scroll(
             ffi::GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM,
             Default::default(),
         );
+    }
+
+    /// The row and column output goes to next, where the viewport is at the
+    /// bottom.
+    pub fn cursor_cell(&self) -> (u16, u16) {
+        (
+            self.get(TerminalData::CURSOR_Y),
+            self.get(TerminalData::CURSOR_X),
+        )
     }
 
     /// Whether the viewport follows new output.
@@ -440,21 +644,29 @@ impl Terminal {
         config.value
     }
 
-    fn watch_render_holds(&mut self) -> Result<(), Error> {
-        let callback: unsafe extern "C" fn(ffi::GhosttyTerminal, *mut c_void, bool) =
-            on_render_hold;
+    fn watch_reports(&mut self) -> Result<(), Error> {
+        let hold: unsafe extern "C" fn(ffi::GhosttyTerminal, *mut c_void, bool) = on_render_hold;
+        let clipboard: unsafe extern "C" fn(
+            ffi::GhosttyTerminal,
+            *mut c_void,
+            *const ffi::GhosttyClipboardWrite,
+        ) = on_clipboard_write;
+        let reply: unsafe extern "C" fn(ffi::GhosttyTerminal, *mut c_void, *const u8, usize) =
+            on_reply;
         // Pointer options take the pointer itself, not a pointer to it.
         for (option, value) in [
             (
                 ffi::GHOSTTY_TERMINAL_OPT_USERDATA,
-                self.hold.cast_const().cast(),
+                self.reports.cast_const().cast(),
             ),
+            (ffi::GHOSTTY_TERMINAL_OPT_RENDER_HOLD, hold as *const c_void),
             (
-                ffi::GHOSTTY_TERMINAL_OPT_RENDER_HOLD,
-                callback as *const c_void,
+                ffi::GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
+                clipboard as *const c_void,
             ),
+            (ffi::GHOSTTY_TERMINAL_OPT_WRITE_PTY, reply as *const c_void),
         ] {
-            // SAFETY: both pointers stay valid as long as the terminal.
+            // SAFETY: the pointers stay valid as long as the terminal.
             check(unsafe { ffi::ghostty_terminal_set(self.raw, option, value) })?;
         }
         Ok(())
@@ -481,7 +693,7 @@ impl Terminal {
         check(unsafe { ffi::ghostty_terminal_set(self.raw, option.raw(), ptr::null()) })
     }
 
-    fn read<T>(&self, data: TerminalData<T>, out: &mut T) {
+    pub(crate) fn read<T>(&self, data: TerminalData<T>, out: &mut T) {
         expect(self.get_into(data, out));
     }
 
@@ -491,7 +703,7 @@ impl Terminal {
         unsafe { ffi::ghostty_terminal_get(self.raw, data.raw(), out) }
     }
 
-    fn get<T: Default>(&self, data: TerminalData<T>) -> T {
+    pub(crate) fn get<T: Default>(&self, data: TerminalData<T>) -> T {
         let mut value = T::default();
         self.read(data, &mut value);
         value
@@ -514,10 +726,10 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         // SAFETY: the handle is live, and freeing it ends the only other use of
-        // `hold`, which came from `Box::into_raw`.
+        // `reports`, which came from `Box::into_raw`.
         unsafe {
             ffi::ghostty_terminal_free(self.raw);
-            drop(Box::from_raw(self.hold));
+            drop(Box::from_raw(self.reports));
         }
     }
 }

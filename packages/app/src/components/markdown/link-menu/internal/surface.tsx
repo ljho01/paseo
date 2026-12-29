@@ -18,8 +18,8 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { supportsDesktopPaneSplits, useIsCompactFormFactor } from "@/constants/layout";
-import { getIsElectron } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import { openUrlInWorkspaceBrowser } from "@/desktop/browser/open-url-in-workspace";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { openExternalUrl } from "@/utils/open-external-url";
@@ -45,7 +45,7 @@ function UrlLinkMenu({ link }: { link: Extract<OpenedLink, { kind: "link" }> }):
   const { linkKind, url, workspace } = link;
   const openInWorkspaceBrowser = useMemo(() => {
     const targetWorkspace = workspace?.workspace;
-    if (linkKind !== "web" || !getIsElectron() || !targetWorkspace) return null;
+    if (linkKind !== "web" || !hasBrowserTabs() || !targetWorkspace) return null;
     return () =>
       openUrlInWorkspaceBrowser({
         serverId: targetWorkspace.serverId,

@@ -1,0 +1,24 @@
+#!/bin/sh
+# The `paseo` command of a packaged app, at `Contents/Resources/bin/paseo`.
+set -eu
+
+SCRIPT_PATH=$0
+case "$SCRIPT_PATH" in
+  /*) ;;
+  *) SCRIPT_PATH="$(pwd)/$SCRIPT_PATH" ;;
+esac
+
+# Follow symlinks so `~/.local/bin/paseo` resolves back into the app bundle.
+while [ -L "$SCRIPT_PATH" ]; do
+  SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)
+  LINK_TARGET=$(readlink "$SCRIPT_PATH")
+  case "$LINK_TARGET" in
+    /*) SCRIPT_PATH="$LINK_TARGET" ;;
+    *) SCRIPT_PATH="${SCRIPT_DIR}/${LINK_TARGET}" ;;
+  esac
+done
+
+DAEMON_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")/../daemon" && pwd)
+
+exec env PASEO_NODE_ENV=production PASEO_CLI="${SCRIPT_PATH}" "${DAEMON_DIR}/bin/node" \
+  --disable-warning=DEP0040 "${DAEMON_DIR}/node_modules/@getpaseo/cli/dist/index.js" "$@"

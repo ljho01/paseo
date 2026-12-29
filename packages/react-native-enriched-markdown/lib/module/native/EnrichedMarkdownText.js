@@ -77,6 +77,9 @@ export const EnrichedMarkdownText = ({
   onLinkPress,
   onLinkLongPress,
   onLinkContextMenu,
+  onLinkHover,
+  onBlockHover,
+  onBlockPress,
   onImagePress,
   onTaskListItemPress,
   enableTaskListItemToggle = true,
@@ -108,6 +111,7 @@ export const EnrichedMarkdownText = ({
   writingDirection = 'first-strong',
   numberOfLines,
   ellipsizeMode,
+  desktop,
   renderers: _renderers,
   ...rest
 }) => {
@@ -238,6 +242,16 @@ export const EnrichedMarkdownText = ({
       pageY
     });
   }, [onLinkContextMenu]);
+  const handleLinkHover = useCallback(e => {
+    onLinkHover?.(e.nativeEvent.link ?? null);
+  }, [onLinkHover]);
+  const handleBlockHover = useCallback(e => {
+    onBlockHover?.(e.nativeEvent.blocks);
+  }, [onBlockHover]);
+  const handleBlockPress = useCallback(e => {
+    onBlockPress?.(e.nativeEvent);
+  }, [onBlockPress]);
+  const desktopOptions = useMemo(() => desktop ? JSON.stringify(desktop) : undefined, [desktop]);
   const handleImagePress = useCallback(e => {
     const {
       url,
@@ -324,6 +338,9 @@ export const EnrichedMarkdownText = ({
     onLinkPress: handleLinkPress,
     onLinkLongPress: handleLinkLongPress,
     onLinkContextMenu: handleLinkContextMenu,
+    onLinkHover: handleLinkHover,
+    onBlockHover: handleBlockHover,
+    onBlockPress: handleBlockPress,
     onImagePress: handleImagePress,
     enableImagePress: onImagePress != null,
     onTaskListItemPress: handleTaskListItemPress,
@@ -359,6 +376,7 @@ export const EnrichedMarkdownText = ({
     writingDirection,
     numberOfLines,
     ellipsizeMode,
+    desktop: desktopOptions,
     ...hostViewProps,
     ...rest
   };

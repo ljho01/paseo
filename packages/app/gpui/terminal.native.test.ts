@@ -273,7 +273,10 @@ describe.skipIf(!endpoint || !terminalFixture)("the GPUI terminal painter", () =
 
     // Decorations over blank cells, six wide and eight apart.
     const lines = (index: number) => fullRows(image, cells(index * 8, 6, 6), background);
-    const [single, double] = [lines(0), lines(1)];
+    // The lower line of a double one reaches into the row below, as in xterm.js.
+    const below = cells(8, 6, 6);
+    const double = fullRows(image, { ...below, y1: below.y1 + 4 }, background);
+    const single = lines(0);
     expect(single.length).toBeGreaterThan(0);
     expect(single[0]).toBeGreaterThan(cell.height / 2);
     expect(double.length).toBe(single.length * 2);
@@ -299,6 +302,9 @@ describe.skipIf(!endpoint || !terminalFixture)("the GPUI terminal painter", () =
     const { background } = DARK;
     const narrow = inkBounds(image, 10, 18, background);
     const pipe = inkBounds(image, 12, 18, background);
+    // A cell is a whole number of pixels wide, so the X can reach over its edge.
+    const overhang = (row: number) =>
+      ink(image, cells(11, row), background).map(({ x, y }) => [x, y - cells(11, row).y0]);
 
     for (const [column, row] of [
       [10, 19],
@@ -310,7 +316,7 @@ describe.skipIf(!endpoint || !terminalFixture)("the GPUI terminal painter", () =
       expect(Math.abs(bounds.right - narrow.right), `X on row ${row}`).toBeLessThanOrEqual(1);
     }
     for (const row of [19, 20]) {
-      expect(ink(image, cells(11, row), background)).toEqual([]);
+      expect(overhang(row)).toEqual(overhang(18));
       expect(Math.abs(inkBounds(image, 12, row, background).left - pipe.left)).toBeLessThanOrEqual(
         1,
       );
@@ -450,28 +456,28 @@ describe.skipIf(!endpoint || !terminalFixture)("the GPUI terminal pointer", () =
     await expect.poll(() => reported("selection")).toBe("false");
   });
 
-  test("gives clicks to a program tracking the mouse, and Shift opens the menu", async () => {
+  test("gives clicks to a program tracking the mouse, and Shift keeps them", async () => {
     const point = await cellPoint("mouse", 2, 1);
     const to = await cellPoint("mouse", 9, 1);
-    // Button 0 clicked in the third column of the second row, then button 2 dragged
+    // Button 0 clicked in the third column of the second row, then button 1 dragged
     // from there to the tenth.
-    const held = "\x1b[<0;3;2M\x1b[<0;3;2m\x1b[<2;3;2M";
-    const sent = JSON.stringify(`${held}\x1b[<2;10;2m`);
+    const held = "\x1b[<0;3;2M\x1b[<0;3;2m\x1b[<1;3;2M";
+    const sent = JSON.stringify(`${held}\x1b[<1;10;2m`);
 
     await driver.request("mouseDown", point);
     await driver.request("mouseUp", point);
     await driver.request("mouseMove", point);
-    await driver.request("mouseDown", { ...point, button: "right" });
+    await driver.request("mouseDown", { ...point, button: "middle" });
     // Showing the press lays the window out again, which must not release it.
     await expect.poll(() => reported("input")).toBe(JSON.stringify(held));
-    await driver.request("mouseMove", { ...to, button: "right" });
-    await driver.request("mouseUp", { ...to, button: "right" });
+    await driver.request("mouseMove", { ...to, button: "middle" });
+    await driver.request("mouseUp", { ...to, button: "middle" });
     await expect.poll(() => reported("input")).toBe(sent);
     expect((await driver.menu()).open).toBe(false);
 
-    // Each entry is chosen as displayed, from the menu Shift opens. Each opens on
-    // its own cell: the renderer takes right presses at one point in quick
-    // succession for a single press.
+    // Each entry is chosen as displayed, from the menu that a press with Shift
+    // opens. Each opens on its own cell: the renderer takes right presses at one
+    // point in quick succession for a single press.
     let column = 2;
     const choose = async (label: string) => {
       column += 3;
@@ -493,5 +499,10 @@ describe.skipIf(!endpoint || !terminalFixture)("the GPUI terminal pointer", () =
     await driver.request("setClipboardText", { text: "pasted" });
     await choose("Paste");
     await expect.poll(() => reported("input")).toBe(JSON.stringify(JSON.parse(sent) + "pasted"));
+
+    // Without Shift the program gets the press and the menu opens all the same.
+    await driver.openContextMenu(await cellPoint("mouse", 20, 1));
+    await expect.poll(() => reported("input")).toContain("[<2;21;2M");
+    await driver.request("dismissGpuiMenu");
   });
 });

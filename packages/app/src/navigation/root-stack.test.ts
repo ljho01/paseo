@@ -27,6 +27,7 @@ describe("root stack settings transitions", () => {
     expect(ROOT_STACK_SCREEN_OPTIONS).toEqual({
       headerShown: false,
       animation: "none",
+      gestureEnabled: false,
     });
 
     const allScreens = ["index", ...PROTECTED_ROOT_SCREENS, ...UNPROTECTED_ROOT_SCREENS];

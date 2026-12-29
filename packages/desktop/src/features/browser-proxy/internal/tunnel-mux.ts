@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { Duplex } from "node:stream";
 import {
   decodeNetworkTunnelFrame,
@@ -7,7 +8,7 @@ import {
   type DecodedNetworkTunnelFrame,
   type NetworkTunnelFrame,
 } from "@getpaseo/protocol/network-tunnel";
-import type { TunnelWireConnection } from "./tunnel-transport.js";
+import type { TunnelWireConnection } from "./tunnel-handshake.js";
 
 export type OpenTunnelStreamResult =
   | { ok: true }

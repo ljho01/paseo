@@ -9,6 +9,7 @@ use crate::ffi;
 use crate::selectors::{FormatterOption, GestureData, GestureOption};
 use crate::surface::{Pointer, SurfaceGeometry};
 use crate::terminal::Terminal;
+use crate::tiles::without_tiles;
 
 /// What a press selects, and the unit a following drag extends by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +20,30 @@ pub enum Click {
     /// Selects lines.
     Triple,
 }
+
+/// What ends a word: a blank cell, and the characters Paseo's other terminals
+/// end one at. A path with a line number is one word.
+const WORD_ENDS: [u32; 13] = [
+    0,
+    ' ' as u32,
+    '(' as u32,
+    ')' as u32,
+    '[' as u32,
+    ']' as u32,
+    '{' as u32,
+    '}' as u32,
+    '\'' as u32,
+    ',' as u32,
+    '"' as u32,
+    '`' as u32,
+    '\t' as u32,
+];
+
+/// The part of a cell to move the pointer by, so that the right half of a cell counts as
+/// the next one, as it does in xterm.js.
+const HALF: f32 = 0.5;
+/// The same for a drag over cells, where Ghostty takes in a cell from 60 % of it on.
+const HALF_AFTER_GHOSTTY: f32 = 0.1;
 
 /// Which way a drag wants the viewport to move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +59,8 @@ pub(crate) struct Gesture {
     drag: ffi::GhosttySelectionGestureEvent,
     release: ffi::GhosttySelectionGestureEvent,
     tick: ffi::GhosttySelectionGestureEvent,
+    /// What the last press selected.
+    click: Click,
 }
 
 impl Gesture {
@@ -44,6 +71,7 @@ impl Gesture {
             drag: ptr::null_mut(),
             release: ptr::null_mut(),
             tick: ptr::null_mut(),
+            click: Click::Single,
         };
         // SAFETY: each handle is owned by `new`, whose drop accepts NULL.
         check(unsafe { ffi::ghostty_selection_gesture_new(ptr::null(), &mut new.gesture) })?;
@@ -67,6 +95,13 @@ impl Gesture {
         ] {
             // SAFETY: as above.
             check(unsafe { ffi::ghostty_selection_gesture_event_new(ptr::null(), event, kind) })?;
+        }
+        let ends = ffi::GhosttyCodepoints {
+            ptr: WORD_ENDS.as_ptr(),
+            len: WORD_ENDS.len(),
+        };
+        for event in [new.press, new.drag, new.tick] {
+            set(event, GestureOption::WORD_ENDS, &ends);
         }
         Ok(new)
     }
@@ -136,9 +171,10 @@ impl Selection<'_> {
             double_click: behavior,
             triple_click: behavior,
         };
+        self.terminal.gesture.click = click;
         let event = self.terminal.gesture.press;
         set(event, GestureOption::BEHAVIORS, &behaviors);
-        self.point_at(event, pointer, geometry);
+        self.point_at(event, self.counted(pointer, geometry), geometry);
         let selection = self.apply(event);
         self.terminal.select(selection.as_ref());
     }
@@ -188,6 +224,7 @@ impl Selection<'_> {
         geometry: &SurfaceGeometry,
         rectangle: bool,
     ) {
+        let pointer = self.counted(pointer, geometry);
         let event = self.terminal.gesture.tick;
         let cell = self.cell(pointer, geometry);
         set(event, GestureOption::VIEWPORT, &cell);
@@ -199,13 +236,75 @@ impl Selection<'_> {
         }
     }
 
-    pub fn select_all(&mut self) {
-        let mut selection = ffi::GhosttySelection::default();
-        // SAFETY: the terminal is live.
+    /// Selects the word under the pointer, as the press that opens a menu does.
+    /// A selection that the pointer is on stays, and so does any other when
+    /// there is no word.
+    pub fn select_word(&mut self, pointer: Pointer, geometry: &SurfaceGeometry) {
+        let pointer = pointer.moved_right(HALF, geometry);
+        if self.contains(pointer, geometry) {
+            return;
+        }
+        let point = self.viewport_point(pointer, geometry);
+        let options = ffi::GhosttyTerminalSelectWordOptions {
+            size: std::mem::size_of::<ffi::GhosttyTerminalSelectWordOptions>(),
+            ref_: self.reference(point),
+            boundary_codepoints: WORD_ENDS.as_ptr(),
+            boundary_codepoints_len: WORD_ENDS.len(),
+        };
+        let mut word = ffi::GhosttySelection::default();
+        // SAFETY: the terminal is live and the reference current.
         let found = present(unsafe {
-            ffi::ghostty_terminal_select_all(self.terminal.raw(), &mut selection)
+            ffi::ghostty_terminal_select_word(self.terminal.raw(), &options, &mut word)
         });
-        self.terminal.select(found.then_some(&selection));
+        if found && !format(self.terminal.raw(), &word).trim().is_empty() {
+            self.terminal.select(Some(&word));
+        }
+    }
+
+    /// Whether the cell under the pointer is selected.
+    pub fn contains(&self, pointer: Pointer, geometry: &SurfaceGeometry) -> bool {
+        let Some(selection) = self.terminal.selected() else {
+            return false;
+        };
+        let mut inside = false;
+        // SAFETY: the selection was read since the terminal last changed.
+        expect(unsafe {
+            ffi::ghostty_terminal_selection_contains(
+                self.terminal.raw(),
+                &selection,
+                self.viewport_point(pointer, geometry),
+                &mut inside,
+            )
+        });
+        inside
+    }
+
+    /// Selects from one cell through another, each a row from the top of the
+    /// viewport and a column. See [`crate::LineCell`].
+    pub fn select_cells(&mut self, first: (i64, u16), last: (i64, u16)) {
+        let scrollbar = self.terminal.scrollbar();
+        let reference = |(row, column): (i64, u16)| {
+            let row = (scrollbar.offset as i64 + row).clamp(0, scrollbar.total as i64 - 1);
+            let column = column.min(self.terminal.cols() - 1);
+            self.terminal.screen_ref(row as u32, column)
+        };
+        let selection = ffi::GhosttySelection {
+            start: reference(first),
+            end: reference(last),
+            rectangle: false,
+        };
+        self.terminal.select(Some(&selection));
+    }
+
+    /// Selects every row, the empty ones below the text too.
+    pub fn select_all(&mut self) {
+        let last = self.terminal.scrollbar().total as u32 - 1;
+        let selection = ffi::GhosttySelection {
+            start: self.terminal.screen_ref(0, 0),
+            end: self.terminal.screen_ref(last, self.terminal.cols() - 1),
+            rectangle: false,
+        };
+        self.terminal.select(Some(&selection));
     }
 
     pub fn clear(&mut self) {
@@ -236,7 +335,7 @@ impl Selection<'_> {
         rectangle: bool,
     ) -> Option<ffi::GhosttySelection> {
         let event = self.terminal.gesture.drag;
-        self.point_at(event, pointer, geometry);
+        self.point_at(event, self.counted(pointer, geometry), geometry);
         self.shape(event, geometry, rectangle);
         self.apply(event)
     }
@@ -255,8 +354,36 @@ impl Selection<'_> {
         })
     }
 
+    /// Where the gesture takes the pointer to be.
+    fn counted(&self, pointer: Pointer, geometry: &SurfaceGeometry) -> Pointer {
+        let share = match self.terminal.gesture.click {
+            Click::Single => HALF_AFTER_GHOSTTY,
+            Click::Double | Click::Triple => HALF,
+        };
+        pointer.moved_right(share, geometry)
+    }
+
     fn cell(&self, pointer: Pointer, geometry: &SurfaceGeometry) -> ffi::GhosttyPointCoordinate {
         geometry.cell(pointer, self.terminal.cols(), self.terminal.rows())
+    }
+
+    fn viewport_point(&self, pointer: Pointer, geometry: &SurfaceGeometry) -> ffi::GhosttyPoint {
+        ffi::GhosttyPoint {
+            tag: ffi::GHOSTTY_POINT_TAG_VIEWPORT,
+            value: ffi::GhosttyPointValue {
+                coordinate: self.cell(pointer, geometry),
+            },
+        }
+    }
+
+    /// `point` must be inside the viewport.
+    fn reference(&self, point: ffi::GhosttyPoint) -> ffi::GhosttyGridRef {
+        let mut reference = ffi::GhosttyGridRef::default();
+        // SAFETY: the terminal is live.
+        expect(unsafe {
+            ffi::ghostty_terminal_grid_ref(self.terminal.raw(), point, &mut reference)
+        });
+        reference
     }
 
     fn point_at(
@@ -265,17 +392,7 @@ impl Selection<'_> {
         pointer: Pointer,
         geometry: &SurfaceGeometry,
     ) {
-        let point = ffi::GhosttyPoint {
-            tag: ffi::GHOSTTY_POINT_TAG_VIEWPORT,
-            value: ffi::GhosttyPointValue {
-                coordinate: self.cell(pointer, geometry),
-            },
-        };
-        let mut reference = ffi::GhosttyGridRef::default();
-        // SAFETY: the point is inside the viewport.
-        expect(unsafe {
-            ffi::ghostty_terminal_grid_ref(self.terminal.raw(), point, &mut reference)
-        });
+        let reference = self.reference(self.viewport_point(pointer, geometry));
         set(event, GestureOption::REF, &reference);
         self.position(event, pointer);
     }
@@ -338,7 +455,8 @@ fn format(terminal: ffi::GhosttyTerminal, selection: &ffi::GhosttySelection) -> 
     });
     // SAFETY: freed once.
     unsafe { ffi::ghostty_formatter_free(formatter) };
-    String::from_utf8_lossy(&text.expect("formatting a selection")).into_owned()
+    let text = text.expect("formatting a selection");
+    without_tiles(String::from_utf8_lossy(&text)).into_owned()
 }
 
 fn set_formatter<T>(formatter: ffi::GhosttyFormatter, option: FormatterOption<T>, value: &T) {

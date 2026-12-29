@@ -1,3 +1,4 @@
+import { codexVisualize } from "@/agent-stream/visualize";
 import { isTurnTrigger, isTurnBoundary } from "@/agent-stream/turn-membership";
 import type { ToolCallDetail, McpToolIdentity } from "@getpaseo/protocol/agent-types";
 import {
@@ -77,7 +78,7 @@ export function isGroupableToolCall(
   autoExpandReasoning = false,
 ): item is GroupableItem {
   if (item.kind === "thought") return !autoExpandReasoning;
-  if (item.kind !== "tool_call" || isTurnTrigger(item)) {
+  if (item.kind !== "tool_call" || isTurnTrigger(item) || codexVisualize(item) !== null) {
     return false;
   }
   const descriptor = describeToolCall(item);

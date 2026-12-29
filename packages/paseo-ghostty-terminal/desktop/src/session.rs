@@ -5,13 +5,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_channel::{Receiver, Sender};
-use paseo_ghostty_vt::{Error, MouseTracking, Palette, Selection, Terminal, TerminalOptions};
+use paseo_ghostty_vt::{
+    CellSize, Direction, Error, Line, MouseTracking, Palette, Selection, Terminal, TerminalOptions,
+};
 
-use crate::screen::{Highlight, Screen};
+use crate::screen::{Found, Highlight, Screen, Viewport};
 
 /// The most output parsed under one lock, so that a large write never holds up
 /// a view for long.
 const WRITE_SLICE: usize = 64 * 1024;
+
+/// The most matches find counts and marks next to the scrollbar.
+pub const FIND_LIMIT: usize = 20_000;
 
 /// Names one render hold of a session. A terminal numbers its own holds from
 /// the start, so this also says which of the session's terminals it was.
@@ -54,8 +59,12 @@ pub enum Wheeled {
 
 /// Whose a press on the grid is.
 pub enum Pressed<S: FnOnce(&mut Selection<'_>)> {
-    /// The program's: it is told this, and the selection goes.
-    Report(Vec<u8>),
+    /// The program's: it is told this.
+    Report {
+        bytes: Vec<u8>,
+        /// Whether the selection goes. It stays for the menu that the press opens.
+        clears: bool,
+    },
     /// The selection's, which changes this way.
     Select(S),
     /// Nobody's.
@@ -219,6 +228,21 @@ struct State {
     highlight: Highlight,
     modes: ReportedModes,
     viewers: Vec<ViewerSlot>,
+    find: Option<Find>,
+    /// What a program last put on the clipboard, until it is taken.
+    clipboard: Option<String>,
+    /// What to send programs that asked about their images.
+    replies: Vec<u8>,
+    /// See [`TerminalSession::set_cell_size`].
+    cell: CellSize,
+}
+
+/// An open find.
+struct Find {
+    /// Whether the last look at the matches found any.
+    found: bool,
+    /// See [`Found::rows`]. `None` once output may have changed them.
+    rows: Option<Arc<[u32]>>,
 }
 
 struct ViewerSlot {
@@ -260,6 +284,19 @@ impl State {
         }
     }
 
+    fn forget_found_rows(&mut self) {
+        if let Some(find) = &mut self.find {
+            find.rows = None;
+        }
+    }
+
+    fn apply_cell_size(&mut self) {
+        if let Some(terminal) = &mut self.terminal {
+            // Fails only without memory. Images keep the size they have then.
+            let _ = terminal.set_cell_size(self.cell);
+        }
+    }
+
     fn render_hold(&self) -> Option<HoldId> {
         Some(HoldId {
             terminal: self.installed,
@@ -275,15 +312,43 @@ impl State {
         let Some(terminal) = self.terminal.as_mut() else {
             return;
         };
-        let has_selection = terminal.selection().is_active();
+        let viewport = Viewport {
+            highlight: self.highlight,
+            has_selection: terminal.selection().is_active(),
+            scrollbar: Some(terminal.scrollbar()),
+            mouse_tracking: self.modes.mouse_tracking,
+            cell: self.cell.whole(),
+            found: self.find.as_mut().map(|find| find.look(terminal)),
+        };
         if let Ok(mut frame) = terminal.frame() {
-            self.screen = Some(Screen::capture(
-                &mut frame,
-                self.screen.as_ref(),
-                self.highlight,
-                has_selection,
-            ));
+            let previous = self.screen.as_ref();
+            self.screen = Some(Screen::capture(&mut frame, previous, viewport));
         }
+    }
+
+    /// Changes the terminal with `write`, which writes output to it.
+    fn write<T>(&mut self, write: impl FnOnce(&mut Terminal) -> T) -> Option<T> {
+        let terminal = self.terminal.as_mut()?;
+        let written = match &mut self.find {
+            // What the user is looking at stays put, even at the bottom.
+            Some(find) => {
+                find.rows = None;
+                if find.found {
+                    terminal.in_place(write)
+                } else {
+                    write(terminal)
+                }
+            }
+            None => write(terminal),
+        };
+        if let Some(text) = terminal.take_clipboard_write() {
+            self.clipboard = (!self.replaying).then_some(text);
+        }
+        let replies = terminal.take_replies();
+        if !self.replaying {
+            self.replies.extend(replies);
+        }
+        Some(written)
     }
 
     /// Shows a change, unless a replay is still building it up. Returns the
@@ -298,13 +363,101 @@ impl State {
     }
 }
 
+impl Find {
+    fn look(&mut self, terminal: &mut Terminal) -> Arc<Found> {
+        let scrolls = !terminal.input_modes().alternate_screen;
+        let mut search = terminal.search();
+        let results = search.results();
+        self.found = results.total > 0;
+        let rows = self.rows.get_or_insert_with(|| {
+            let mut rows = if scrolls { search.rows() } else { Vec::new() };
+            rows.truncate(FIND_LIMIT);
+            rows.into()
+        });
+        Arc::new(Found {
+            spans: results.viewport,
+            total: results.total,
+            selected: results.selected,
+            rows: rows.clone(),
+        })
+    }
+}
+
 impl TerminalSession {
     /// Feeds pty output. Sequences may be split across calls.
     pub fn write(&self, output: &[u8]) -> Option<ReportedModes> {
-        for slice in output.chunks(WRITE_SLICE) {
-            lock(&self.state).terminal.as_mut()?.write(slice);
+        for mut slice in output.chunks(WRITE_SLICE) {
+            loop {
+                let next = lock(&self.state).write(|it| it.write_until_image(&mut slice))?;
+                let Some(image) = next else {
+                    break;
+                };
+                // Views do not wait for it.
+                let image = image.decode();
+                lock(&self.state).write(|it| it.show_image(image))?;
+            }
         }
         lock(&self.state).publish()
+    }
+
+    /// The text a program put on the clipboard since the last call. What a
+    /// replay repeats is not news.
+    pub fn take_clipboard_write(&self) -> Option<String> {
+        lock(&self.state).clipboard.take()
+    }
+
+    /// What to send programs that asked about their images, since the last call.
+    /// What a replay repeats has been answered.
+    pub fn take_replies(&self) -> Vec<u8> {
+        std::mem::take(&mut lock(&self.state).replies)
+    }
+
+    /// Says how large a cell is in the views. Images are placed by it.
+    pub fn set_cell_size(&self, cell: CellSize) {
+        let mut state = lock(&self.state);
+        if std::mem::replace(&mut state.cell, cell) != cell {
+            state.apply_cell_size();
+        }
+    }
+
+    /// Opens find, or searches again. See [`paseo_ghostty_vt::Search::find`].
+    pub fn find(&self, query: &str, direction: Option<Direction>) -> Result<(), Error> {
+        let mut state = lock(&self.state);
+        let Some(terminal) = state.terminal.as_mut() else {
+            return Ok(());
+        };
+        terminal.search().find(query, direction)?;
+        let mut find = Find {
+            found: false,
+            rows: None,
+        };
+        find.look(terminal);
+        state.find = Some(find);
+        state.repaint();
+        Ok(())
+    }
+
+    /// Closes find. What it selected stays selected.
+    pub fn end_find(&self) -> Result<(), Error> {
+        let mut state = lock(&self.state);
+        if state.find.take().is_none() {
+            return Ok(());
+        }
+        if let Some(terminal) = state.terminal.as_mut() {
+            terminal.search().set_query("")?;
+        }
+        state.repaint();
+        Ok(())
+    }
+
+    pub fn set_scrollback_lines(&self, lines: usize) -> Result<(), Error> {
+        self.change(|terminal| terminal.set_scrollback_lines(lines))
+            .map(|_| ())
+    }
+
+    /// The line of output that row `row` of the viewport is part of.
+    pub fn line(&self, row: u16) -> Option<Line> {
+        self.read(|terminal| terminal.line(row))
     }
 
     /// Resets the terminal and holds repaints until [`Self::replay_end`].
@@ -315,6 +468,7 @@ impl TerminalSession {
         if let Some(terminal) = state.terminal.as_mut() {
             terminal.reset();
         }
+        state.forget_found_rows();
     }
 
     pub fn replay_end(&self) -> Option<ReportedModes> {
@@ -345,6 +499,7 @@ impl TerminalSession {
     pub fn clear(&self) -> Option<ReportedModes> {
         let mut state = lock(&self.state);
         state.terminal.as_mut()?.reset();
+        state.forget_found_rows();
         state.publish()
     }
 
@@ -382,8 +537,10 @@ impl TerminalSession {
             return Vec::new();
         };
         match route(terminal) {
-            Pressed::Report(bytes) => {
-                state.select(clear);
+            Pressed::Report { bytes, clears } => {
+                if clears {
+                    state.select(clear);
+                }
                 bytes
             }
             Pressed::Select(change) => {
@@ -408,6 +565,18 @@ impl TerminalSession {
                 state.repaint();
                 Vec::new()
             }
+        }
+    }
+
+    /// Puts `row` of the scrollback at the top of the viewport.
+    pub fn scroll_to(&self, row: u64) {
+        let mut state = lock(&self.state);
+        let Some(terminal) = state.terminal.as_mut() else {
+            return;
+        };
+        if terminal.scrollbar().offset != row {
+            terminal.scroll_to(row);
+            state.repaint();
         }
     }
 
@@ -458,16 +627,21 @@ impl TerminalSession {
             return Ok(None);
         };
         change(terminal)?;
+        state.forget_found_rows();
         Ok(state.publish())
     }
 
     fn install(&self, terminal: Terminal, highlight: Highlight) -> Option<ReportedModes> {
         let mut state = lock(&self.state);
         state.terminal = Some(terminal);
+        state.apply_cell_size();
         state.highlight = highlight;
         state.installed += 1;
         state.replaying = false;
         state.screen = None;
+        state.find = None;
+        state.clipboard = None;
+        state.replies.clear();
         state.publish()
     }
 
@@ -477,6 +651,7 @@ impl TerminalSession {
         state.terminal = None;
         state.replaying = false;
         state.screen = None;
+        state.find = None;
         state.modes = ReportedModes::default();
         state.repaint();
         state.viewers.is_empty()
@@ -726,6 +901,98 @@ pub(crate) mod tests {
         output.extend_from_slice(b"\x1b[?2004h");
 
         assert!(session.write(&output).unwrap().bracketed_paste);
+    }
+
+    fn found(session: &TerminalSession) -> Option<(usize, Option<usize>, Vec<u32>)> {
+        let found = session.screen()?.viewport.found.clone()?;
+        Some((found.total, found.selected, found.rows.to_vec()))
+    }
+
+    #[test]
+    fn find_shows_what_it_found_until_it_ends() {
+        let (registry, session) = session();
+        session.write(b"needle\r\nhay\r\nneedle");
+        let (_viewer, wakeups) = registry.attach("a", true);
+        wakeups.try_recv().unwrap();
+        assert_eq!(found(&session), None);
+
+        session.find("needle", None).unwrap();
+        assert!(wakeups.try_recv().is_ok());
+        assert_eq!(found(&session), Some((2, Some(0), vec![0, 2])));
+
+        session.write(b" needle\r\nneedle");
+        assert_eq!(found(&session), Some((4, Some(2), vec![0, 2, 3])));
+        session.find("nothing", None).unwrap();
+        assert_eq!(found(&session), Some((0, None, vec![])));
+
+        session.find("needle", None).unwrap();
+        wakeups.try_recv().unwrap();
+        session.end_find().unwrap();
+        assert!(wakeups.try_recv().is_ok());
+        assert_eq!(found(&session), None);
+        assert_eq!(session.selected_text().as_deref(), Some("needle"));
+    }
+
+    #[test]
+    fn output_does_not_scroll_past_what_find_found() {
+        let (_registry, session) = session();
+        let offset = |session: &TerminalSession| session.read(|t| t.scrollbar().offset).unwrap();
+        session.write(b"needle\r\n");
+
+        session.find("hay", None).unwrap();
+        session.write("line\r\n".repeat(30).as_bytes());
+        assert_eq!(offset(&session), 8);
+
+        session.find("needle", None).unwrap();
+        session.scroll_to_bottom();
+        session.write("line\r\n".repeat(30).as_bytes());
+        assert_eq!(offset(&session), 8);
+
+        session.end_find().unwrap();
+        session.scroll_to_bottom();
+        session.write(b"line\r\n");
+        assert_eq!(offset(&session), 39);
+    }
+
+    #[test]
+    fn a_program_writes_the_clipboard_once_and_not_in_a_replay() {
+        let (_registry, session) = session();
+        session.write(b"\x1b]52;c;b25l\x07");
+        assert_eq!(session.take_clipboard_write().as_deref(), Some("one"));
+        assert_eq!(session.take_clipboard_write(), None);
+
+        session.replay_begin();
+        session.write(b"\x1b]52;c;b25l\x07");
+        session.replay_end();
+        assert_eq!(session.take_clipboard_write(), None);
+    }
+
+    #[test]
+    fn a_program_hears_about_an_image_once_and_not_in_a_replay() {
+        const QUERY: &[u8] = b"\x1b_Ga=q,i=1,s=1,v=1,f=24;AAAA\x1b\\";
+        let (_registry, session) = session();
+        session.write(QUERY);
+        assert_eq!(session.take_replies(), b"\x1b_Gi=1;OK\x1b\\");
+        assert!(session.take_replies().is_empty());
+
+        session.replay_begin();
+        session.write(QUERY);
+        session.replay_end();
+        assert!(session.take_replies().is_empty());
+    }
+
+    #[test]
+    fn a_new_terminal_places_images_by_the_cell_the_views_have() {
+        let (registry, session) = session();
+        session.set_cell_size(CellSize {
+            width: 8.,
+            height: 16.,
+            scale: 1.,
+        });
+        create(&registry, "a");
+        session.write(b"\x1b_Ga=T,f=24,s=1,v=1,c=2,r=1;AAAA\x1b\\");
+        let screen = session.screen().unwrap();
+        assert_eq!(screen.images[0].placement.size, (16, 16));
     }
 
     #[test]

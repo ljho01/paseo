@@ -19,6 +19,7 @@ import {
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useSessionStore, type DaemonServerInfo } from "@/stores/session-store";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import {
   formatAppDetail,
   formatAuthMethodLabel,
@@ -696,7 +697,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   nestedMonoValue: {
     fontSize: theme.fontSize.sm,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     color: theme.colors.foregroundMuted,
   },
   nestedError: {

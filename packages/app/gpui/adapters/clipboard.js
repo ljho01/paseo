@@ -4,6 +4,7 @@ import { createClipboard } from "./clipboard-ops";
 export const {
   getStringAsync,
   setStringAsync,
+  setRichAsync,
   hasStringAsync,
   hasImageAsync,
   getImageAsync,

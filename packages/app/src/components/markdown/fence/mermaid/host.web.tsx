@@ -1,11 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
+import { View, type LayoutChangeEvent, type ViewStyle } from "react-native";
 import Code from "lucide-react-native/icons/code";
 import Maximize2 from "lucide-react-native/icons/maximize-2";
-import Workflow from "lucide-react-native/icons/workflow";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
+import { withUnistyles } from "react-native-unistyles";
 import { ZoomableViewport } from "@/components/zoomable-viewport";
 import {
   MARKDOWN_COPY_FENCE_SOURCE_ATTRIBUTE,
@@ -15,6 +13,7 @@ import type { Theme } from "@/styles/theme";
 import type { MarkdownFenceRendererProps } from "./types";
 import { MermaidFullscreenViewer } from "./fullscreen-viewer.web";
 import { MermaidIframeRuntime, type MermaidRenderedMessage } from "./iframe-runtime.web";
+import { MermaidSourceView } from "./source-view";
 import { useMermaidRenderModel } from "./use-render-model";
 import { getDiagramBoxStyle } from "./presentation";
 
@@ -109,30 +108,12 @@ function MermaidFenceHostImpl({
   return (
     <View onLayout={handleLayout} style={hostStyle}>
       {sourceVisible ? (
-        <View style={sourceContainerStyle}>
-          <HighlightedCodeBlock
-            code={code}
-            language="mermaid"
-            inheritedStyles={inheritedStyles}
-            textStyle={textStyle}
-          />
-          {showSource && canShowDiagram ? (
-            <Pressable
-              accessibilityLabel={t("message.diagram.viewDiagram")}
-              accessibilityRole="button"
-              hitSlop={4}
-              onPress={showDiagramPress}
-              style={controlStyles.sourceButton}
-            >
-              {({ hovered }) => (
-                <Workflow
-                  size={14}
-                  color={hovered ? controlStyles.iconHovered.color : controlStyles.icon.color}
-                />
-              )}
-            </Pressable>
-          ) : null}
-        </View>
+        <MermaidSourceView
+          code={code}
+          inheritedStyles={inheritedStyles}
+          textStyle={textStyle}
+          onShowDiagram={showSource && canShowDiagram ? showDiagramPress : null}
+        />
       ) : null}
       <div inert={!diagramVisible} style={boundaryStyle} {...diagramCopyAttributes}>
         <ZoomableViewport
@@ -171,7 +152,6 @@ const MIN_DIAGRAM_BOX_HEIGHT = 56;
 const MAX_PREVIEW_HEIGHT = 480;
 const hostStyle: ViewStyle = { position: "relative" };
 const boundaryStyle: React.CSSProperties = { display: "contents" };
-const sourceContainerStyle: ViewStyle = { position: "relative" };
 /**
  * The viewport's own root is `flex: 1`, so as a flex item it has `flex-basis: 0%` and that basis
  * replaces the height below. In the markdown column there is no free space to grow into, so the
@@ -193,16 +173,6 @@ const measuringStyle: ViewStyle = {
   opacity: 0,
   pointerEvents: "none",
 };
-const controlStyles = StyleSheet.create((theme) => ({
-  sourceButton: {
-    position: "absolute",
-    top: theme.spacing[2],
-    right: theme.spacing[2],
-    padding: theme.spacing[1],
-  },
-  icon: { color: theme.colors.foregroundMuted },
-  iconHovered: { color: theme.colors.foreground },
-}));
 const mapColorScheme = (theme: Theme) => ({ colorScheme: theme.colorScheme });
 const ThemedMermaidFenceHost = withUnistyles(MermaidFenceHostImpl);
 

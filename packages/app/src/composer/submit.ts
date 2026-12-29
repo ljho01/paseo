@@ -2,6 +2,7 @@ import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 
 import { retainAttachmentForGarbageCollection } from "@/attachments/gc-retention";
 import { i18n } from "@/i18n/i18next";
+import type { Delivery as AnnotationDelivery } from "@/plugins/annotations/contract";
 
 export type AgentInputSubmitResult = "noop" | "queued" | "submitted" | "failed";
 
@@ -48,6 +49,8 @@ export interface AgentInputSubmitActionInput<TAttachment> {
   forceSend?: boolean;
   isAgentRunning: boolean;
   canSubmit: boolean;
+  /** Only the manual chat path supplies this. The draft never owns the appended text. */
+  prepareAnnotations?: (text: string) => AnnotationDelivery | null;
   /** Resolves once the host has the message in its queue. */
   queueMessage: (input: { message: string; attachments: TAttachment[] }) => Promise<void>;
   submitMessage: (input: { message: string; attachments: TAttachment[] }) => Promise<void>;
@@ -65,12 +68,9 @@ export async function submitAgentInput<TAttachment>(
   input: AgentInputSubmitActionInput<TAttachment>,
 ): Promise<AgentInputSubmitResult> {
   const trimmedMessage = input.message.trim();
-  const attachments = input.attachments;
-  const shouldClearOnSubmit = input.submitBehavior !== "preserve-and-lock";
-
   if (
     !trimmedMessage &&
-    attachments.length === 0 &&
+    input.attachments.length === 0 &&
     !input.hasExternalContent &&
     !input.allowEmptySubmit
   ) {
@@ -81,48 +81,63 @@ export async function submitAgentInput<TAttachment>(
     return "noop";
   }
 
-  const shouldQueue = input.isAgentRunning && !input.forceSend;
-
   // Retain local attachment files before clearing the draft so scheduled GC cannot
   // delete them while delivery is in flight (especially queued sends that add no
   // timeline row) or before a failed send restores them to the composer.
-  const releaseAttachments = collectManagedAttachmentIds(attachments).map((id) =>
+  const releaseAttachments = collectManagedAttachmentIds(input.attachments).map((id) =>
     retainAttachmentForGarbageCollection(id),
   );
 
   try {
-    // Clear immediately so the submitted timeline row and composer state stay in sync.
-    if (shouldClearOnSubmit) {
-      input.setUserInput("");
-      input.setAttachments([]);
-    }
-    const submittedRevision = shouldClearOnSubmit ? input.getDraftRevision() : null;
-    input.setSendError(null);
-    input.setIsProcessing(true);
-
-    try {
-      const deliver = shouldQueue ? input.queueMessage : input.submitMessage;
-      await deliver({ message: trimmedMessage, attachments });
-      if (!shouldClearOnSubmit || input.getDraftRevision() === submittedRevision) {
-        input.clearDraft("sent");
-      }
-      input.setIsProcessing(false);
-      return shouldQueue ? "queued" : "submitted";
-    } catch (error) {
-      input.onSubmitError?.(error);
-      if (shouldClearOnSubmit && input.getDraftRevision() === submittedRevision) {
-        input.setUserInput(trimmedMessage);
-        input.setAttachments(attachments);
-      }
-      input.setSendError(describeSendError(error, input.failedToSendMessage));
-      input.setIsProcessing(false);
-      return "failed";
-    }
+    return await deliverAgentInput(input, trimmedMessage);
   } finally {
     for (const release of releaseAttachments) {
       release();
     }
   }
+}
+
+async function deliverAgentInput<TAttachment>(
+  input: AgentInputSubmitActionInput<TAttachment>,
+  trimmedMessage: string,
+): Promise<AgentInputSubmitResult> {
+  const attachments = input.attachments;
+  const shouldQueue = input.isAgentRunning && !input.forceSend;
+  const shouldClearOnSubmit = input.submitBehavior !== "preserve-and-lock";
+
+  // Clear immediately so the submitted timeline row and composer state stay in sync.
+  if (shouldClearOnSubmit) {
+    input.setUserInput("");
+    input.setAttachments([]);
+  }
+  const submittedRevision = shouldClearOnSubmit ? input.getDraftRevision() : null;
+  input.setSendError(null);
+  input.setIsProcessing(true);
+
+  let annotations: AnnotationDelivery | null = null;
+  try {
+    const deliver = shouldQueue ? input.queueMessage : input.submitMessage;
+    if (input.prepareAnnotations && trimmedMessage && !trimmedMessage.startsWith("/")) {
+      annotations = input.prepareAnnotations(trimmedMessage);
+    }
+    await deliver({ message: annotations?.text ?? trimmedMessage, attachments });
+    if (!shouldClearOnSubmit || input.getDraftRevision() === submittedRevision) {
+      input.clearDraft("sent");
+    }
+    input.setIsProcessing(false);
+  } catch (error) {
+    annotations?.release();
+    input.onSubmitError?.(error);
+    if (shouldClearOnSubmit && input.getDraftRevision() === submittedRevision) {
+      input.setUserInput(annotations ? input.message : trimmedMessage);
+      input.setAttachments(attachments);
+    }
+    input.setSendError(describeSendError(error, input.failedToSendMessage));
+    input.setIsProcessing(false);
+    return "failed";
+  }
+  annotations?.accepted();
+  return shouldQueue ? "queued" : "submitted";
 }
 
 function describeSendError(error: unknown, fallback?: string): string {

@@ -12,8 +12,10 @@ import { ScrollView, View, type CellRendererProps, type ViewStyle } from "react-
 import { NestableScrollContainer } from "react-native-draggable-flatlist";
 import { StyleSheet } from "react-native-unistyles";
 import { EdgeFade } from "@/components/ui/edge-fade";
+import { DragScrollHost } from "@/components/ui/drag-scroll-host";
 import { SidebarToastClearance } from "@/components/sidebar/sidebar-toast-region";
 import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 const RevealContext = createContext<((block: View) => Promise<void>) | null>(null);
 
@@ -28,6 +30,8 @@ function FillingCell({ children, style, onLayout }: CellRendererProps<number>) {
 
 const FILL = { flexGrow: 1 } as const;
 const NATIVE_FILL_PROPS = { CellRendererComponent: FillingCell } as object;
+/** Phones reorder rows with `react-native-draggable-flatlist`, which needs its own scroll container. */
+const HOSTS_NATIVE_DRAGS = isNative && !usesDesktopPresentation;
 // Web vertical ScrollViews default to touch-action: auto, which makes Chromium
 // fire pointercancel on horizontal swipes instead of letting closeGesture run.
 const WEB_VIEWPORT_TOUCH_STYLE = isNative
@@ -141,7 +145,7 @@ export function SidebarListScroll({
 
   return (
     <View ref={viewportRef} style={styles.viewport} collapsable={false}>
-      {isNative ? (
+      {HOSTS_NATIVE_DRAGS ? (
         <NestableScrollContainer
           // Keep vertical scroll and the sidebar close pan mutually exclusive: whichever activates
           // first cancels the other so slow vertical drift during a close drag never scrolls the list.
@@ -163,7 +167,7 @@ export function SidebarListScroll({
           showsVerticalScrollIndicator={false}
           testID={testID}
         >
-          {content}
+          <DragScrollHost value={scrollRef}>{content}</DragScrollHost>
         </ScrollView>
       )}
       {topScrimStyle ? (

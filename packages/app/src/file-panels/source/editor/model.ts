@@ -15,9 +15,16 @@ export type FileEditorStatus =
   | "error";
 export type FileLineSeparator = "\n" | "\r\n" | "\r";
 
-export interface FileEditorSnapshot {
+/** The text of a buffer. `toString` may have to join the lines of an editor's document. */
+export interface FileEditorText {
+  length: number;
+  lineCount: number;
+  toString(): string;
+}
+
+interface FileEditorState {
   status: FileEditorStatus;
-  content: string;
+  text: FileEditorText;
   lineSeparator: FileLineSeparator;
   /** The buffer differs from what this editor last read or saved. */
   modified: boolean;
@@ -25,6 +32,14 @@ export interface FileEditorSnapshot {
   conflict: "changed" | "deleted" | null;
   /** The failed load's or save's message. */
   error: string | null;
+}
+
+export interface FileEditorSnapshot extends FileEditorState {
+  /**
+   * `text` as a string, made when it is first read. Making it takes longer than all else that a key
+   * does in a long file, so what happens for every key uses `text`.
+   */
+  readonly content: string;
 }
 
 export type FileConflictCallout = { kind: "changed"; canOverwrite: boolean } | { kind: "deleted" };
@@ -54,15 +69,16 @@ export class FileEditorModel {
   private readonly file: PluginFile;
   private readonly clock: FileEditorClock;
   private readonly listeners = new Set<() => void>();
-  private snapshot: FileEditorSnapshot = {
+  private persisted = textOf("");
+  private state: FileEditorState = {
     status: "loading",
-    content: "",
+    text: this.persisted,
     lineSeparator: "\n",
     modified: false,
     conflict: null,
     error: null,
   };
-  private persisted = "";
+  private snapshot = createSnapshot(this.state);
   private autosave: ReturnType<typeof setTimeout> | null = null;
   private saving = false;
   private saveSequence = 0;
@@ -90,12 +106,13 @@ export class FileEditorModel {
     void this.reload();
   }
 
-  edit(content: string): void {
-    if (this.disposed || !this.isLoaded() || content === this.snapshot.content) return;
-    const modified = content !== this.persisted;
+  edit(edited: string | FileEditorText): void {
+    const text = typeof edited === "string" ? textOf(edited) : edited;
+    if (this.disposed || !this.isLoaded() || isSameText(text, this.snapshot.text)) return;
+    const modified = !isSameText(text, this.persisted);
     let status: FileEditorStatus = modified ? "dirty" : "clean";
     if (this.snapshot.status === "conflict") status = "conflict";
-    this.setSnapshot({ ...this.snapshot, status, content, modified, error: null });
+    this.update({ status, text, modified, error: null });
     if (status === "dirty") this.scheduleAutosave();
     else this.clearAutosave();
   }
@@ -122,7 +139,7 @@ export class FileEditorModel {
     } catch (error) {
       if (this.disposed || sequence !== this.readSequence) return;
       if (this.isLoaded()) return;
-      this.setSnapshot({ ...this.snapshot, status: "failed", error: errorMessage(error) });
+      this.update({ status: "failed", error: errorMessage(error) });
     }
   }
 
@@ -174,7 +191,7 @@ export class FileEditorModel {
       this.eventDuringSave = { type: "changed" };
       return;
     }
-    if (content === this.persisted) {
+    if (content === this.persisted.toString()) {
       this.adoptUnchangedFile();
       return;
     }
@@ -189,10 +206,10 @@ export class FileEditorModel {
     if (this.disposed) return;
     this.clearAutosave();
     const sequence = ++this.saveSequence;
-    const content = this.snapshot.content;
+    const { text, content } = this.snapshot;
     this.saving = true;
     this.eventDuringSave = null;
-    this.setSnapshot({ ...this.snapshot, status: "saving", conflict: null, error: null });
+    this.update({ status: "saving", conflict: null, error: null });
     try {
       await this.file.writeText(content, { force });
     } catch (error) {
@@ -200,15 +217,15 @@ export class FileEditorModel {
       if (this.disposed || sequence !== this.saveSequence) return;
       if (error instanceof PluginFileConflictError) this.enterConflict("changed");
       else if (error instanceof PluginFileDeletedError) this.enterConflict("deleted");
-      else this.setSnapshot({ ...this.snapshot, status: "error", error: errorMessage(error) });
+      else this.update({ status: "error", error: errorMessage(error) });
       this.receivePendingEvent();
       return;
     }
     this.saving = false;
     if (this.disposed || sequence !== this.saveSequence) return;
-    this.persisted = content;
-    const modified = this.snapshot.content !== this.persisted;
-    this.setSnapshot({ ...this.snapshot, status: modified ? "dirty" : "clean", modified });
+    this.persisted = text;
+    const modified = !isSameText(this.snapshot.text, text);
+    this.update({ status: modified ? "dirty" : "clean", modified });
     if (modified) this.scheduleAutosave();
     this.receivePendingEvent();
   }
@@ -222,10 +239,10 @@ export class FileEditorModel {
   private applyFile(content: string): void {
     this.clearAutosave();
     this.saveSequence += 1;
-    this.persisted = content;
-    this.setSnapshot({
+    this.persisted = textOf(content);
+    this.update({
       status: "clean",
-      content,
+      text: this.persisted,
       lineSeparator: detectLineSeparator(content),
       modified: false,
       conflict: null,
@@ -236,13 +253,13 @@ export class FileEditorModel {
   private adoptUnchangedFile(): void {
     if (this.snapshot.status !== "conflict") return;
     const status = this.snapshot.modified ? "dirty" : "clean";
-    this.setSnapshot({ ...this.snapshot, status, conflict: null, error: null });
+    this.update({ status, conflict: null, error: null });
     if (status === "dirty") this.scheduleAutosave();
   }
 
   private enterConflict(conflict: "changed" | "deleted"): void {
     this.clearAutosave();
-    this.setSnapshot({ ...this.snapshot, status: "conflict", conflict, error: null });
+    this.update({ status: "conflict", conflict, error: null });
   }
 
   private isLoaded(): boolean {
@@ -263,8 +280,9 @@ export class FileEditorModel {
     this.autosave = null;
   }
 
-  private setSnapshot(snapshot: FileEditorSnapshot): void {
-    this.snapshot = snapshot;
+  private update(change: Partial<FileEditorState>): void {
+    this.state = { ...this.state, ...change };
+    this.snapshot = createSnapshot(this.state);
     for (const listener of this.listeners) listener();
   }
 }
@@ -273,6 +291,27 @@ export function getFileConflictCallout(snapshot: FileEditorSnapshot): FileConfli
   if (snapshot.status !== "conflict" || !snapshot.conflict) return null;
   if (snapshot.conflict === "deleted") return { kind: "deleted" };
   return { kind: "changed", canOverwrite: snapshot.modified };
+}
+
+function textOf(content: string): FileEditorText {
+  return {
+    length: content.length,
+    lineCount: content.split(/\r\n?|\n/).length,
+    toString: () => content,
+  };
+}
+
+function isSameText(a: FileEditorText, b: FileEditorText): boolean {
+  return a === b || (a.length === b.length && a.toString() === b.toString());
+}
+
+function createSnapshot(state: FileEditorState): FileEditorSnapshot {
+  return {
+    ...state,
+    get content() {
+      return state.text.toString();
+    },
+  };
 }
 
 function detectLineSeparator(content: string): FileLineSeparator {

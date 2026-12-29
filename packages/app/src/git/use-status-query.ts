@@ -39,7 +39,6 @@ export function useCheckoutStatusQuery({ serverId, cwd }: UseCheckoutStatusQuery
   return {
     status: query.data ?? null,
     isLoading: query.isLoading,
-    isFetching: query.isFetching,
     isError: query.isError,
     error: query.error,
   };

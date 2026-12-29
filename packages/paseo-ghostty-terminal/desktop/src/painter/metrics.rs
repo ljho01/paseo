@@ -8,6 +8,8 @@ use gpui::{
     WindowTextSystem,
 };
 
+use super::sprites::Cell;
+
 /// The app's default terminal font size.
 const DEFAULT_FONT_SIZE: f32 = 13.;
 
@@ -18,8 +20,9 @@ const PLATFORM_MONOSPACE: &str = "Consolas";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const PLATFORM_MONOSPACE: &str = "DejaVu Sans Mono";
 
-/// Measured as a run, so that hinting of any one glyph cannot skew the cell.
-const SAMPLE: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+/// A character of the font's full width, and enough of them that rounding their
+/// positions does not matter.
+const SAMPLE: &str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW";
 
 /// The font a view asked for. An empty family or a size of zero, which is what
 /// an unset prop holds, means the default.
@@ -30,14 +33,17 @@ pub struct FontSpec {
     pub size: f32,
 }
 
+/// The gap between a character and an underline that it crosses.
+pub const PARTING: f32 = 1.5;
+
+/// All lengths but the font sizes are a whole number of device pixels. They are
+/// what xterm.js makes of the same font, so that a terminal has the same grid in
+/// every Paseo app.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Metrics {
     pub font: Font,
     pub font_size: Pixels,
-    /// Not rounded: columns are placed at multiples of it and only quad edges
-    /// are snapped, so error does not accumulate across a line.
     pub cell_width: Pixels,
-    /// A whole number of device pixels.
     pub line_height: Pixels,
     /// From the top of a row.
     pub baseline: Pixels,
@@ -65,16 +71,40 @@ impl Metrics {
             }],
             None,
         );
-        let ascent = f32::from(sample.ascent);
-        let descent = f32::from(sample.descent).abs();
-        let line_height = px(((ascent + descent) * scale).ceil().max(1.) / scale);
-        let cell_width = px((f32::from(sample.width) / SAMPLE.len() as f32).max(1.));
+        let advance = sample.width / SAMPLE.len() as f32;
+        Self::fit(
+            font,
+            font_size,
+            advance,
+            sample.ascent,
+            sample.descent,
+            scale,
+        )
+    }
+
+    fn fit(
+        font: Font,
+        font_size: Pixels,
+        advance: Pixels,
+        ascent: Pixels,
+        descent: Pixels,
+        scale: f32,
+    ) -> Metrics {
+        let [advance, ascent, descent] =
+            [advance, ascent, descent].map(|length| f32::from(length).abs());
+        // A browser rounds the ascent and the descent before it adds them up.
+        // The scale is a 32 bit number: at 2.4, which it is a little above, a height of 15
+        // makes 37 pixels in a browser.
+        let height = f64::from(ascent.round() + descent.round()) * f64::from(scale);
+        let height = height.ceil().max(1.) as f32;
         Metrics {
             font,
             font_size,
-            cell_width,
-            line_height,
-            baseline: baseline(line_height, sample.ascent, sample.descent),
+            // An advance that is whole must not lose a pixel to its error.
+            cell_width: px((advance * scale + 0.001).floor().max(1.) / scale),
+            line_height: px(height / scale),
+            // The descent of the font at its size on the device.
+            baseline: px((height - (descent * scale).round()) / scale),
             scale,
         }
     }
@@ -90,11 +120,46 @@ impl Metrics {
         font
     }
 
-    /// The thickness of a light line, in device pixels.
+    pub fn cell(&self) -> Cell {
+        let device = |length: Pixels| f32::from(length) * self.scale;
+        Cell {
+            width: device(self.cell_width).round() as i32,
+            height: device(self.line_height).round() as i32,
+            scale: self.scale,
+            font_size: device(self.font_size),
+        }
+    }
+
+    /// The thickness of the cursor, in device pixels: a logical one.
     pub fn stroke(&self) -> i32 {
-        (f32::from(self.cell_width) * self.scale / 8.)
-            .round()
-            .max(1.) as i32
+        self.scale.round().max(1.) as i32
+    }
+
+    /// The thickness of an underline and an overline, in device pixels.
+    pub fn underline(&self) -> i32 {
+        self.share_of_font(15.)
+    }
+
+    /// How far under the row an underline ends, in device pixels.
+    pub fn underline_overhang(&self) -> i32 {
+        self.underline() / 2
+    }
+
+    /// How far a character may reach under the baseline without coming near an
+    /// underline.
+    pub fn free_descent(&self) -> Pixels {
+        let above = 2 * (self.underline() - self.underline_overhang());
+        let room = self.line_height - self.baseline - px(above as f32 / self.scale + PARTING);
+        room.max(px(0.))
+    }
+
+    pub fn strikethrough(&self) -> i32 {
+        self.share_of_font(10.)
+    }
+
+    fn share_of_font(&self, share: f32) -> i32 {
+        let size = f32::from(self.font_size) * self.scale;
+        ((size + 0.001) / share).floor().max(1.) as i32
     }
 }
 
@@ -128,8 +193,9 @@ fn resolve_font(list: &str, installed: &[String]) -> Font {
             .next()
             .unwrap_or_else(|| PLATFORM_MONOSPACE.to_string()),
     );
-    // Ligatures would merge cells.
-    resolved.features = FontFeatures(Arc::new(vec![("calt".into(), 0), ("liga".into(), 0)]));
+    // Fonts for code have their ligatures in `calt`. What is in `liga`, such as fi,
+    // is for prose.
+    resolved.features = FontFeatures(Arc::new(vec![("liga".into(), 0)]));
     let fallbacks: Vec<String> = families.collect();
     if !fallbacks.is_empty() {
         resolved.fallbacks = Some(FontFallbacks::from_fonts(fallbacks));
@@ -159,6 +225,33 @@ mod tests {
             font.fallbacks.unwrap().fallback_list(),
             [PLATFORM_MONOSPACE]
         );
+    }
+
+    #[test]
+    fn a_cell_is_the_one_a_browser_measures() {
+        // Menlo's, and the cells xterm.js has with it.
+        for (size, scale, width, height, baseline) in [
+            (12., 2., 7., 14., 11.),
+            (13., 2., 7.5, 15., 12.),
+            (13., 1., 7., 15., 12.),
+            (13., 2.4, 18. / 2.4, 37. / 2.4, 30. / 2.4),
+        ] {
+            let metrics = Metrics::fit(
+                font("Menlo"),
+                px(size),
+                px(size * 0.602),
+                px(size * 0.928),
+                px(size * 0.236),
+                scale,
+            );
+
+            let cell = [metrics.cell_width, metrics.line_height, metrics.baseline];
+            assert_eq!(cell, [width, height, baseline].map(px), "{size} at {scale}");
+            // An o overshoots the baseline, a g comes down to the underline.
+            let free = f32::from(metrics.free_descent()) / size;
+            assert!(free < 0.2, "{size} at {scale}: {free}");
+            assert!(scale < 2. || free > 0.015, "{size} at {scale}: {free}");
+        }
     }
 
     #[test]

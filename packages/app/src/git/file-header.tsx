@@ -18,6 +18,7 @@ import {
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { WorkingDiffWorkspaceFileDragScope } from "@/git/diff-document";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useFileHeaderInteraction } from "@/git/file-header-interaction";
 import {
   diffFileChangeKind,
@@ -211,7 +212,7 @@ export const FileHeader = memo(function FileHeader({
   ...actions
 }: FileHeaderProps) {
   const hover = useFileHeaderHover(interactive, onActiveChange);
-  const dragSourceRef = useWorkspaceFileDragSource(
+  const dragSourceProps = useWorkspaceFileDragSource(
     resolveWorkspaceFileDragInput({ file, interactive, workspaceFileDragScope }),
   );
   const interaction = useFileHeaderInteraction({
@@ -258,7 +259,7 @@ export const FileHeader = memo(function FileHeader({
       style={[styles.content, showsBodyState && styles.documentContent]}
       testID={testID ? `${testID}-header-content` : undefined}
     >
-      <View ref={dragSourceRef} style={showDir ? styles.left : [styles.left, styles.leftTree]}>
+      <View {...dragSourceProps} style={showDir ? styles.left : [styles.left, styles.leftTree]}>
         {showDir ? null : (
           <View style={styles.icon}>
             <MaterialFileIcon fileName={fileName} size={WORKSPACE_TREE_ICON_SIZE} />
@@ -286,7 +287,7 @@ export const FileHeader = memo(function FileHeader({
     </View>
   );
   const renderedContent = canvasRendered ? (
-    <View ref={dragSourceRef} style={styles.canvasInteractionContent} />
+    <View {...dragSourceProps} style={styles.canvasInteractionContent} />
   ) : (
     content
   );
@@ -408,6 +409,8 @@ const styles = StyleSheet.create((theme) => ({
   canvasInteraction: {
     backgroundColor: "transparent",
     borderColor: "transparent",
+    // React Native keeps the bottom color of `documentContainer` over the shorthand.
+    ...(usesDesktopPresentation ? { borderBottomColor: "transparent" } : {}),
     elevation: 0,
     shadowOpacity: 0,
   },

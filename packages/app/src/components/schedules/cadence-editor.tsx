@@ -6,6 +6,7 @@ import type { ScheduleCadence } from "@getpaseo/protocol/schedule/types";
 import type { ControlSize } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SelectField, type SelectFieldOption } from "@/components/ui/select-field";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import {
   CADENCE_PRESET_OPTIONS,
   normalizeScheduleFormCadence,
@@ -125,7 +126,8 @@ export function CadenceEditor({ value, onChange, error, size = "md" }: CadenceEd
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
-          style={styles.cronInput}
+          // The web build drops this style, so the desktop shows the field without it.
+          style={usesDesktopPresentation ? undefined : styles.cronInput}
         />
         {feedback}
       </View>

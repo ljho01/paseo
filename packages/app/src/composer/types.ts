@@ -7,6 +7,8 @@ export interface MessagePayload {
   attachments: ComposerAttachment[];
   cwd: string;
   forceSend?: boolean;
+  /** Set only by the editor's send and queue actions, never by auto-sent dictation. */
+  manual?: boolean;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { shouldMountExplorerContent } from "@/mobile-panels/model";
-import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { usePanelStore } from "@/stores/panel-store";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
@@ -24,6 +24,9 @@ import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { ExplorerFrameProps } from "./frame-props";
 import { scheduleExplorerIdleMount } from "./idle-mount";
 
+/** Whether the window lies under the system's own bars, as on a phone. */
+const coversSystemBars = !usesDesktopPresentation;
+
 function ExplorerFrameBase({
   children,
   surfaceColor,
@@ -44,7 +47,7 @@ function ExplorerFrameBase({
   const [previewReadyFor, setPreviewReadyFor] = useState<string | null>(null);
   const previewReady = previewReadyFor === persistenceKey;
   useEffect(() => {
-    if (!isNative || !overlay || previewReady) return;
+    if (!coversSystemBars || !overlay || previewReady) return;
     return scheduleExplorerIdleMount({
       isSwitchActive: getIsSwitchActive,
       subscribeSwitch: subscribeSwitchActivity,
@@ -80,12 +83,12 @@ function ExplorerFrameBase({
     clampWidth: clampExplorerWidth,
     onResize,
   });
-  // Native draws under the system bars. An overlay covers the screen, so the whole panel clears
+  // A phone draws under the system bars. An overlay covers the screen, so the whole panel clears
   // the insets; docked, only the content clears the top one and the divider runs the full height.
   const { insets } = trailing;
   const overlayPadding = useMemo(
     () =>
-      isNative && overlay
+      coversSystemBars && overlay
         ? {
             paddingTop: insets.top + HEADER_TOP_PADDING_MOBILE,
             paddingLeft: insets.left,
@@ -95,7 +98,7 @@ function ExplorerFrameBase({
     [insets.left, insets.right, insets.top, overlay],
   );
   const contentStyle = useMemo(
-    () => [styles.content, isNative && !overlay ? { paddingTop: insets.top } : null],
+    () => [styles.content, coversSystemBars && !overlay ? { paddingTop: insets.top } : null],
     [insets.top, overlay],
   );
   return (
@@ -116,7 +119,7 @@ function ExplorerFrameBase({
           >
             <View style={contentStyle}>
               {shouldMountExplorerContent({
-                defer: isNative && overlay,
+                defer: coversSystemBars && overlay,
                 requested,
                 previewReady,
               }) && children}

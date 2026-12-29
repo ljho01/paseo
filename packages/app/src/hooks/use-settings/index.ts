@@ -9,6 +9,7 @@ import {
   migrateLegacyDesktopSettings,
   useDesktopSettings,
 } from "@/desktop/settings/desktop-settings";
+import { hasDesktopHost } from "@/constants/platform";
 import { isElectronRuntime } from "@/desktop/host";
 import {
   APP_SETTINGS_KEY,
@@ -204,7 +205,7 @@ export function useSettings<TSelected>(
         promises.push(appSettings.updateSettings(appUpdates));
       }
 
-      if (isElectronRuntime()) {
+      if (hasDesktopHost()) {
         const desktopUpdates: Parameters<typeof desktopSettings.updateSettings>[0] = {};
         if (updates.manageBuiltInDaemon !== undefined) {
           desktopUpdates.daemon = {
@@ -226,7 +227,7 @@ export function useSettings<TSelected>(
 
   const resetSettings = useCallback(async () => {
     const resets: Promise<void>[] = [appSettings.resetSettings()];
-    if (isElectronRuntime()) {
+    if (hasDesktopHost()) {
       resets.push(desktopSettings.updateSettings(DEFAULT_DESKTOP_SETTINGS));
     }
     await Promise.all(resets);

@@ -141,3 +141,5 @@ export function ChatColumnRailSurface({ serverId, children }: ChatColumnRailSurf
 export function useChatOutlineRail(): ChatOutlineRailState {
   return useContext(ChatOutlineRailContext);
 }
+
+export { useChatColumnRailStyle } from "./index.native";

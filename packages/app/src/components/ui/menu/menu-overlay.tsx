@@ -1,5 +1,5 @@
 import { ActionScope } from "@/actions";
-import { navigateMenuKeyboard } from "./keyboard-navigation";
+import { focusFirstMenuItem, navigateMenuKeyboard } from "./keyboard-navigation";
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -36,11 +36,13 @@ import {
   getTransformOrigin,
   holdSurfaceEdge,
   measureElement,
+  placedLayoutSize,
   surfaceFrameStyles,
   type Alignment,
   type Placement,
   type Rect,
   type Size,
+  type SurfaceLayoutEvent,
   type SurfacePosition,
 } from "../anchor";
 
@@ -205,16 +207,13 @@ export function useAnchoredPosition({
     flipHorizontal,
   ]);
 
-  const onContentLayout = useCallback(
-    (event: { nativeEvent: { layout: { width: number; height: number } } }) => {
-      const { width, height } = event.nativeEvent.layout;
-      setContentSize((current) => {
-        if (current && current.width === width && current.height === height) return current;
-        return { width, height };
-      });
-    },
-    [],
-  );
+  const onContentLayout = useCallback((event: SurfaceLayoutEvent) => {
+    const { width, height } = placedLayoutSize(event);
+    setContentSize((current) => {
+      if (current && current.width === width && current.height === height) return current;
+      return { width, height };
+    });
+  }, []);
 
   return {
     position,
@@ -317,14 +316,8 @@ function useFocusFirstMenuItemOnPlace({
   surfaceNativeID: string;
 }): void {
   useEffect(() => {
-    if (!isWeb || !open || !placed || typeof document === "undefined") return undefined;
-    const frame = requestAnimationFrame(() => {
-      document
-        .getElementById(surfaceNativeID)
-        ?.querySelector<HTMLElement>('[data-menu-item="true"]:not([data-menu-disabled="true"])')
-        ?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
+    if (!open || !placed) return undefined;
+    return focusFirstMenuItem(surfaceNativeID);
   }, [open, placed, surfaceNativeID]);
 }
 

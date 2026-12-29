@@ -19,13 +19,17 @@ const MATCH_STATUS_LIMIT = 10_000;
 /** Which corner of the editor the floating Find widget occupies. */
 export type FindPlacement = "top" | "bottom";
 
+/** The Find widget, measured in the coordinates of the editor. */
+export interface FindWidget {
+  box(): Pick<DOMRect, "left" | "top" | "bottom" | "height">;
+}
+
 /** CodeMirror owns query, matching, selection, replacement, and panel lifetime. */
 export class FileFindModel {
   private view: EditorView | null = null;
   private listeners = new Set<() => void>();
   private matches: Array<{ from: number; to: number }> = [];
-  private widget: HTMLElement | null = null;
-  private widgetResize: ResizeObserver | null = null;
+  private widget: FindWidget | null = null;
   private snapshot = {
     open: false,
     placement: "top" as FindPlacement,
@@ -108,18 +112,12 @@ export class FileFindModel {
   }
 
   /**
-   * The widget renders outside CodeMirror, so the editor cannot see it. Handing the
-   * node here lets this model — which already owns reveal — measure the obstruction.
+   * The widget renders outside CodeMirror, so the editor cannot see it. Handing it over
+   * here lets this model — which already owns reveal — measure the obstruction.
    */
-  readonly setWidgetNode = (node: HTMLElement | null) => {
-    if (this.widget === node) return;
-    this.widgetResize?.disconnect();
-    this.widgetResize = null;
-    this.widget = node;
-    if (!node) return;
-    this.widgetResize = new ResizeObserver(() => this.reposition());
-    this.widgetResize.observe(node);
-    this.reposition();
+  readonly setWidget = (widget: FindWidget | null) => {
+    this.widget = widget;
+    if (widget) this.reposition();
   };
 
   private createPanel(view: EditorView): Panel {
@@ -155,7 +153,7 @@ export class FileFindModel {
   private clearance(view: EditorView): number {
     const widget = this.widget;
     if (!widget || !this.snapshot.open) return 0;
-    const box = widget.getBoundingClientRect();
+    const box = widget.box();
     if (!box.height) return 0;
     const editor = view.scrollDOM.getBoundingClientRect();
     const clearance =
@@ -171,7 +169,7 @@ export class FileFindModel {
    * Measurement runs through `requestMeasure` because CodeMirror refuses layout
    * reads while an update is in progress, and every caller here sits inside one.
    */
-  private reposition() {
+  readonly reposition = () => {
     const view = this.view;
     if (!view || !this.widget || !this.snapshot.open) return;
     view.requestMeasure<FindPlacement>({
@@ -183,7 +181,7 @@ export class FileFindModel {
         this.publish();
       },
     });
-  }
+  };
 
   private measurePlacement(view: EditorView): FindPlacement {
     const current = this.snapshot.placement;
@@ -196,7 +194,7 @@ export class FileFindModel {
     if (!from || !to) return current;
     const clearance = this.clearance(view);
     if (!clearance) return current;
-    const box = widget.getBoundingClientRect();
+    const box = widget.box();
     const editor = view.scrollDOM.getBoundingClientRect();
     const match = {
       top: Math.min(from.top, to.top),

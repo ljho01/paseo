@@ -2,7 +2,7 @@ import { sidebarMetrics, SIDEBAR_CONTENT_END_INSET } from "@/components/sidebar/
 import { useWorkspaceRowPress } from "../../../../../modules/paseo-press-feedback";
 import { memo, useCallback, useMemo, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { type GestureResponderEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
@@ -38,6 +38,7 @@ import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-ac
 import { useWorkspaceReadState } from "@/hooks/use-workspace-read-state";
 import type { HostBadgeModel } from "@/hosts/appearance";
 import { useShortcutKeys } from "@/keyboard";
+import { keepFocusOnPress } from "@/keyboard/native-focus";
 import {
   useIsSidebarSelectionMode,
   useIsWorkspaceBulkSelected,
@@ -315,10 +316,19 @@ function SidebarWorkspaceRowInner({
     selected,
   });
 
+  const handleOpenPressIn = useCallback(
+    (event: GestureResponderEvent) => {
+      const opened = handleNavigatePressIn(event);
+      if (opened) keepFocusOnPress();
+      return opened;
+    },
+    [handleNavigatePressIn],
+  );
+
   const { onPress: handleRowPress, onPressIn: handleRowPressIn } = useWorkspaceSelectionPress({
     workspaceKey: workspace.workspaceKey,
     onNavigate: handleNavigatePress,
-    onNavigatePressIn: handleNavigatePressIn,
+    onNavigatePressIn: handleOpenPressIn,
     onPressIn: interaction.handlePressIn,
   });
 

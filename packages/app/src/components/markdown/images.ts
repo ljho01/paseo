@@ -1,5 +1,5 @@
 import { Image } from "react-native";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useMemo, useEffect, useId, useRef } from "react";
 import { useFetchQueries } from "@/data/query";
 import { createAssistantImageFileAcquisition } from "@/assistant-image/file-acquisition";
@@ -15,7 +15,11 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { AttachmentMetadata } from "@/attachments/types";
 import { resolveMarkdownPreviewImageSource } from "./image-source";
 import { prepareMarkdownSource, type MarkdownDestinations } from "./source";
-import { decodeMarkdownImage, getMarkdownImageStatus } from "./image-decoding";
+import {
+  decodeMarkdownImage,
+  getMarkdownImageStatus,
+  type MarkdownImageSize,
+} from "./image-decoding";
 import { useMarkdownOccurrenceContext } from "./occurrence-context";
 
 interface AcquiredMarkdownImage {
@@ -88,7 +92,7 @@ export function useMarkdownSource(
   const prepared = useMemo(
     () =>
       prepareMarkdownSource(text, workspaceRoot, {
-        supportsSvg: isWeb,
+        supportsSvg: usesDesktopPresentation,
         commandNames,
         forgeReferencePattern,
         destinations,
@@ -206,17 +210,23 @@ export function useMarkdownSource(
       url: displayUrls[index],
       acquisitionFailed: results[index].isError,
       decodeFailed: !preDecodedFlags[index] && decoded[index].isError,
-      decoded: preDecodedFlags[index] || decoded[index].data === true,
+      decoded: preDecodedFlags[index] || decoded[index].data !== undefined,
     }),
   );
   const unavailableImages = new Set(
     sources.filter((_source, index) => statuses[index] === "unavailable"),
   );
   const pendingImages = new Set(sources.filter((_source, index) => statuses[index] === "pending"));
+  const remoteSizes: [string, MarkdownImageSize][] = displayUrls.flatMap((url, index) => {
+    const size = decoded[index].data;
+    return url && size && /^https?:/i.test(url) ? [[url, size]] : [];
+  });
   return {
     markdown: prepared.render(resolved, unavailableImages, pendingImages),
     linkRecognition: prepared.linkRecognition,
     linkSource: prepared.linkSource,
     imageSources: Object.fromEntries([...resolved].map(([source, url]) => [url, source])),
+    /** Of images from the web, by URL. A view that lays out in native code cannot read them itself. */
+    imageSizes: remoteSizes.length > 0 ? Object.fromEntries(remoteSizes) : undefined,
   };
 }

@@ -193,7 +193,8 @@ function measurePrefixAdvances(
   });
 }
 
-function chunkEnd(graphemes: readonly string[], start: number): number {
+/** Where the run of `graphemes` that starts at `start` is cut, which is how long lines are measured. */
+export function chunkEnd(graphemes: readonly string[], start: number): number {
   const limit = start + SHAPED_RUN_LIMIT;
   if (limit >= graphemes.length) return graphemes.length;
   const floor = Math.max(start + 1, limit - BOUNDARY_SEARCH_LIMIT);

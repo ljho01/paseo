@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildDraftStoreKey } from "@/stores/draft-keys";
-import { applyPersistedDraftStorageUpdate, useDraftStore } from "./index";
+import { applyPersistedDraftStorageUpdate, saveDraftsNow, useDraftStore } from "./index";
 import { DRAFT_STORE_VERSION } from "./state";
 
 const draftKey = "draft:metadata";
@@ -38,6 +38,15 @@ describe("a draft's plugin metadata", () => {
 
     store.clearDraftMetadata({ draftKey });
     expect(useDraftStore.getState().metadataByDraftKey[draftKey]).toBeUndefined();
+  });
+});
+
+describe("a draft of an app that ends", () => {
+  it("has the words typed since the last paint", async () => {
+    useDraftStore.setState({ drafts: {} });
+    useDraftStore.getState().stageDraftText({ draftKey, text: "the last words" });
+    await saveDraftsNow();
+    expect(useDraftStore.getState().getDraftInput(draftKey)?.text).toBe("the last words");
   });
 });
 

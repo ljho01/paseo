@@ -40,7 +40,7 @@ import { isHoverPointer } from "@/components/ui/menu/menu-pointer";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { getIsElectron, isWeb as platformIsWeb } from "@/constants/platform";
+import { isWeb as platformIsWeb } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
 import { getDesktopHost } from "@/desktop/host";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
@@ -328,8 +328,8 @@ function GroupHeaderWithMenu({
     () => [
       sidebarGroupStyles.header,
       styles.groupHeaderWithMenu,
-      isDragging && styles.groupHeaderDragging,
       isHovered && sidebarGroupStyles.headerHovered,
+      isDragging && styles.groupHeaderDragging,
     ],
     [isDragging, isHovered],
   );
@@ -438,8 +438,8 @@ function PlainGroupHeader({
   const rowStyle = useMemo(
     () => [
       sidebarGroupStyles.header,
-      isDragging && styles.groupHeaderDragging,
       isHovered && sidebarGroupStyles.headerHovered,
+      isDragging && styles.groupHeaderDragging,
     ],
     [isDragging, isHovered],
   );
@@ -642,7 +642,8 @@ function ProjectMenuItems({
     if (!settingsTarget) return;
     router.navigate(buildProjectSettingsRoute(settingsTarget.serverId, settingsTarget.projectId));
   }, [settingsTarget]);
-  const canOpenInNewWindow = getIsElectron() && projectPath.trim().length > 0;
+  const canOpenInNewWindow =
+    getDesktopHost()?.window?.openNew !== undefined && projectPath.trim().length > 0;
   const handleOpenInNewWindow = useCallback(() => {
     const trimmedPath = projectPath.trim();
     if (trimmedPath.length === 0) return;

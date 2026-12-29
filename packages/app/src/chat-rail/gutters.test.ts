@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CHAT_OUTLINE_GUTTER_INSET } from "@/agent-stream/chat-outline/geometry";
-import { CHAT_COLUMN_BASE_GUTTER, resolveChatColumnGutters } from "./gutters";
+import {
+  CHAT_COLUMN_BASE_GUTTER,
+  resolveChatColumnGutters,
+  resolveMeasuredChatColumnGutters,
+} from "./gutters";
 import {
   CHAT_COLUMN_RAIL_DATASET as NATIVE_CHAT_COLUMN_RAIL_DATASET,
   ChatColumnRailSurface as NativeChatColumnRailSurface,
@@ -59,6 +63,37 @@ describe("resolveChatColumnGutters", () => {
       paddingLeft: 60,
       paddingRight: "clamp(16px, calc(100% - 1260px), 60px)",
     });
+  });
+});
+
+describe("resolveMeasuredChatColumnGutters", () => {
+  it.each([
+    { name: "wide pane", paneWidth: 1200, paddingRight: 60 },
+    { name: "pane without room for both gutters", paneWidth: 918, paddingRight: 38 },
+    { name: "tight pane", paneWidth: 700, paddingRight: 16 },
+  ])("resolves the same clamp from the measured width: $name", ({ paneWidth, paddingRight }) => {
+    expect(
+      resolveMeasuredChatColumnGutters({
+        gutter: CHAT_COLUMN_BASE_GUTTER,
+        outlineInset: CHAT_OUTLINE_GUTTER_INSET,
+        contentMaxWidth: 820,
+        paneWidth,
+      }),
+    ).toEqual({ paddingLeft: 60, paddingRight });
+  });
+
+  it("keeps the base gutter on the right without an outline or a width cap", () => {
+    const base = { gutter: CHAT_COLUMN_BASE_GUTTER, paneWidth: 1200 };
+    expect(
+      resolveMeasuredChatColumnGutters({ ...base, outlineInset: 0, contentMaxWidth: 820 }),
+    ).toEqual({ paddingLeft: 16, paddingRight: 16 });
+    expect(
+      resolveMeasuredChatColumnGutters({
+        ...base,
+        outlineInset: CHAT_OUTLINE_GUTTER_INSET,
+        contentMaxWidth: undefined,
+      }),
+    ).toEqual({ paddingLeft: 60, paddingRight: 16 });
   });
 });
 

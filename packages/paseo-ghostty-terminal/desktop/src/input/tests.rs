@@ -5,6 +5,7 @@ use super::keys::Platform::{Linux, Mac, Windows};
 use super::*;
 use crate::session::tests::{create, options};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::session::SessionRegistry;
 
@@ -79,6 +80,19 @@ fn keys_reach_the_program_in_the_legacy_encoding() {
         ("alt-b", "\x1bb"),
         ("alt-shift-b", "\x1bB"),
         ("alt-left", "\x1b[1;3D"),
+        // As xterm.js has them, unlike Ghostty.
+        ("ctrl-i", "\t"),
+        ("ctrl-m", "\r"),
+        ("ctrl-alt-shift-a", "\x1b\x01"),
+        ("ctrl-shift-a", ""),
+        ("ctrl-;", ""),
+        ("alt-!", "\x1b!"),
+        ("shift-escape", "\x1b"),
+        ("ctrl-tab", "\t"),
+        ("alt-shift-enter", "\x1b\r"),
+        ("alt-pageup", "\x1b[5~"),
+        ("ctrl-pageup", "\x1b[5;5~"),
+        ("shift-f3", "\x1b[1;2R"),
     ] {
         assert_eq!(sent(Linux, "", source), bytes, "{source}");
     }
@@ -111,6 +125,31 @@ fn a_mac_keeps_its_line_editing_keys() {
         assert_eq!(fixed, case["sends"].as_str(), "{chord}");
     }
     assert_eq!(sent(Mac, "", "ctrl-w"), "\x17");
+}
+
+#[test]
+fn a_mac_sends_command_with_the_keys_that_xterm_does() {
+    for (source, bytes) in [
+        ("cmd-enter", "\r"),
+        ("cmd-escape", "\x1b"),
+        ("cmd-home", "\x1b[1;9H"),
+        ("cmd-shift-end", "\x1b[1;10F"),
+        ("cmd-alt-delete", "\x1b[3;11~"),
+        ("cmd-pageup", "\x1b[5~"),
+        ("cmd-f1", "\x1b[1;9P"),
+        ("cmd-f3", "\x1b[1;9R"),
+        ("cmd-f12", "\x1b[24;9~"),
+    ] {
+        assert_eq!(sent(Mac, "", source), bytes, "{source}");
+    }
+    let input = TerminalInput::new(Mac);
+    for source in ["cmd-up", "cmd-shift-left", "cmd-tab", "cmd-space"] {
+        assert_eq!(input.intent(&keystroke(source)), None, "{source}");
+    }
+    assert_eq!(
+        input.intent(&keystroke("cmd-shift-pageup")),
+        Some(Intent::Page(-1))
+    );
 }
 
 #[test]
@@ -276,6 +315,7 @@ fn a_fractional_cell_width_does_not_move_a_column_far_along_the_row() {
         position: point(cell.width * (column + 0.5), px(8.)),
         cell,
         scale: 1.,
+        time: Instant::now(),
     };
     let report = |modes: &str, column| {
         session.write(modes.as_bytes());
@@ -289,7 +329,7 @@ fn a_fractional_cell_width_does_not_move_a_column_far_along_the_row() {
 }
 
 #[test]
-fn option_takes_the_mouse_back_on_macos_only() {
+fn option_leaves_the_mouse_to_the_program() {
     let registry = SessionRegistry::default();
     create(&registry, "a");
     let session = registry.get("a").unwrap();
@@ -303,12 +343,13 @@ fn option_takes_the_mouse_back_on_macos_only() {
         position: point(px(4.), px(8.)),
         cell: size(px(8.), px(16.)),
         scale: 1.,
+        time: Instant::now(),
     };
 
     let sent = |platform| TerminalInput::new(platform).mouse(&session, &press);
 
     assert_eq!(sent(Linux), b"\x1b[<8;1;1M");
-    assert_eq!(sent(Mac), b"");
+    assert_eq!(sent(Mac), b"\x1b[<8;1;1M");
 }
 
 #[test]
@@ -327,6 +368,7 @@ fn a_press_held_still_does_not_wake_the_views() {
         position: point(px(4.), px(8.)),
         cell: size(px(8.), px(16.)),
         scale: 1.,
+        time: Instant::now(),
     };
     input.mouse(&session, &held);
     wakeups.try_recv().unwrap();

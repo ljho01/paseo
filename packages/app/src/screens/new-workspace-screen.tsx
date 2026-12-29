@@ -20,7 +20,7 @@ import {
   resolveComposerAttachmentSubmitFormat,
   splitComposerAttachmentsForSubmit,
 } from "@/composer/attachments/submit";
-import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useToast } from "@/contexts/toast-context";
@@ -1827,8 +1827,7 @@ function NewWorkspaceLayout({
           rightContent={isCompact ? importSessionButton : undefined}
         />
       )}
-      <View style={styles.content}>
-        <TitlebarDragRegion />
+      <TitlebarDragSurface style={styles.content}>
         <ComposerDock centered={!isCompact} fullscreen={fullscreen}>
           {setupFields}
           <>
@@ -1836,7 +1835,7 @@ function NewWorkspaceLayout({
             {isCompact || fullscreen ? null : importSessionButton}
           </>
         </ComposerDock>
-      </View>
+      </TitlebarDragSurface>
     </>
   );
 }

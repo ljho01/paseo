@@ -25,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { isWeb } from "@/constants/platform";
 import type { Theme } from "@/styles/theme";
 import { MenuDepthProvider, useMenuContext } from "./menu-context";
+import { useMenuItemRef } from "./keyboard-navigation";
 import { MENU_ITEM_HEIGHT } from "./menu-geometry";
 
 const ThemedCheck = withUnistyles(Check);
@@ -432,9 +433,12 @@ function MenuRow({
     [isDisabled],
   );
 
+  const itemRef = useMenuItemRef(Boolean(isDisabled));
+
   const content = (
     <Pressable
       {...sheetKeyProps}
+      ref={itemRef}
       testID={testID}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}

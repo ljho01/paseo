@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { getIsElectron, isWeb, isNative } from "@/constants/platform";
+import { hasDesktopHost, isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { readDesktopSystemIdleTimeMs } from "@/desktop/electron/idle";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
+import { getIsAppVisible } from "@/utils/app-visibility";
 import {
   type ClientActivityTracker,
   createClientActivityTracker,
@@ -48,10 +50,10 @@ export function useClientActivity({
           clientRef.current.sendHeartbeat(payload);
         },
       },
-      deviceType: isWeb ? "web" : "mobile",
+      deviceType: usesDesktopPresentation ? "web" : "mobile",
       initialFocusedAgentId: focusedAgentId,
       initialFocusedTerminalId: focusedTerminalId,
-      initialAppVisible: AppState.currentState === "active",
+      initialAppVisible: getIsAppVisible(),
       now: () => Date.now(),
       onAppResumed: (awayMs) => onAppResumedRef.current?.(awayMs),
     });
@@ -61,7 +63,10 @@ export function useClientActivity({
   // Track app visibility via AppState (native).
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
-      tracker.notifyAppVisibility(nextState === "active");
+      tracker.notifyAppVisibility(getIsAppVisible(nextState));
+      if (nextState === "active") {
+        tracker.recordUserActivity();
+      }
       tracker.sendHeartbeat();
     });
     return () => subscription.remove();
@@ -111,9 +116,9 @@ export function useClientActivity({
     };
   }, [tracker]);
 
-  // Track OS-wide activity in Electron so backgrounded desktop windows still report presence.
+  // Track OS-wide activity in the desktop app so backgrounded desktop windows still report presence.
   useEffect(() => {
-    if (!getIsElectron()) return;
+    if (!hasDesktopHost()) return;
 
     let disposed = false;
     const pollSystemIdleTime = async () => {

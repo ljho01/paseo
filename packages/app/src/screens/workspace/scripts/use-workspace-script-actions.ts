@@ -5,7 +5,7 @@ import type { TunnelProviderInfo } from "@getpaseo/protocol/tunnels";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useFetchQuery } from "@/data/query";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
-import { useHostRuntimeSnapshot } from "@/runtime/host-runtime";
+import { useHostRuntimeSnapshotField } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-api-context";
 import {
   resolveWorkspaceScriptLink,
@@ -68,7 +68,7 @@ export function useWorkspaceScriptActions({
 }: UseWorkspaceScriptActionsInput): WorkspaceScriptActions {
   const { t } = useTranslation();
   const toast = useToast();
-  const activeConnection = useHostRuntimeSnapshot(serverId)?.activeConnection ?? null;
+  const activeConnection = useHostRuntimeSnapshotField(serverId, "activeConnection");
   const supportsTunnels = useSessionStore((store) =>
     supportsWorkspaceScriptTunnels(store.sessions[serverId]),
   );

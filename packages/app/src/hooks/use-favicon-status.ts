@@ -4,7 +4,8 @@ import { useAllDirectoryDemand } from "./use-directory-demand";
 import { getDesktopHost } from "@/desktop/host";
 import { createMacDockBadgeCountSelector } from "@/utils/desktop-badge-state";
 import { createFaviconStatusSelector, type FaviconStatus } from "@/utils/favicon-status";
-import { isNative } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useSessionStore } from "@/stores/session-store";
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import { useHosts } from "@/runtime/host-runtime";
@@ -66,7 +67,7 @@ function getSystemColorScheme(): ColorScheme {
 }
 
 async function updateMacDockBadge(count?: number) {
-  if (isNative || !getIsElectronRuntimeMac()) return;
+  if (isWeb && !getIsElectronRuntimeMac()) return;
 
   const desktopWindow = getDesktopHost()?.window?.getCurrentWindow?.();
   if (!desktopWindow || typeof desktopWindow.setBadgeCount !== "function") {
@@ -83,9 +84,9 @@ async function updateMacDockBadge(count?: number) {
 export function useFaviconStatus() {
   const daemons = useHosts();
   const serverIds = useMemo(() => daemons.map((daemon) => daemon.serverId), [daemons]);
-  // The favicon reads the whole fleet, so it has to keep every host's directory loading even
-  // though it no longer subscribes to the agent maps.
-  useAllDirectoryDemand({ serverIds, enabled: !isNative });
+  // The favicon and the Dock badge read the whole fleet, so they have to keep every host's
+  // directory loading even though they no longer subscribe to the agent maps.
+  useAllDirectoryDemand({ serverIds, enabled: usesDesktopPresentation });
   // Background workspaces count exactly when the sidebar shows them.
   const showBackground = useSidebarViewStore((state) => state.showBackground);
   const selectFaviconStatus = useMemo(
@@ -120,7 +121,6 @@ export function useFaviconStatus() {
   }, [status, colorScheme]);
 
   useEffect(() => {
-    if (isNative) return;
     if (dockBadgeCount === lastDockBadgeCountRef.current) return;
     lastDockBadgeCountRef.current = dockBadgeCount;
     void updateMacDockBadge(dockBadgeCount);

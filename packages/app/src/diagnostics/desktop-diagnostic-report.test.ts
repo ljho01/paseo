@@ -4,7 +4,7 @@ import {
   type DesktopDiagnosticSources,
 } from "./desktop-diagnostic-report";
 
-function makeSources(): DesktopDiagnosticSources {
+function makeSources(): Required<DesktopDiagnosticSources> {
   return {
     getSandboxDiagnostics: async () => ({ enabled: true, reason: "user namespaces available" }),
     getStatus: async () => ({
@@ -164,4 +164,24 @@ test("reports sandbox degradation and its reason even if daemon diagnostics fail
     "Chromium sandbox\n  State: Disabled\n  Reason: user namespaces unavailable; no usable SUID helper",
   );
   expect(result.status).toBe("failed");
+});
+
+test("leaves out the sandbox and the installer where the shell has neither", async () => {
+  const { getSandboxDiagnostics: _, ...sources } = makeSources();
+
+  const result = await collectDesktopDiagnosticSections({
+    ...sources,
+    getUpdaterDiagnostics: async () => ({
+      ...(await sources.getUpdaterDiagnostics()),
+      platform: "macos",
+    }),
+  });
+
+  expect(result.status).toBe("done");
+  expect(result.sections.map((section) => section.split("\n")[0])).toEqual([
+    "Desktop",
+    "Desktop daemon log tail",
+    "Desktop app log tail",
+    "Desktop updater",
+  ]);
 });

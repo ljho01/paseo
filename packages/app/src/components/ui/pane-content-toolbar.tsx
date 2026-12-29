@@ -61,6 +61,8 @@ interface ToolbarButtonCommonProps extends Omit<
   label: string;
   /** What the tooltip says when it is not the label, e.g. a status. Defaults to the label. */
   tooltip?: ReactNode;
+  /** Shows the tooltip, for a focus the button does not have itself. */
+  tooltipOpen?: true;
   selected?: boolean;
   compact?: boolean;
   /** `large` for a button beside full-size rows; pane toolbars keep the default. */
@@ -86,6 +88,7 @@ export function ToolbarButton({
   children,
   label,
   tooltip: tooltipBody,
+  tooltipOpen,
   selected = false,
   compact = false,
   size = "small",
@@ -145,7 +148,7 @@ export function ToolbarButton({
   }
 
   return (
-    <Tooltip delayDuration={300} enabledOnDesktop enabledOnMobile={false}>
+    <Tooltip open={tooltipOpen} delayDuration={300} enabledOnDesktop enabledOnMobile={false}>
       <TooltipTrigger
         {...props}
         disabled={disabled}

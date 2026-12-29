@@ -1,0 +1,23 @@
+[package]
+name = "rn-gpui-code-editor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# `@react-native-gpui/cli` autolink patches these to the installed core, and
+# scripts/test-desktop.mjs does the same for tests.
+[dependencies]
+async-channel = "2"
+gpui = "0.2"
+# Where a wrapped line may break. The version that GPUI wraps its own text with.
+icu_segmenter = "2"
+react-native-gpui = "0.1"
+rn-gpui-module = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+rn-gpui-module-build = "0.1"
+
+[dev-dependencies]
+gpui = { version = "0.2", features = ["test-support"] }

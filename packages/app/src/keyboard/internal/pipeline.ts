@@ -7,6 +7,8 @@ interface KeyboardPipelineOptions {
   getContext(): Omit<KeyboardShortcutContext, "focusScope">;
   keybindings: KeybindingRegistry;
   isCapturing(): boolean;
+  /** Whether keys may run bindings. Overlays hear them either way. */
+  shortcutsEnabled?(): boolean;
   overlays: ReturnType<typeof createOverlayRegistry>;
   beforeResolve?(input: KeyboardSourceInput): boolean;
   /** Runs after a binding's action took the key. */
@@ -22,6 +24,7 @@ export function createKeyboardPipeline(options: KeyboardPipelineOptions) {
     keyDown(input: KeyboardSourceInput): boolean {
       const event = input.event;
       if (options.overlays.dispatch(event)) return true;
+      if (options.shortcutsEnabled?.() === false) return false;
       if (event.isComposing || event.key === "Process" || options.isCapturing()) return false;
       if (options.beforeResolve && !options.beforeResolve(input)) return false;
       const result = options.keybindings.dispatchKeyDown(event, {

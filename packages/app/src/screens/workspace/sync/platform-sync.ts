@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { BackHandler } from "react-native";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { getIsElectron, isNative, isWeb } from "@/constants/platform";
-import { getDesktopHost } from "@/desktop/host";
+import { isWeb } from "@/constants/platform";
+import { getBrowserHost } from "@/desktop/browser/host";
 import { usePanelStore } from "@/stores/panel-store";
 import { getFocusedBrowserId, type WorkspaceLayout } from "@/stores/workspace-layout-store";
 import { useIsExplorerSidebarOpen } from "@/workspace-tabs/explorer-sidebar";
 import type { WorkspaceRef } from "@/workspace/ref";
+import { useWindowTitle } from "./window-title";
 
 /** Tells the desktop shell which browser tab of this workspace is focused. */
 export function usePublishActiveBrowser(
@@ -15,10 +16,7 @@ export function usePublishActiveBrowser(
 ): void {
   const browserId = getFocusedBrowserId(workspaceLayout);
   useEffect(() => {
-    if (!getIsElectron()) {
-      return;
-    }
-    void getDesktopHost()?.browser?.setWorkspaceActiveBrowser?.({
+    void getBrowserHost()?.setWorkspaceActiveBrowser?.({
       serverId,
       workspaceId,
       browserId,
@@ -50,12 +48,7 @@ export function useDismissExplorerOnHardwareBack({ key }: WorkspaceRef, isFocuse
 
 /** With no tab to name it, the focused workspace's window is titled "Workspace". */
 export function useDefaultDocumentTitle(enabled: boolean): void {
-  useEffect(() => {
-    if (!enabled || isNative || typeof document === "undefined") {
-      return;
-    }
-    document.title = "Workspace";
-  }, [enabled]);
+  useWindowTitle(enabled ? "Workspace" : null);
 }
 
 /** A path still resolving when the user moves on must not open afterwards. */

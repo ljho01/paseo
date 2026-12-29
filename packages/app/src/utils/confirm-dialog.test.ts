@@ -8,7 +8,7 @@ const desktopHostState = {
   } | null,
 };
 
-type MockPlatform = "web" | "ios" | "android";
+type MockPlatform = "macos" | "web" | "ios" | "android";
 
 interface AlertButton {
   onPress?: () => void;
@@ -76,6 +76,17 @@ describe("confirmDialog", () => {
       cancelLabel: "Cancel",
       kind: "warning",
     });
+  });
+
+  it("uses the desktop dialog bridge where the desktop app is native", async () => {
+    const askMock = vi.fn(async () => false);
+    desktopHostState.api = { dialog: { ask: askMock } };
+
+    const { confirmDialog, alertMock } = await loadModuleForPlatform("macos");
+
+    expect(await confirmDialog({ title: "Restart host", message: "Restart it?" })).toBe(false);
+    expect(askMock).toHaveBeenCalledTimes(1);
+    expect(alertMock).not.toHaveBeenCalled();
   });
 
   it("falls back to browser confirm on web when desktop APIs are unavailable", async () => {

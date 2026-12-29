@@ -16,6 +16,19 @@ describe("declared keyboard focus", () => {
     focused = false;
     expect(scope.resolve(false)).toBe("other");
   });
+  it("leaves the keyboard to a text field beside a terminal that is a view of its own", () => {
+    let focused = false;
+    const isTerminalEditable = false;
+    const scope = createKeyboardFocusScope(() => focused, isTerminalEditable);
+    scope.declare("terminal");
+    expect(scope.resolve(false)).toBe("terminal");
+    focused = true;
+    expect(scope.resolve(false)).toBe("editable");
+
+    const typedThroughInput = createKeyboardFocusScope(() => true);
+    typedThroughInput.declare("terminal");
+    expect(typedThroughInput.resolve(false)).toBe("terminal");
+  });
   it("tracks composer and terminal focus without stale cleanup losing the new owner", () => {
     const scope = createKeyboardFocusScope();
     expect(scope.resolve(false)).toBe("other");

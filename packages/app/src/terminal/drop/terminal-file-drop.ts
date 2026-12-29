@@ -29,7 +29,7 @@ function fileNameFromPath(path: string): string {
   return path.split(/[/\\]/).findLast((segment) => segment.length > 0) ?? path;
 }
 
-async function readDesktopFile(path: string): Promise<TerminalFile> {
+export async function readDesktopFile(path: string): Promise<TerminalFile> {
   return {
     fileName: fileNameFromPath(path),
     mimeType: getMimeTypeFromPath(path),

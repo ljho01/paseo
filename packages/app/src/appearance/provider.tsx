@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { UnistylesRuntime } from "react-native-unistyles";
+import type { ContextBridge } from "@/components/ui/isolated-bottom-sheet-modal";
 import {
   DEFAULT_THEME_PREFERENCE,
   resolveContentMaxWidth,
@@ -165,4 +166,17 @@ export function useContributedThemes(): ContributedThemes {
   const themes = useContext(ContributedThemesContext);
   if (themes === null) throw new Error("useContributedThemes requires AppearanceProvider");
   return themes;
+}
+
+/** For a sheet with a theme picker: the sheet stack mounts its content outside this provider. */
+export function useContributedThemesBridge(): ContextBridge {
+  const themes = useContributedThemes();
+  return useCallback(
+    (children) => (
+      <ContributedThemesContext.Provider value={themes}>
+        {children}
+      </ContributedThemesContext.Provider>
+    ),
+    [themes],
+  );
 }

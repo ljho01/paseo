@@ -13,6 +13,7 @@
   "bracketSpacing": true,
   "ignorePatterns": [
     "*.lock",
+    "**/*.gen.js",
     "**/*.gen.ts",
     "**/*.gen.tsx",
     "**/*.icon/**",

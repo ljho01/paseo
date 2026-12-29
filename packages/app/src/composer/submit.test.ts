@@ -26,38 +26,115 @@ function createDeferredPromise<T>() {
 }
 
 describe("submitAgentInput", () => {
-  it("explains an interrupted send and restores the draft", async () => {
-    let draft = "hello";
-    let sendError: string | null = null;
-    const result = await submitAgentInput({
-      message: draft,
-      attachments: [],
-      isAgentRunning: false,
-      canSubmit: true,
-      queueMessage: async () => {
-        throw new Error("Expected to send directly");
-      },
-      submitMessage: async () => {
-        throw new DaemonConnectionError("Software caused connection abort");
-      },
-      getDraftRevision: () => 0,
-      clearDraft: () => {
-        draft = "";
-      },
-      setUserInput: (text) => {
-        draft = text;
-      },
-      setAttachments: () => {},
-      setSendError: (message) => {
-        sendError = message;
-      },
-      setIsProcessing: () => {},
-    });
+  it.each([
+    { action: "send", isAgentRunning: false, forceSend: false, result: "submitted" },
+    { action: "steer", isAgentRunning: true, forceSend: true, result: "submitted" },
+    { action: "queue", isAgentRunning: true, forceSend: false, result: "queued" },
+  ] as const)(
+    "attaches annotations once on $action and waits for host acceptance",
+    async ({ isAgentRunning, forceSend, result }) => {
+      const host = createDeferredPromise<void>();
+      const ticket = { text: "follow up\n\nnotes", accepted: vi.fn(), release: vi.fn() };
+      const prepareAnnotations = vi.fn(() => ticket);
+      const deliver = vi.fn(() => host.promise);
+      const setUserInput = vi.fn();
+      const submission = submitAgentInput({
+        message: "follow up",
+        attachments: ["file.txt"],
+        isAgentRunning,
+        forceSend,
+        canSubmit: true,
+        prepareAnnotations,
+        queueMessage: result === "queued" ? deliver : vi.fn(),
+        submitMessage: result === "submitted" ? deliver : vi.fn(),
+        getDraftRevision: () => 0,
+        clearDraft: vi.fn(),
+        setUserInput,
+        setAttachments: vi.fn(),
+        setSendError: vi.fn(),
+        setIsProcessing: vi.fn(),
+      });
 
-    expect(result).toBe("failed");
-    expect(draft).toBe("hello");
-    expect(sendError).toBe("Connection lost. Paseo could not confirm that your message was sent.");
+      expect(prepareAnnotations).toHaveBeenCalledExactlyOnceWith("follow up");
+      expect(deliver).toHaveBeenCalledExactlyOnceWith({
+        message: ticket.text,
+        attachments: ["file.txt"],
+      });
+      expect(setUserInput).toHaveBeenCalledExactlyOnceWith("");
+      expect(ticket.accepted).not.toHaveBeenCalled();
+      expect(ticket.release).not.toHaveBeenCalled();
+      host.resolve();
+      await expect(submission).resolves.toBe(result);
+      expect(ticket.accepted).toHaveBeenCalledTimes(1);
+      expect(ticket.release).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { message: "  /review changes", canSubmit: true, result: "submitted" },
+    { message: "  ", canSubmit: true, result: "submitted" },
+    { message: "not sendable", canSubmit: false, result: "noop" },
+  ])("does not reserve notes for '$message'", async ({ message, canSubmit, result }) => {
+    const prepareAnnotations = vi.fn();
+    const submission = submitAgentInput({
+      message,
+      attachments: ["file.txt"],
+      isAgentRunning: false,
+      canSubmit,
+      prepareAnnotations,
+      queueMessage: vi.fn(),
+      submitMessage: vi.fn(),
+      getDraftRevision: () => 0,
+      clearDraft: vi.fn(),
+      setUserInput: vi.fn(),
+      setAttachments: vi.fn(),
+      setSendError: vi.fn(),
+      setIsProcessing: vi.fn(),
+    });
+    await expect(submission).resolves.toBe(result);
+    expect(prepareAnnotations).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "restores only the draft and releases notes on disconnect (queue: %s)",
+    async (isAgentRunning) => {
+      let draft = "  hello\n";
+      let sendError: string | null = null;
+      const ticket = { text: "hello\n\nnotes", accepted: vi.fn(), release: vi.fn() };
+      const disconnected = async () => {
+        throw new DaemonConnectionError("Software caused connection abort");
+      };
+      const result = await submitAgentInput({
+        message: draft,
+        prepareAnnotations: () => ticket,
+        attachments: [],
+        isAgentRunning,
+        canSubmit: true,
+        queueMessage: disconnected,
+        submitMessage: disconnected,
+        getDraftRevision: () => 0,
+        clearDraft: () => {
+          draft = "";
+        },
+        setUserInput: (text) => {
+          draft = text;
+        },
+        setAttachments: () => {},
+        setSendError: (message) => {
+          sendError = message;
+        },
+        setIsProcessing: () => {},
+      });
+
+      expect(result).toBe("failed");
+      expect(draft).toBe("  hello\n");
+      expect(sendError).toBe(
+        "Connection lost. Paseo could not confirm that your message was sent.",
+      );
+      expect(ticket.release).toHaveBeenCalledTimes(1);
+      expect(ticket.accepted).not.toHaveBeenCalled();
+    },
+  );
 
   it("clears the composer before an in-flight submit resolves", async () => {
     const deferred = createDeferredPromise<void>();

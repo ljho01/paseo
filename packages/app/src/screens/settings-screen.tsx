@@ -89,11 +89,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
 import { NotificationsSection } from "@/components/settings/notifications-section";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
 import { ExternalAppLinksRow } from "@/desktop/components/external-app-links-row";
 import { getExternalProtocolApprovalsHandle } from "@/external-protocol";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
-import { isElectronRuntime } from "@/desktop/host";
 import { useDesktopSettings, type DesktopUpdateMode } from "@/desktop/settings/desktop-settings";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import {
@@ -173,7 +173,8 @@ import {
   returnFromSettings,
   type SettingsView,
 } from "@/navigation/settings-navigation";
-import { isNative, isWeb } from "@/constants/platform";
+import { hasDesktopHost, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useOpenOnboarding } from "@/onboarding";
 import { builtinSidebarNavIcon } from "@/sidebar-nav";
 
@@ -382,7 +383,7 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
             </DropdownMenuContent>
           </DropdownMenu>
         </SettingsRow>
-        {isNative ? null : <ShowSetupAgainRow />}
+        {usesDesktopPresentation ? <ShowSetupAgainRow /> : null}
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
@@ -585,14 +586,14 @@ function DiagnosticsSection({
 interface AboutSectionProps {
   appVersionText: string;
   nightlyBuildDetails: string | null;
-  isDesktopApp: boolean;
+  canUpdateApp: boolean;
   diagnostics: DiagnosticsSectionProps;
 }
 
 function AboutSection({
   appVersionText,
   nightlyBuildDetails,
-  isDesktopApp,
+  canUpdateApp,
   diagnostics,
 }: AboutSectionProps) {
   const { t } = useTranslation();
@@ -607,7 +608,7 @@ function AboutSection({
             <Text style={styles.aboutValue}>{appVersionText}</Text>
           </SettingsRow>
           <WhatsNewRow />
-          {isDesktopApp ? <DesktopAppUpdateRow /> : null}
+          {canUpdateApp ? <DesktopAppUpdateRow /> : null}
         </SettingsCard>
       </SettingsSection>
       <DiagnosticsSection {...diagnostics} />
@@ -1199,7 +1200,7 @@ function SettingsSidebar({
   const sortedHosts = useSortedHosts(hosts, localServerId);
   const hasHosts = sortedHosts.length > 0;
   const enableBuiltInDaemonOption = useEnableBuiltInDaemonOption();
-  const isDesktopApp = isElectronRuntime();
+  const isDesktopApp = hasDesktopHost();
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
   const supportsMcpServer = useHostFeature(activeHostServerId, "mcpServer");
   const hostItems = HOST_SECTION_ITEMS.filter(
@@ -1492,7 +1493,7 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
   const { settings, isLoading: settingsLoading, updateSettings } = useAppSettings();
   const [isPlaybackTestRunning, setIsPlaybackTestRunning] = useState(false);
   const [playbackTestResult, setPlaybackTestResult] = useState<string | null>(null);
-  const isDesktopApp = isElectronRuntime();
+  const isDesktopApp = hasDesktopHost();
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
   const appVersion = resolveAppVersion();
   const appVersionText = formatVersionWithPrefix(appVersion);
@@ -1803,10 +1804,10 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
               <SendingSection />
               <ChatSection />
               {isDesktopApp ? <OpenLocationSection /> : null}
-              {isWeb ? <EditorSection /> : null}
+              {usesDesktopPresentation ? <EditorSection /> : null}
               <TerminalSection />
               <FilesSection />
-              {isDesktopApp ? <BrowserDataSection /> : null}
+              {hasBrowserTabs() ? <BrowserDataSection /> : null}
             </>
           );
         case "notifications":
@@ -1821,7 +1822,7 @@ export default function SettingsScreen({ view, onContentLayout }: SettingsScreen
             <AboutSection
               appVersionText={appVersionText}
               nightlyBuildDetails={nightlyBuildDetails}
-              isDesktopApp={isDesktopApp}
+              canUpdateApp={hasDesktopHost()}
               diagnostics={aboutDiagnostics}
             />
           );

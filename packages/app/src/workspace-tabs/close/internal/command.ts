@@ -3,7 +3,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { createStore } from "zustand/vanilla";
 import type { DismissToast } from "@/components/toast-host";
-import { getDesktopHost } from "@/desktop/host";
+import { getBrowserHost } from "@/desktop/browser/host";
 import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
 import { useBrowserStore } from "@/desktop/browser/store";
 import type {
@@ -225,7 +225,7 @@ function removeTabsBatch(
       const { browserId } = target;
       useBrowserStore.getState().removeBrowser(browserId);
       removeResidentBrowserWebview(browserId);
-      void getDesktopHost()?.browser?.unregisterWorkspaceBrowser?.(browserId);
+      void getBrowserHost()?.unregisterWorkspaceBrowser?.(browserId);
     }
     closedIds.add(tabId);
     layoutTargets.push({

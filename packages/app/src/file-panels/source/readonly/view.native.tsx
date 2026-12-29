@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native-unistyles";
 import type { HighlightToken } from "@getpaseo/highlight/themes";
 import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
 import type { WorkspaceFileLocation } from "@/workspace/file-open";
-import type { EditorVisualTheme } from "../editor/extensions.web";
+import type { EditorVisualTheme } from "../editor/editing-extensions";
 import { FilePanelLoading } from "../../loading";
 import type { SourcePresentation } from "./presentation";
 import { buildSourceLines } from "./source-lines";

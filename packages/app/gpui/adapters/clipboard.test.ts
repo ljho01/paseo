@@ -16,14 +16,20 @@ function createFakeNativeClipboard(initial?: {
 }) {
   let text = initial?.text ?? "";
   const writtenImages: string[] = [];
+  const writtenHtml: string[] = [];
   const getImageCalls: Array<Array<"png" | "jpeg" | undefined>> = [];
 
   return {
     writtenImages,
+    writtenHtml,
     getImageCalls,
     getString: async () => text,
     setString: (value: string) => {
       text = value;
+    },
+    setRich: async (plain: string, html: string) => {
+      text = plain;
+      writtenHtml.push(html);
     },
     hasImage: async () => initial?.hasImage ?? false,
     getImage: async (...args: Array<"png" | "jpeg" | undefined>) => {
@@ -49,6 +55,15 @@ describe("GPUI clipboard adapter", () => {
 
     await expect(clipboard.setStringAsync("")).resolves.toBe(true);
     await expect(clipboard.hasStringAsync()).resolves.toBe(false);
+  });
+
+  test("writes plain text and HTML in one call", async () => {
+    const native = createFakeNativeClipboard();
+    const clipboard = createClipboard(native);
+
+    await expect(clipboard.setRichAsync("- item", "<li>item</li>")).resolves.toBe(true);
+    await expect(clipboard.getStringAsync()).resolves.toBe("- item");
+    expect(native.writtenHtml).toEqual(["<li>item</li>"]);
   });
 
   test("forwards hasImageAsync and returns independent native images with single data URL prefixes", async () => {

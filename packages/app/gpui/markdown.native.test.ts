@@ -161,11 +161,11 @@ test.skipIf(!endpoint || !markdownFixture)(
     expect(bqBar).toBeGreaterThan(40);
     expect(bqFill).toBeGreaterThan(400);
 
-    // 7. Code block paints dark card, TypeScript header band, syntax-highlighted tokens, and fires onCodeBlockPress.
+    // 7. Code block paints dark card, code from its first line on, syntax-highlighted tokens, and fires onCodeBlockPress.
     const cbImg = await captureRaw((await nodeWithId("block-code")).tag);
     const cbSplitY = Math.round(cbImg.height * 0.42);
     const cbDarkBg = countMatchingPixels(cbImg, (r, g, b) => r < 30 && g < 40 && b < 70);
-    const cbHeaderInk = countMatchingPixels(
+    const cbFirstRowInk = countMatchingPixels(
       cbImg,
       (r, g, b, _x, y) => y < cbSplitY && (r > 90 || g > 90 || b > 100),
     );
@@ -178,7 +178,7 @@ test.skipIf(!endpoint || !markdownFixture)(
           (r > 200 && g > 150 && b < 110)), // amber number (#fbbf24)
     );
     expect(cbDarkBg).toBeGreaterThan(2000);
-    expect(cbHeaderInk).toBeGreaterThan(25);
+    expect(cbFirstRowInk).toBeGreaterThan(25);
     expect(cbSyntaxColors).toBeGreaterThan(30);
 
     const codeNode = await nodeWithId("block-code-md");

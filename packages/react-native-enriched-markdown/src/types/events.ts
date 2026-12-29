@@ -17,6 +17,37 @@ export interface LinkContextMenuEvent {
   pageY: number;
 }
 
+/** A box inside the Markdown view, in its own coordinates. */
+interface ViewBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface HoveredLink extends ViewBox {
+  url: string;
+  /** Syntax of the hovered occurrence, as on `LinkPressEvent`. */
+  sourceType: NonNullable<LinkPressEvent['sourceType']>;
+  /** The title in the Markdown, empty without one. */
+  title: string;
+  text: string;
+  /** Whether it is the keyboard focus that is on the link, and not the pointer. */
+  focused: boolean;
+}
+
+export interface HoveredBlock extends ViewBox {
+  /** Tells the blocks of one kind in one view apart. */
+  id: number;
+  kind: 'code' | 'quote' | 'embed';
+  /** What copying the block gives: its code, or the quote's body as Markdown. */
+  text: string;
+  /** The quote's body as HTML. */
+  html?: string;
+  /** Whether the keyboard focus is on the block's control. */
+  focused?: boolean;
+}
+
 export interface ImagePressEvent {
   url: string;
   altText: string;

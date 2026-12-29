@@ -14,16 +14,23 @@ interface HardwareKeySource {
   subscribe(handler: (event: HardwareKeyboardEvent) => void): () => void;
   subscribeBlur?(handler: () => void): () => void;
   setOverlayKeys(keys: readonly string[]): void;
-  setClaimedShortcuts(shortcuts: readonly ClaimedShortcut[]): void;
+  setClaimedShortcuts(
+    shortcuts: readonly ClaimedShortcut[],
+    inTextInput?: readonly ClaimedShortcut[],
+  ): void;
   claimPolicy: ShortcutClaimPolicy;
 }
 
 const DIGIT_CODES = Array.from({ length: 9 }, (_, index) => `Digit${index + 1}`);
 
+function isCommandCombo(combo: KeyCombo): boolean {
+  return Boolean(combo.meta || combo.ctrl || combo.mod);
+}
+
 function isTypingCombo(combo: KeyCombo, isChordContinuation: boolean): boolean {
   // Cmd/Ctrl combos are never typed into text controls, and Backspace must
   // stay with text fields so deletion is never intercepted.
-  if (combo.meta || combo.ctrl || combo.mod) {
+  if (isCommandCombo(combo)) {
     return false;
   }
   if (combo.code === "Backspace") {
@@ -65,6 +72,9 @@ function addClaimedCombo(
  * type, and the platform's own editing combos stay with the text control through
  * `editable: false`. Unmodified keys belong to overlays and the composer's
  * Return unless a multi-step chord is awaiting its next key.
+ *
+ * `text-input` adds the Cmd and Ctrl combos, for a text control that acts on
+ * some of them itself.
  */
 function claimedShortcuts(
   claimPolicy: ShortcutClaimPolicy,
@@ -73,12 +83,12 @@ function claimedShortcuts(
   activeScopes: ActiveScopes,
 ): ClaimedShortcut[] {
   if (!policy?.enabled) return [];
-  const typingKeysOnly = claimPolicy === "typing-keys";
+  const inTextControl = claimPolicy !== "every-shortcut";
   const context = {
     isMac: policy.isMac,
     usesDesktopBindings: policy.usesDesktopBindings,
     commandCenterOpen,
-    focusScope: focusSurfaces.resolve(commandCenterOpen, typingKeysOnly),
+    focusScope: focusSurfaces.resolve(commandCenterOpen, inTextControl),
   };
   const step = policy.chordState?.step ?? 0;
   const candidateIds = new Set(policy.chordState?.candidateIds ?? []);
@@ -92,12 +102,13 @@ function claimedShortcuts(
     // action's pass-through policy applies to the completing step alone.
     const completes = binding.parsedChord.length === step + 1;
     if (completes && !binding.preventDefault) continue;
-    if (typingKeysOnly && !isTypingCombo(combo, step > 0)) continue;
+    const isTextInputCommand = claimPolicy === "text-input" && isCommandCombo(combo);
+    if (inTextControl && !isTextInputCommand && !isTypingCombo(combo, step > 0)) continue;
     // A text field's first key is checked without the scope stack, so a scoped
     // binding never takes a key the field would type or edit with. A pending
     // chord already started inside its scope, and keeps its claim while that
     // scope stays visible.
-    const scopes = typingKeysOnly && step === 0 ? [] : activeScopes;
+    const scopes = inTextControl && !isTextInputCommand && step === 0 ? [] : activeScopes;
     if (!evaluateWhen(binding.when, context, scopes)) continue;
     addClaimedCombo(claimed, combo, policy.isMac);
   }
@@ -115,14 +126,17 @@ export function createHardwareKeyboardSource(source: HardwareKeySource) {
     },
     attach(handlers: KeyboardSourceHandlers): () => void {
       const updateKeys = () => source.setOverlayKeys(overlays.getKeys());
+      const claims = (claimPolicy: ShortcutClaimPolicy) =>
+        claimedShortcuts(
+          claimPolicy,
+          policy,
+          handlers.commandCenterOpen(),
+          handlers.activeScopes(),
+        );
       updateClaims = () =>
         source.setClaimedShortcuts(
-          claimedShortcuts(
-            source.claimPolicy,
-            policy,
-            handlers.commandCenterOpen(),
-            handlers.activeScopes(),
-          ),
+          claims(source.claimPolicy),
+          source.claimPolicy === "every-shortcut" ? claims("text-input") : undefined,
         );
       updateKeys();
       updateClaims();
@@ -131,7 +145,11 @@ export function createHardwareKeyboardSource(source: HardwareKeySource) {
       const unsubscribeCommandCenter = handlers.subscribeCommandCenter(() => updateClaims());
       const unsubscribeScopes = handlers.subscribeScopes(() => updateClaims());
       const unsubscribeHardware = source.subscribe((input) => {
-        const event = { ...input, preventDefault() {}, stopPropagation() {} };
+        const event = {
+          ...input,
+          preventDefault: () => input.preventDefault?.(),
+          stopPropagation() {},
+        };
         if (input.phase === "up") {
           handlers.keyUp(event);
           return;

@@ -5,6 +5,7 @@ import * as gpuiPresentation from "./presentation.gpui";
 describe("presentation capabilities per target", () => {
   it("resolves mobile and desktop presentation answers for iOS, Android, web, and Electron", () => {
     expect(resolvePresentationCapabilities({ isNative: true, isWeb: false })).toEqual({
+      usesDesktopPresentation: false,
       allowsInlineWorkspaceRename: false,
       usesCompactBottomSheet: true,
       usesDesktopPopoverSpacing: false,
@@ -17,6 +18,7 @@ describe("presentation capabilities per target", () => {
       composerMinInputHeight: 30,
     });
     expect(resolvePresentationCapabilities({ isNative: false, isWeb: true })).toEqual({
+      usesDesktopPresentation: true,
       allowsInlineWorkspaceRename: true,
       usesCompactBottomSheet: false,
       usesDesktopPopoverSpacing: true,
@@ -32,6 +34,7 @@ describe("presentation capabilities per target", () => {
 
   it("exports plain desktop presentation values on GPUI without a target resolver", () => {
     expect({
+      usesDesktopPresentation: gpuiPresentation.usesDesktopPresentation,
       allowsInlineWorkspaceRename: gpuiPresentation.allowsInlineWorkspaceRename,
       usesCompactBottomSheet: gpuiPresentation.usesCompactBottomSheet,
       usesDesktopPopoverSpacing: gpuiPresentation.usesDesktopPopoverSpacing,
@@ -43,6 +46,7 @@ describe("presentation capabilities per target", () => {
       usesMobileContentFontMigration: gpuiPresentation.usesMobileContentFontMigration,
       composerMinInputHeight: gpuiPresentation.composerMinInputHeight,
     }).toEqual({
+      usesDesktopPresentation: true,
       allowsInlineWorkspaceRename: true,
       usesCompactBottomSheet: false,
       usesDesktopPopoverSpacing: true,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Platform } from "react-native";
 import { useTranslation } from "react-i18next";
 import { SidebarCalloutDescriptionText } from "@/components/sidebar-callout";
 import { getIsElectronMac } from "@/constants/platform";
@@ -28,7 +29,7 @@ export function RosettaCalloutSource() {
   const { t } = useTranslation();
   const callouts = useSidebarCallouts();
   const [runtimeInfo, setRuntimeInfo] = useState<DesktopRuntimeInfo | null>(null);
-  const isElectronMac = getIsElectronMac();
+  const isDesktopMac = getIsElectronMac() || Platform.OS === "macos";
 
   const openDownload = useStableEvent(() => {
     const downloadUrl =
@@ -37,7 +38,7 @@ export function RosettaCalloutSource() {
   });
 
   useEffect(() => {
-    if (!isElectronMac) {
+    if (!isDesktopMac) {
       return;
     }
 
@@ -57,10 +58,10 @@ export function RosettaCalloutSource() {
     return () => {
       cancelled = true;
     };
-  }, [isElectronMac]);
+  }, [isDesktopMac]);
 
   useEffect(() => {
-    if (!isElectronMac || runtimeInfo?.runningUnderARM64Translation !== true) {
+    if (!isDesktopMac || runtimeInfo?.runningUnderARM64Translation !== true) {
       return;
     }
 
@@ -80,7 +81,7 @@ export function RosettaCalloutSource() {
       ],
       testID: "rosetta-callout",
     });
-  }, [callouts, isElectronMac, openDownload, runtimeInfo, t]);
+  }, [callouts, isDesktopMac, openDownload, runtimeInfo, t]);
 
   return null;
 }

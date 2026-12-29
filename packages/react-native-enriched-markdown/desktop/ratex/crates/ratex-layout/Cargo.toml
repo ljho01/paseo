@@ -1,0 +1,18 @@
+[package]
+name = "ratex-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+description = "Layout engine for RaTeX"
+
+[dependencies]
+ratex-types  = { workspace = true }
+ratex-font   = { workspace = true }
+ratex-parser = { workspace = true }
+smol_str     = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

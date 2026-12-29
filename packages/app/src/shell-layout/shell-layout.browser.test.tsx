@@ -1758,6 +1758,52 @@ describe("ShellLayout subscription isolation (R2 + R3)", () => {
     expect(navigated).toBe(1);
   });
 
+  it("does not re-render a frozen screen that comes back to the geometry it left", async () => {
+    await setBrowserViewport(1280, 800);
+
+    let renders = 0;
+    let latestPlacement = "";
+
+    const MemoScreen = React.memo(function MemoScreen() {
+      renders += 1;
+      latestPlacement = useShellLayout().leading.placement;
+      return <View testID="retained-screen" />;
+    });
+
+    function Harness({ chromeEnabled, frozen }: { chromeEnabled: boolean; frozen: boolean }) {
+      const intent = useMemo(() => makeIntent({ chromeEnabled }), [chromeEnabled]);
+      const children = useMemo(() => <MemoScreen />, []);
+      return (
+        <ViewportProvider>
+          <ShellLayoutProvider intent={intent} reconcileOverlayStore={false}>
+            <ShellLayoutFreezeBoundary frozen={frozen}>{children}</ShellLayoutFreezeBoundary>
+          </ShellLayoutProvider>
+        </ViewportProvider>
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness chromeEnabled frozen={false} />);
+    });
+    expect(renders).toBe(1);
+    expect(latestPlacement).toBe("dock");
+
+    // Settings covers the screen: the shell loses its sidebars and solves the geometry anew.
+    await act(async () => {
+      root.render(<Harness chromeEnabled={false} frozen />);
+    });
+    await act(async () => {
+      root.render(<Harness chromeEnabled frozen={false} />);
+    });
+    expect(renders).toBe(1);
+
+    await act(async () => {
+      root.render(<Harness chromeEnabled={false} frozen={false} />);
+    });
+    expect(renders).toBe(2);
+    expect(latestPlacement).toBe("hidden");
+  });
+
   it("does not re-render structural useShellLayout consumers when effectiveOverlay toggles", async () => {
     await setBrowserViewport(480, 800);
 

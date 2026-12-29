@@ -5,7 +5,7 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { classifyInvocation, isExistingDirectory, isPathLikeArg } from "../src/classify.ts";
-import { openDesktopWithProject } from "../src/commands/open.ts";
+import { findAppOfNode, openDesktopWithProject } from "../src/commands/open.ts";
 
 console.log("📋 Phase 32: Open Project CLI Tests\n");
 
@@ -44,6 +44,15 @@ assert.equal(
 
 process.chdir(originalCwd);
 console.log("  ✅ existing directories open as projects, but known commands still win");
+
+console.log("  Testing which app the CLI belongs to...");
+assert.equal(
+  findAppOfNode("/Applications/Paseo GPUI.app/Contents/Resources/daemon/bin/node"),
+  "/Applications/Paseo GPUI.app",
+);
+assert.equal(findAppOfNode("/Applications/Paseo.app/Contents/MacOS/Paseo"), null);
+assert.equal(findAppOfNode("/opt/homebrew/bin/node"), null);
+console.log("  ✅ the CLI inside the GPUI app opens that app");
 
 console.log("  Testing desktop CLI passthrough guard...");
 const originalWrite = process.stderr.write.bind(process.stderr);

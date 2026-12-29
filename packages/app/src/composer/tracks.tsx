@@ -17,6 +17,7 @@ import {
   MenuSurface,
   MenuTrigger,
   useMenuContext,
+  useMenuItemRef,
   useMenuDepth,
   type MenuPageDefinition,
   type MenuTriggerState,
@@ -29,7 +30,7 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { STATUS_RING_HALO_INSET } from "@/components/status-ring/geometry";
-import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
+import { CHAT_COLUMN_RAIL_DATASET, useChatColumnRailStyle } from "@/chat-rail";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { usePanelAwareHorizontalScrollGesture } from "@/mobile-panels/gestures";
@@ -62,9 +63,10 @@ export function ComposerTrackBar({
   const isCompact = useIsCompactFormFactor();
   const scrollGesture = usePanelAwareHorizontalScrollGesture();
   const scrollBoundary = useHorizontalScrollBoundary();
+  const chatColumnRailStyle = useChatColumnRailStyle();
   return (
     <View
-      style={[styles.bar, isCompact ? styles.barCompact : styles.barWide]}
+      style={[styles.bar, isCompact ? styles.barCompact : styles.barWide, chatColumnRailStyle]}
       dataSet={CHAT_COLUMN_RAIL_DATASET}
       pointerEvents="box-none"
     >
@@ -308,6 +310,7 @@ export function ComposerTrackRow({
     [disabled],
   );
 
+  const itemRef = useMenuItemRef(disabled);
   const renderRow = useCallback(
     (active: boolean) => (
       <View style={active ? styles.rowActive : styles.row}>
@@ -328,6 +331,7 @@ export function ComposerTrackRow({
   return (
     <View onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}>
       <Pressable
+        ref={itemRef}
         accessibilityRole="menuitem"
         dataSet={itemDataSet}
         accessibilityLabel={accessibilityLabel}

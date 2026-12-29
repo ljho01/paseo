@@ -6,7 +6,10 @@ import type { HorizontalViewportRange } from "@/components/ui/horizontal-scroll-
 export interface WorkspaceTabsScrollHandle {
   ref: RefObject<ScrollView | null>;
   onViewportChange?: (range: HorizontalViewportRange) => void;
+  onContentWidthChange?: (width: number) => void;
   onItemLayout?: (key: string, bounds: SortableInlineItemBounds) => void;
+  /** GPUI's wheel handler for the scroll view. The web listens on the element instead. */
+  wheelProps?: object;
 }
 
 // The platform files provide the runtime implementation; this declaration keeps the

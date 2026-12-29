@@ -344,7 +344,7 @@ const CASES = [
     label: "terminal find shortcut",
     origin: path.join(APP_DIR, "src/terminal/find/index.tsx"),
     specifier: "./terminal-find-shortcut",
-    gpui: path.join(APP_DIR, "src/terminal/find/terminal-find-shortcut.ts"),
+    gpui: path.join(APP_DIR, "src/terminal/find/terminal-find-shortcut.gpui.ts"),
     native: path.join(APP_DIR, "src/terminal/find/terminal-find-shortcut.ts"),
     web: path.join(APP_DIR, "src/terminal/find/terminal-find-shortcut.web.ts"),
   },
@@ -436,7 +436,7 @@ describe("GPUI Metro platform rule", () => {
     );
     expect(
       config.resolver.resolveRequest(browserCtx, "@/desktop/browser/pane", "desktop").filePath,
-    ).toBe(path.join(APP_DIR, "src/desktop/browser/pane/index.tsx"));
+    ).toBe(path.join(APP_DIR, "src/desktop/browser/pane/index.gpui.tsx"));
   });
 
   test("iOS, Android, web, and Electron never resolve .gpui.* files", () => {
@@ -491,6 +491,9 @@ describe("GPUI Metro platform rule", () => {
     const sourceRoots = [
       path.join(APP_DIR, "src") + path.sep,
       path.join(APP_DIR, "../paseo-ghostty-terminal/src") + path.sep,
+      path.join(APP_DIR, "../paseo-diff-view/src") + path.sep,
+      path.join(APP_DIR, "../paseo-mermaid/src") + path.sep,
+      path.join(APP_DIR, "../paseo-code-editor/src") + path.sep,
     ];
     const visited = new Set<string>();
     const specifiers = new Set<string>();
@@ -527,7 +530,7 @@ describe("GPUI Metro platform rule", () => {
       path.join(APP_DIR, "src/git/diff-document/surface.gpui.tsx"),
     );
 
-    expect(visited.size).toBeGreaterThan(1);
+    expect(visited).toContain(path.join(APP_DIR, "../paseo-diff-view/src/index.ts"));
     expect(
       bareImports
         .map((entry) => entry.specifier)
@@ -551,13 +554,47 @@ describe("GPUI Metro platform rule", () => {
     ).toEqual([]);
   });
 
-  // Only a bundle runs this plugin, and it rejects some export shapes that typecheck.
-  test("React Native codegen accepts the terminal package's bindings", () => {
-    const { transformSync } = require("@babel/core") as typeof import("@babel/core");
-    const sources = path.join(APP_DIR, "../paseo-ghostty-terminal/src");
+  test("the GPUI Mermaid host's import graph has neither a web view nor Mermaid itself", () => {
+    const { visited, specifiers } = walkGpuiImportGraph(
+      path.join(APP_DIR, "src/components/markdown/fence/mermaid/host.gpui.tsx"),
+    );
 
-    for (const name of ["index.ts", "GhosttyTerminalViewNativeComponent.ts"]) {
-      const file = path.join(sources, name);
+    expect(visited).toContain(path.join(APP_DIR, "../paseo-mermaid/src/index.ts"));
+    expect(
+      [...specifiers].filter(
+        (name) => /^(?:mermaid|react-native-webview)$/.test(name) || name.includes("html.gen"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the GPUI editor's import graph reaches the native editor and no web view", () => {
+    const { visited, bareImports } = walkGpuiImportGraph(
+      path.join(APP_DIR, "src/file-panels/source/panel.tsx"),
+    );
+
+    expect(visited).toContain(path.join(APP_DIR, "../paseo-code-editor/src/index.ts"));
+    expect(visited).toContain(
+      path.join(APP_DIR, "src/file-panels/source/editor/extensions.gpui.ts"),
+    );
+    expect(visited).not.toContain(
+      path.join(APP_DIR, "src/file-panels/source/editor/extensions.web.ts"),
+    );
+    expect(
+      bareImports.map((entry) => entry.specifier).filter((name) => name.includes("webview")),
+    ).toEqual([]);
+  });
+
+  // Only a bundle runs this plugin, and it rejects some export shapes that typecheck.
+  test.each([
+    ["paseo-ghostty-terminal", ["index.ts", "GhosttyTerminalViewNativeComponent.ts"]],
+    ["paseo-browser", ["index.ts", "NativePaseoBrowser.ts", "BrowserPageViewNativeComponent.ts"]],
+    ["paseo-diff-view", ["index.ts", "NativeDiffText.ts", "DiffViewNativeComponent.ts"]],
+    ["paseo-mermaid", ["index.ts", "NativeMermaid.ts", "MermaidViewNativeComponent.ts"]],
+    ["paseo-code-editor", ["index.ts", "NativeCodeEditor.ts", "CodeEditorNativeComponent.ts"]],
+  ])("React Native codegen accepts the bindings of %s", (name, files) => {
+    const { transformSync } = require("@babel/core") as typeof import("@babel/core");
+
+    for (const file of files.map((source) => path.join(APP_DIR, "..", name, "src", source))) {
       expect(() =>
         transformSync(readFileSync(file, "utf8"), {
           filename: file,
@@ -604,17 +641,23 @@ describe("GPUI Metro platform rule", () => {
     ]);
   });
 
-  test("GPUI resolves expo-clipboard and paste-input to the GPUI adapters", () => {
+  test("GPUI resolves expo-clipboard to the GPUI adapter", () => {
     const resolve = createDesktopResolver();
 
     expect(resolve(path.join(APP_DIR, "src/composer/index.tsx"), "expo-clipboard")).toBe(
       path.join(GPUI_DIR, "adapters/clipboard.js"),
     );
+  });
+
+  test("the GPUI text input does without the phones' paste and bottom sheet inputs", () => {
+    const entry = path.join(APP_DIR, "src/components/ui/text-input/index.tsx");
+    const graph = walkGpuiImportGraph(entry);
+
     expect(
-      resolve(
-        path.join(APP_DIR, "src/components/ui/text-input/text-input.native.tsx"),
-        "@mattermost/react-native-paste-input",
-      ),
-    ).toBe(path.join(GPUI_DIR, "adapters/paste-input.js"));
+      graph.visited.has(path.join(APP_DIR, "src/components/ui/text-input/text-input.gpui.tsx")),
+    ).toBe(true);
+    expect(graph.bareImports.map((bareImport) => bareImport.specifier)).not.toContain(
+      "@mattermost/react-native-paste-input",
+    );
   });
 });

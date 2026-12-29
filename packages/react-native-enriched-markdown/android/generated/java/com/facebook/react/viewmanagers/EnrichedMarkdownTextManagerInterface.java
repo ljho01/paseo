@@ -18,6 +18,7 @@ import com.facebook.react.uimanager.ViewManagerWithGeneratedInterface;
 public interface EnrichedMarkdownTextManagerInterface<T extends View> extends ViewManagerWithGeneratedInterface {
   void setMarkdown(T view, @Nullable String value);
   void setMarkdownStyle(T view, @Nullable ReadableMap value);
+  void setDesktop(T view, @Nullable String value);
   void setEnableImagePress(T view, boolean value);
   void setEnableTaskListItemToggle(T view, boolean value);
   void setEnableCodeBlockPress(T view, boolean value);

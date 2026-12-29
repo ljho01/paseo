@@ -1,11 +1,15 @@
-import { getIsElectron } from "@/constants/platform";
+import {
+  canBrowseThroughHosts,
+  getBrowserHost,
+  hasBrowserTabs,
+  onBrowserProxyStatus,
+} from "@/desktop/browser/host";
 import { DEFAULT_BROWSER_PROFILE_SLUG } from "@/desktop/browser/profiles";
 import {
   getDesktopHost,
   type DesktopBrowserProxyStatusSnapshot,
   type DesktopBrowserProxyTicketRequestEvent,
 } from "@/desktop/host";
-import { i18n } from "@/i18n/i18next";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import {
@@ -17,6 +21,7 @@ import {
   type ClassifyHostBrowserRoutingInput,
   type HostBrowserRouting,
 } from "./classify";
+import { createHostTunnelTicket } from "./ticket";
 
 type SupportedTarget = Extract<HostBrowserRouting, { support: "supported" }>["target"];
 
@@ -79,19 +84,9 @@ async function handleTicketRequest(event: DesktopBrowserProxyTicketRequestEvent)
   const deliver = getDesktopHost()?.browser?.deliverProxyTicket;
   if (typeof deliver !== "function") return;
 
-  const snapshot = getHostRuntimeStore().getSnapshot(event.serverId);
-  const client = snapshot?.client ?? null;
-  if (!client || snapshot?.connectionStatus !== "online") {
-    await deliver({
-      requestId: event.requestId,
-      error: i18n.t("workspace.terminal.hostDisconnected"),
-    }).catch(() => {});
-    return;
-  }
-
   try {
-    const result = await client.createNetworkTunnelTicket();
-    await deliver({ requestId: event.requestId, ticket: result.ticket });
+    const ticket = await createHostTunnelTicket(event.serverId);
+    await deliver({ requestId: event.requestId, ticket });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await deliver({ requestId: event.requestId, error: message }).catch(() => {});
@@ -99,24 +94,24 @@ async function handleTicketRequest(event: DesktopBrowserProxyTicketRequestEvent)
 }
 
 export function installBrowserProxyRendererBridge(): void {
-  if (bridgeInstalled || !getIsElectron()) {
+  const browser = getBrowserHost();
+  if (bridgeInstalled || !browser?.ensureHostProxy) {
     return;
   }
-  const desktop = getDesktopHost();
-  if (!desktop?.events?.on || !desktop.browser?.ensureHostProxy) {
+  const statusSubscription = onBrowserProxyStatus((payload) => {
+    if (isStatusSnapshot(payload)) {
+      setCachedStatus(payload);
+    }
+  });
+  if (!statusSubscription) {
     return;
   }
   bridgeInstalled = true;
 
-  void desktop.events.on("browser-proxy-ticket-request", (payload) => {
+  // Only a browser that cannot reach the hosts itself asks.
+  void getDesktopHost()?.events?.on?.("browser-proxy-ticket-request", (payload) => {
     if (isTicketRequestEvent(payload)) {
       void handleTicketRequest(payload);
-    }
-  });
-
-  void desktop.events.on("browser-proxy-status", (payload) => {
-    if (isStatusSnapshot(payload)) {
-      setCachedStatus(payload);
     }
   });
 
@@ -131,7 +126,7 @@ export function installBrowserProxyRendererBridge(): void {
         routingSnapshots.delete(serverId);
         statusByServerId.delete(serverId);
         notifyStatusListeners(serverId);
-        void desktop.browser?.releaseHostProxy?.(serverId).catch(() => {});
+        void browser.releaseHostProxy?.(serverId).catch(() => {});
         continue;
       }
       const nextPathStatus = readTunnelPathStatus(serverId);
@@ -154,9 +149,7 @@ export function installBrowserProxyRendererBridge(): void {
       const targetKey = JSON.stringify(routing.target);
       if (lastSentTargetKey.get(serverId) === targetKey) continue;
       lastSentTargetKey.set(serverId, targetKey);
-      void desktop.browser
-        ?.updateHostProxyTarget?.({ serverId, target: routing.target })
-        .catch(() => {});
+      void browser.updateHostProxyTarget?.({ serverId, target: routing.target }).catch(() => {});
     }
   };
   subscribeRoutingInputs(() => trackedHostIds, reconcileTrackedHosts);
@@ -214,6 +207,9 @@ function readBrowserRoutingInput(serverId: string): ClassifyHostBrowserRoutingIn
 }
 
 export function readHostBrowserRouting(serverId: string): HostBrowserRouting {
+  if (!canBrowseThroughHosts()) {
+    return { kind: "local" };
+  }
   return classifyHostBrowserRouting(readBrowserRoutingInput(serverId));
 }
 
@@ -242,7 +238,7 @@ export function shouldRouteWorkspaceUrlToProxiedBrowser(input: {
   serverId: string;
   url: string;
 }): boolean {
-  if (!getIsElectron()) {
+  if (!hasBrowserTabs()) {
     return false;
   }
   const routing = readHostBrowserRouting(input.serverId);
@@ -281,7 +277,7 @@ export async function ensureHostBrowserProxy(input: {
   forceReconnect?: boolean;
 }): Promise<DesktopBrowserProxyStatusSnapshot | null> {
   installBrowserProxyRendererBridge();
-  const ensureHostProxy = getDesktopHost()?.browser?.ensureHostProxy;
+  const ensureHostProxy = getBrowserHost()?.ensureHostProxy;
   if (typeof ensureHostProxy !== "function") {
     return null;
   }
@@ -305,8 +301,7 @@ export async function prepareHostBrowserPartition(
   serverId: string,
   options?: { forceReconnect?: boolean },
 ): Promise<PrepareHostBrowserPartitionResult> {
-  const desktop = getDesktopHost();
-  const localPartition = desktop?.browser?.profilePartition;
+  const localPartition = getBrowserHost()?.profilePartition;
   if (!localPartition) {
     return {
       ok: false,

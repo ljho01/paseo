@@ -6,24 +6,43 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ClipboardItem, ElementInputHandler, Entity, FocusHandle, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, Pixels, WeakEntity, Window,
+    App, Bounds, ClipboardEntry, ClipboardItem, Context, ElementInputHandler, Entity, FocusHandle,
+    KeyDownEvent, KeyUpEvent, Keystroke, Pixels, WeakEntity, Window,
 };
 use react_native_gpui::extensions::input::EditCommand;
 use react_native_gpui::extensions::InteractiveComponent;
 
 use crate::input::{AppShortcut, Intent, Platform, TerminalInput, INTERRUPT};
+use crate::links::LinkTarget;
 use crate::session::TerminalSession;
-use crate::surface::{SurfaceEvent, TerminalSurface};
+use crate::surface::{FindResult, SurfaceEvent, TerminalSurface};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Output {
     /// For the program.
     Input(String),
     /// The grid that fits the node, when it changes.
-    Resize { cols: u16, rows: u16 },
+    Resize {
+        cols: u16,
+        rows: u16,
+    },
     /// Whether anything is selected, when that changes.
     Selection(bool),
+    /// The files on the clipboard. None means it holds an image.
+    PasteFiles(Vec<String>),
+    /// The user wants to find something.
+    FindRequest,
+    Find(FindResult),
+    /// See [`SurfaceEvent::FindLinks`].
+    FindLinks {
+        line: i32,
+        text: String,
+    },
+    /// See [`SurfaceEvent::OpenLink`].
+    OpenLink {
+        target: LinkTarget,
+        aside: bool,
+    },
 }
 
 pub type Emit = Rc<dyn Fn(Output)>;
@@ -117,11 +136,22 @@ impl Controller {
                 self.send(bytes);
             }
             SurfaceEvent::Selection(selected) => self.report_selection(*selected),
+            // The text shows at the cursor, which may be scrolled out of view.
+            SurfaceEvent::Composing => session.scroll_to_bottom(),
             SurfaceEvent::Text(text) => {
                 if let Some(text) = self.input.borrow().text(text) {
                     self.type_bytes(&session, text.as_bytes().to_vec());
                 }
             }
+            SurfaceEvent::Find(result) => (self.emit)(Output::Find(*result)),
+            SurfaceEvent::FindLinks { line, text } => (self.emit)(Output::FindLinks {
+                line: *line,
+                text: text.clone(),
+            }),
+            SurfaceEvent::OpenLink { target, aside } => (self.emit)(Output::OpenLink {
+                target: target.clone(),
+                aside: *aside,
+            }),
         }
     }
 
@@ -137,6 +167,28 @@ impl Controller {
         let focused = self.focus.borrow().as_ref().map(|f| f.is_focused(window));
         if focused == Some(true) {
             window.blur(cx);
+        }
+    }
+
+    /// Types what an input method is still composing, so that it comes before
+    /// whatever the user did next.
+    pub fn end_composition(&self, window: &Window, cx: &mut App) {
+        let text = self.surface().and_then(|surface| {
+            surface.update(cx, |surface, cx| surface.end_composition(window, cx))
+        });
+        if let (Some(session), Some(text)) = (self.session(), text) {
+            self.type_bytes(&session, text.into_bytes());
+        }
+    }
+
+    /// Runs `change` on the surface, if there still is one.
+    pub fn with_surface(
+        &self,
+        cx: &mut App,
+        change: impl FnOnce(&mut TerminalSurface, &mut Context<TerminalSurface>),
+    ) {
+        if let Some(surface) = self.surface() {
+            surface.update(cx, change);
         }
     }
 
@@ -175,15 +227,9 @@ impl Controller {
         }
     }
 
-    /// The commands a context menu opened with `modifiers` offers, and whether
-    /// each can be chosen now. `None` when the press belonged to a program that
-    /// tracks the mouse.
-    pub fn menu(&self, modifiers: Modifiers) -> Option<[(MenuCommand, bool); 3]> {
+    /// The commands of the context menu, and whether each can be chosen now.
+    pub fn menu(&self) -> Option<[(MenuCommand, bool); 3]> {
         let session = self.session()?;
-        let input = self.input.borrow();
-        if session.read(|terminal| input.program_has_mouse(terminal, modifiers))? {
-            return None;
-        }
         Some([
             (MenuCommand::Copy, session.selected_text().is_some()),
             (MenuCommand::Paste, true),
@@ -197,9 +243,32 @@ impl Controller {
         }
     }
 
+    /// Pastes text into the program. Files and images go to the app, which knows
+    /// where the program can read them.
     pub fn paste_clipboard(&self, cx: &App) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        let files: Vec<String> = item
+            .entries()
+            .iter()
+            .filter_map(|entry| match entry {
+                ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
+                _ => None,
+            })
+            .flatten()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        if !files.is_empty() {
+            (self.emit)(Output::PasteFiles(files));
+        } else if let Some(text) = item.text() {
             self.paste(&text);
+        } else if item
+            .entries()
+            .iter()
+            .any(|entry| matches!(entry, ClipboardEntry::Image(_)))
+        {
+            (self.emit)(Output::PasteFiles(Vec::new()));
         }
     }
 
@@ -225,12 +294,20 @@ impl Controller {
             Intent::Copy => {
                 self.copy_selection(cx);
             }
+            Intent::Find => (self.emit)(Output::FindRequest),
             Intent::CopyOrInterrupt => {
                 if !self.copy_selection(cx) {
                     self.type_bytes(&session, INTERRUPT.to_vec());
                 }
             }
             Intent::Send(bytes) => self.type_bytes(&session, bytes.to_vec()),
+            Intent::Page(pages) => {
+                let bytes = self
+                    .input
+                    .borrow_mut()
+                    .page(&session, keystroke, pages, repeat);
+                self.type_bytes(&session, bytes);
+            }
             Intent::Encode => {
                 let bytes = session
                     .read(|terminal| self.input.borrow_mut().press(terminal, keystroke, repeat));
@@ -301,7 +378,8 @@ impl InteractiveComponent for Controller {
         true
     }
 
-    fn on_key_down(&self, event: &KeyDownEvent, _window: &mut Window, cx: &mut App) {
+    fn on_key_down(&self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+        self.end_composition(window, cx);
         self.key_down(&event.keystroke, event.is_held, cx);
     }
 
@@ -310,7 +388,8 @@ impl InteractiveComponent for Controller {
     }
 
     /// The Edit menu's commands.
-    fn on_edit_command(&self, command: EditCommand, _window: &mut Window, cx: &mut App) -> bool {
+    fn on_edit_command(&self, command: EditCommand, window: &mut Window, cx: &mut App) -> bool {
+        self.end_composition(window, cx);
         self.run(command, cx)
     }
 

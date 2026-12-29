@@ -18,6 +18,7 @@ import { SettingsSection } from "@/components/settings/headings/settings-section
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import { getOrCreateClientId } from "@/utils/client-id";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import {
@@ -456,7 +457,7 @@ const styles = StyleSheet.create((theme) => ({
   muted: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
   code: {
     color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.code,
   },
 }));

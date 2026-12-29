@@ -37,7 +37,7 @@ import {
 import { Shortcut } from "@/components/ui/shortcut";
 import { OpenInFileManagerMenuItem } from "@/workspace/open-in-file-manager/menu-item";
 import { resolveSidebarWorkspaceAccessibilityLabel } from "@/components/sidebar/sidebar-workspace-title";
-import { bySizing } from "@/components/ui/control-geometry";
+import { bySizing, NO_FOCUS_RING } from "@/components/ui/control-geometry";
 import { trailingRailMargin } from "@/components/sidebar/sidebar-metrics";
 import {
   workspaceServiceLabelKey,
@@ -548,6 +548,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: 4,
     // The padded hit box grows out from the dots, which sit on the trailing glyph rail.
     marginRight: trailingRailMargin(KEBAB_BOX),
+    ...NO_FOCUS_RING,
   },
   triggerHovered: {
     backgroundColor: theme.colors.interactionHighlight,
@@ -561,5 +562,6 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 4,
+    ...NO_FOCUS_RING,
   },
 }));

@@ -38,6 +38,8 @@ export const EditingTextInput = forwardRef<EditingTextInputHandle, EditingTextIn
       onSelectionChange,
       onPasteImages,
       onPasteError,
+      onPasteText: ___,
+      scrollbarGutter: ____,
       variant = isInsideBottomSheet ? "bottom-sheet" : "default",
       value: _,
       defaultValue: __,

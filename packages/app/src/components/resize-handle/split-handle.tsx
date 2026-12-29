@@ -3,6 +3,7 @@ import { View, type PointerEvent as RNPointerEvent } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { RESIZE_ACTIVATION_OFFSET, RESIZE_FAIL_OFFSET } from "./geometry";
 import { ResizeHandle } from "./handle";
@@ -174,6 +175,10 @@ export function SplitResizeHandle({
         setDragging(false);
       });
 
+    // A desktop mouse moves the divider from the first pixel, as its DOM pointer events do.
+    if (interaction === "native-pointer" && usesDesktopPresentation) {
+      return gesture.minDistance(0);
+    }
     return direction === "horizontal"
       ? gesture
           .activeOffsetX([-RESIZE_ACTIVATION_OFFSET, RESIZE_ACTIVATION_OFFSET])
@@ -181,7 +186,16 @@ export function SplitResizeHandle({
       : gesture
           .activeOffsetY([-RESIZE_ACTIVATION_OFFSET, RESIZE_ACTIVATION_OFFSET])
           .failOffsetX([-RESIZE_FAIL_OFFSET, RESIZE_FAIL_OFFSET]);
-  }, [direction, groupId, index, onPreviewResizeSplit, onResizeSplit, readContainerSize, sizes]);
+  }, [
+    direction,
+    groupId,
+    index,
+    interaction,
+    onPreviewResizeSplit,
+    onResizeSplit,
+    readContainerSize,
+    sizes,
+  ]);
 
   const drag = useMemo(
     () =>

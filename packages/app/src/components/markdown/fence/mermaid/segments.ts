@@ -1,11 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Definition, RootContent } from "mdast";
-
-interface Segment {
-  kind: "markdown" | "mermaid";
-  id: string;
-  source: string;
-}
+import { writeDefinitions, type Segment } from "./definitions";
 
 /** Native enriched-markdown has no fenced-block override. Only diagrams leave its engine. */
 export function splitMermaidFences(markdown: string): Segment[] {
@@ -37,17 +32,9 @@ export function splitMermaidFences(markdown: string): Segment[] {
       id: String(segments.length),
       source: markdown.slice(cursor),
     });
-  // Prepend the document's first definitions after splitting, so fragment-local
-  // duplicates cannot override them. Original source slices and fence offsets stay intact.
+  // Original source slices and fence offsets stay intact.
   if (segments.some((segment) => segment.kind === "mermaid")) {
-    const referenceSource = [...definitions.values()]
-      .map((node) => {
-        const label = node.identifier.replace(/[\\[\]]/g, "\\$&");
-        const url = node.url.replace(/[\\<>]/g, "\\$&");
-        const title = node.title ? ` "${node.title.replace(/[\\"]/g, "\\$&")}"` : "";
-        return `[${label}]: <${url}>${title}`;
-      })
-      .join("\n");
+    const referenceSource = writeDefinitions(definitions);
     if (referenceSource)
       for (const segment of segments) {
         if (segment.kind === "markdown") segment.source = `${referenceSource}\n\n${segment.source}`;

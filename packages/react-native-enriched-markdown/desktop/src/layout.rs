@@ -1,246 +1,263 @@
+//! Places the blocks of a Markdown document.
+//!
+//! The boxes are those of the web renderers in `src/web`, which a browser lays
+//! out: blocks at the top level keep both their margins, and inside a quote or a
+//! list item the margins of neighbours collapse. Text is set by [`crate::inline`],
+//! so a row is as tall as what stands on it.
+
+use crate::admonition::Admonition;
+use crate::builder::{
+    code_family, display_formulas, image_alt, image_label, image_title, inner_blocks, text_family,
+    InlineBuilder, CHECKBOX_MARGIN_BEFORE,
+};
+use crate::copy::{address, copy_blocks, Leaf};
 use crate::image_source::{resolve_image_source, ImageFit, ImageSource};
+use crate::inline::{
+    ascent_of, device_scale, layout_text, text_widths, Align, InlineLayout, InlineStyle,
+    InlineText, Rect,
+};
+use crate::math::{formula, Formula, Refusal};
 use crate::model::{
-    argb_or, normalize_font_family, parse_font_weight, text_align_of, AstNode, BlockStyle,
-    LinkVariantStyle, MarkdownSnapshot, MarkdownStyle,
+    argb_or, code_key, parse_font_weight, text_align_of, AstNode, BlockStyle, MarkdownSnapshot,
+    MarkdownStyle,
 };
-use react_native_gpui::host_component::{
-    measure_rich_text, measure_text, rich_text_range_rects, RichParagraph, RichTextAlign,
-    RichTextRun, TextStyle,
-};
-use std::ops::Range;
+use crate::table::{column_widths, ColumnRange};
+use ratex_layout::{Base, DisplayLine};
+use react_native_gpui::host_component::{border_width, browser_length};
+use std::sync::Arc;
 
-#[derive(Clone, Debug)]
-pub struct LinkSpan {
-    pub byte_range: Range<usize>,
+/// The narrowest a document that was given no width makes a block.
+const UNBOUNDED_WIDTH: f32 = 240.0;
+
+/// A link in the text. Runs refer to it by its index in the document.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Link {
     pub url: String,
-    pub source_type: String,
+    pub source_type: &'static str,
+    pub title: Option<String>,
+    /// What it reads as, or `None` when it holds more than text.
+    pub text: Option<String>,
+    /// The [`address`] of its node.
+    pub(crate) node: usize,
 }
 
-#[derive(Clone, Debug)]
-pub struct InteractiveLinkRect {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub url: String,
-    pub source_type: String,
+impl Link {
+    pub(crate) fn new(node: &AstNode, url: &str) -> Self {
+        let is_recognized = node.attr("recognizedLink") == Some("true");
+        let holds_code = node
+            .children_slice()
+            .iter()
+            .any(|child| child.node_type == "Code");
+        Self {
+            url: url.to_string(),
+            source_type: match (is_recognized, holds_code) {
+                (true, true) => "inline-code",
+                (true, false) => "text",
+                (false, _) => "markdown",
+            },
+            title: node
+                .attr("title")
+                .filter(|title| !title.is_empty())
+                .map(str::to_string),
+            text: (!holds_atom(node)).then(|| node.plain_text()),
+            node: address(node),
+        }
+    }
 }
 
-#[derive(Clone, Debug)]
-pub struct InteractiveTaskRect {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
+fn holds_atom(node: &AstNode) -> bool {
+    matches!(node.node_type.as_str(), "Image" | "LatexMathInline")
+        || node.children_slice().iter().any(holds_atom)
+}
+
+/// A task list item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Task {
     pub index: i32,
     pub checked: bool,
     pub text: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct InteractiveCopyRect {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub code: String,
-    pub language: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct InteractiveImageRect {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub url: String,
-    pub alt_text: String,
-}
-
-#[derive(Clone, Debug)]
-pub enum BulletKind {
-    Disc {
-        depth: usize,
-        color: u32,
-        size: f32,
-    },
-    Number {
-        label: String,
-        color: u32,
-        size: f32,
-        weight: u16,
-        family: String,
-        line_height: f32,
-    },
-    Checkbox {
-        checked: bool,
-        checked_color: u32,
-        border_color: u32,
-        checkmark_color: u32,
-        size: f32,
-        radius: f32,
-    },
-}
-
-/// An inline image inside a paragraph's text: the placeholder characters that
-/// reserve its room, and what stands in for it when the text is copied.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ImageAtom {
-    pub byte_range: Range<usize>,
-    pub label: String,
-}
-
-#[allow(dead_code)]
-#[derive(Clone, Debug)]
-pub struct LaidOutParagraph {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub paragraph: RichParagraph,
-    pub plain_text: String,
-    pub links: Vec<LinkSpan>,
-    pub image_atoms: Vec<ImageAtom>,
-}
-
-#[allow(dead_code)]
-#[derive(Clone, Debug)]
-pub struct LaidOutCodeBlock {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub content_width: f32,
-    pub content_height: f32,
-    pub inset: f32,
-    pub header_height: f32,
-    pub header_font_size: f32,
-    pub language: String,
-    pub display_language: String,
-    pub code: String,
-    pub paragraph: RichParagraph,
-    pub bg_color: u32,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LaidOutBox {
+    pub rect: Rect,
+    pub background: u32,
     pub border_color: u32,
     pub border_width: f32,
-    pub border_radius: f32,
-    pub header_text_color: u32,
-    pub divider_color: u32,
+    pub radius: f32,
 }
 
-/// Where a code block shows its code, relative to its card.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CodeViewport {
+#[derive(Clone, Debug)]
+pub struct LaidOutText {
     pub x: f32,
     pub y: f32,
-    /// The width on screen.
-    pub width: f32,
-    /// The size the code is shaped at, wider than `width` when it scrolls.
-    pub text_width: f32,
-    pub text_height: f32,
-    pub scrolls: bool,
+    pub text: Arc<InlineLayout>,
+    /// List numbers are not part of the text.
+    pub selectable: bool,
+    /// Where the line a press lands in starts and how wide it is, when the text
+    /// does not fill it.
+    pub line: Option<(f32, f32)>,
 }
 
-impl LaidOutCodeBlock {
-    /// Painting and selecting both read this, so the pointer maps to the text
-    /// the reader sees.
-    pub fn viewport(&self) -> CodeViewport {
-        let width = (self.width - self.inset * 2.0).max(1.0);
-        CodeViewport {
-            x: self.inset,
-            y: self.header_height + self.inset,
-            width,
-            text_width: self.content_width.max(width),
-            text_height: self.content_height.max(1.0),
-            scrolls: self.content_width > width + 1.0,
-        }
+#[derive(Clone, Debug)]
+pub struct LaidOutCode {
+    pub frame: LaidOutBox,
+    pub x: f32,
+    pub y: f32,
+    /// The width the code shows in, narrower than its text when it scrolls.
+    pub width: f32,
+    pub text: Arc<InlineLayout>,
+    /// The code as a press reports it.
+    pub code: String,
+    pub language: String,
+}
+
+impl LaidOutCode {
+    pub fn scrolls(&self) -> bool {
+        self.text.content_width > self.width + 1.0
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerShape {
+    Disc,
+    Circle,
+    Square,
+}
+
 #[derive(Clone, Debug)]
-pub struct LaidOutTableCell {
+pub struct LaidOutPicture {
+    pub rect: Rect,
+    pub source: Option<ImageSource>,
+    pub fit: ImageFit,
+    pub radius: f32,
+    pub url: String,
+    pub alt_text: String,
+    /// What shows when the picture cannot.
+    pub label: String,
+    pub title: Option<String>,
+    pub pressable: bool,
+    pub link: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LaidOutVideo {
+    pub rect: Rect,
+    pub background: u32,
+    pub radius: f32,
+    /// The link a press opens it with.
+    pub link: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum CellPart {
+    Text {
+        x: f32,
+        y: f32,
+        text: Arc<InlineLayout>,
+    },
+    Picture(LaidOutPicture),
+    Formula(Arc<LaidOutFormula>),
+}
+
+/// Rectangles in a table are relative to its top left corner.
+#[derive(Clone, Debug)]
+pub struct LaidOutCell {
     /// The first cell of its row. Cells are stored flat, so copy reads the row
     /// breaks from here.
     pub starts_row: bool,
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub pad_x: f32,
-    pub pad_y: f32,
-    pub bg_color: u32,
-    pub paragraph: RichParagraph,
-    pub text_width: f32,
-    pub text_height: f32,
+    pub rect: Rect,
+    pub background: u32,
+    pub parts: Vec<CellPart>,
 }
 
 #[derive(Clone, Debug)]
 pub struct LaidOutTable {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
+    pub rect: Rect,
     pub content_width: f32,
+    pub content_height: f32,
     pub border_color: u32,
-    pub border_width: f32,
-    pub border_radius: f32,
-    pub cells: Vec<LaidOutTableCell>,
-    pub links: Vec<InteractiveLinkRect>,
-}
-
-impl LaidOutTableCell {
-    /// The width and height the cell's text is shaped at.
-    pub fn text_size(&self) -> (f32, f32) {
-        (self.text_width.max(1.0), self.text_height.max(1.0))
-    }
+    pub radius: f32,
+    pub cells: Vec<LaidOutCell>,
+    pub rules: Vec<Rect>,
 }
 
 impl LaidOutTable {
     /// Whether the table is wider than its box and scrolls sideways.
     pub fn scrolls(&self) -> bool {
-        self.content_width > self.width + 1.0
+        self.content_width > self.rect.width + 0.5
+    }
+}
+
+/// A displayed formula. Its place is relative to its box.
+#[derive(Clone, Debug)]
+pub struct LaidOutFormula {
+    pub rect: Rect,
+    pub background: u32,
+    pub color: u32,
+    pub formula: Arc<Formula>,
+    /// Its parts, each with the left end of its baseline.
+    pub bases: Vec<(f32, f32, Base)>,
+    pub content_width: f32,
+    pub content_height: f32,
+}
+
+impl LaidOutFormula {
+    /// What a browser highlights of it.
+    pub fn highlights(&self) -> Vec<Rect> {
+        let bases = self.bases.iter();
+        bases
+            .flat_map(|(x, y, base)| {
+                let texts = self.formula.highlights(base);
+                texts.map(|text| text.moved(*x, *y))
+            })
+            .collect()
+    }
+
+    pub fn scrolls(&self) -> bool {
+        self.content_width > self.rect.width + 0.5
     }
 }
 
 #[derive(Clone, Debug)]
 pub enum LaidOutItem {
-    Paragraph(LaidOutParagraph),
-    Bullet {
-        x: f32,
-        y: f32,
-        width: f32,
-        line_height: f32,
-        kind: BulletKind,
+    Text(LaidOutText),
+    Box(LaidOutBox),
+    Marker {
+        rect: Rect,
+        shape: MarkerShape,
+        color: u32,
     },
-    Rect {
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        bg_color: u32,
-        border_color: u32,
-        border_width: f32,
-        border_radius: f32,
-    },
-    CodeBlock(LaidOutCodeBlock),
+    Code(LaidOutCode),
     Table(LaidOutTable),
-    Image {
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        url: String,
-        alt_text: String,
-        border_radius: f32,
-        object_fit: ImageFit,
-        source: Option<ImageSource>,
-    },
-    InlineImage {
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        source: ImageSource,
-    },
+    Formula(Arc<LaidOutFormula>),
+    Picture(LaidOutPicture),
+    Video(LaidOutVideo),
+    Embed(LaidOutEmbed),
+}
+
+/// The room of a code block that JavaScript draws something else in.
+#[derive(Clone, Debug)]
+pub struct LaidOutEmbed {
+    pub rect: Rect,
+    pub code: String,
+}
+
+/// A block with a control in its corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlBlock {
+    pub kind: ControlBlockKind,
+    pub rect: Rect,
+    /// What copying it writes: the code, or the quote's body as Markdown.
+    pub text: String,
+    /// The quote's body as HTML.
+    pub html: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlBlockKind {
+    Code,
+    Quote,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -251,2373 +268,2126 @@ pub struct LaidOutDocument {
     pub selectable: bool,
     /// ARGB, `0` when the app did not choose one.
     pub selection_color: u32,
+    pub scrollbar_color: u32,
     pub width: f32,
+    /// What a view takes that is only as wide as its content.
+    pub fitted_width: f32,
     pub height: f32,
     pub items: Vec<LaidOutItem>,
-    pub links: Vec<InteractiveLinkRect>,
-    pub task_toggles: Vec<InteractiveTaskRect>,
-    pub code_copies: Vec<InteractiveCopyRect>,
-    pub images: Vec<InteractiveImageRect>,
+    pub links: Vec<Link>,
+    pub tasks: Vec<Task>,
+    /// Tasks toggle on a press.
+    pub toggles_tasks: bool,
+    pub presses_code: bool,
+    pub presses_images: bool,
+    /// Blocks show their control without the pointer over them.
+    pub shows_all_controls: bool,
+    pub task_colors: TaskColors,
+    /// In the order they start, an outer block before the ones in it.
+    pub blocks: Vec<ControlBlock>,
+    /// The items JavaScript draws something over: an embed, or the code that shows
+    /// until it does.
+    pub embeds: Vec<usize>,
+    /// What the text was made from, in its order.
+    pub(crate) leaves: Vec<Leaf>,
+    /// The blocks of text a browser puts a blank line ahead of when it copies, once
+    /// for each line. The one after the last is ahead of what follows the document.
+    pub(crate) blank_lines: Vec<usize>,
 }
 
-#[derive(Clone, Debug)]
-struct InlineCtx {
-    family: String,
-    size: f32,
-    weight: u16,
-    italic: bool,
-    color: u32,
-    background_color: u32,
-    line_height: f32,
-    underline: bool,
-    strikethrough: bool,
-    link_url: Option<String>,
-    link_source_type: Option<String>,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaskColors {
+    pub checked: u32,
+    pub border: u32,
+    pub mark: u32,
 }
 
-impl InlineCtx {
-    fn from_block(
-        block: &BlockStyle,
-        default_size: f32,
-        default_weight: u16,
-        fallback_color: u32,
-    ) -> Self {
-        let size = if block.font_size > 0.0 {
-            block.font_size
-        } else {
-            default_size
-        };
-        let line_height = if block.line_height > 0.0 {
-            block.line_height
-        } else {
+/// The part of a task's atom its box is drawn in. The rest is the space around it.
+pub(crate) fn checkbox_box(atom: Rect) -> Rect {
+    Rect {
+        x: atom.x + CHECKBOX_MARGIN_BEFORE,
+        width: atom.height,
+        ..atom
+    }
+}
+
+/// Which trailing margins a block drops.
+#[derive(Clone, Copy, PartialEq)]
+enum Trim {
+    Nothing,
+    /// Its own, as the last block of a quote does.
+    Own,
+    /// Its own and that of every block that ends where it does, as the last block
+    /// of a document does.
+    Chain,
+}
+
+/// Where a block stands.
+#[derive(Clone, Copy)]
+struct Place {
+    x: f32,
+    width: Option<f32>,
+    parent: Parent,
+    /// How many lists are around it.
+    lists: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Parent {
+    Document,
+    Quote,
+    /// The style of the list applies, and only the item's first paragraph shares
+    /// a line with its marker.
+    ListItem {
+        is_lead: bool,
+    },
+}
+
+/// A stack of blocks being filled.
+struct Stack {
+    y: f32,
+    /// The margin under the last block, not yet applied.
+    margin: f32,
+    collapses: bool,
+    is_empty: bool,
+}
+
+impl Stack {
+    fn new(y: f32, collapses: bool) -> Self {
+        Self {
+            y,
+            margin: 0.0,
+            collapses,
+            is_empty: true,
+        }
+    }
+
+    /// The top of the next block.
+    fn begin(&mut self, margin_top: f32) -> f32 {
+        let margin_top = margin_top.max(0.0);
+        self.y += if self.collapses {
+            self.margin.max(margin_top)
+        } else if self.is_empty {
             0.0
-        };
-        let weight = if block.font_weight.is_empty() {
-            default_weight
         } else {
-            parse_font_weight(&block.font_weight)
+            self.margin + margin_top
         };
-        Self {
-            family: normalize_font_family(&block.font_family),
-            size,
-            weight,
-            italic: false,
-            color: argb_or(block.color, fallback_color),
-            background_color: 0,
-            line_height,
-            underline: false,
-            strikethrough: false,
-            link_url: None,
-            link_source_type: None,
-        }
+        self.margin = 0.0;
+        self.is_empty = false;
+        self.y
     }
-}
 
-/// Text that reserves the room an inline image paints into. The paragraph
-/// shaper cannot embed a picture, so the flow holds non-breaking spaces and the
-/// picture is painted over their measured rectangle.
-const INLINE_IMAGE_PLACEHOLDER: char = '\u{a0}';
+    fn end(&mut self, height: f32, margin_bottom: f32) {
+        self.y += height;
+        self.margin = margin_bottom.max(0.0);
+    }
 
-#[derive(Clone, Debug)]
-struct InlineImageSpan {
-    byte_range: Range<usize>,
-    alt_text: String,
-    url: String,
-    source: ImageSource,
-    width: f32,
-    height: f32,
-}
-
-struct InlineBuilder<'a> {
-    style: &'a MarkdownStyle,
-    runs: Vec<RichTextRun>,
-    links: Vec<LinkSpan>,
-    plain_text: String,
-    /// `None` where the caller cannot paint over its text (table cells), so an
-    /// image there stays its alt text.
-    inline_images: Option<Vec<InlineImageSpan>>,
-}
-
-impl<'a> InlineBuilder<'a> {
-    fn new(style: &'a MarkdownStyle) -> Self {
-        Self {
-            style,
-            runs: Vec::new(),
-            links: Vec::new(),
-            plain_text: String::new(),
-            inline_images: None,
+    /// The stack of what is in the next block. One in the document is a box that holds
+    /// the margins of its content in. Inside another block they collapse with its own
+    /// and with those of its neighbours.
+    fn enter(&mut self, margin_top: f32, is_boxed: bool) -> Self {
+        if is_boxed {
+            return Stack::new(self.begin(margin_top), true);
+        }
+        Stack {
+            margin: self.margin.max(margin_top),
+            ..*self
         }
     }
 
-    fn with_inline_images(mut self) -> Self {
-        self.inline_images = Some(Vec::new());
-        self
-    }
-
-    /// Reserves room for the image in the flow. Returns false when the image
-    /// cannot be shown inline, so the caller keeps its alt text.
-    fn reserve_inline_image(&mut self, node: &AstNode, ctx: &InlineCtx) -> bool {
-        if self.inline_images.is_none() {
-            return false;
-        }
-        let Some(url) = node.attr("url") else {
-            return false;
-        };
-        let Some(source) = resolve_image_source(url) else {
-            return false;
-        };
-        let configured = self.style.inline_image.size;
-        let mut side = if configured > 0.0 {
-            configured
-        } else if ctx.line_height > 0.0 {
-            ctx.line_height
+    fn leave(&mut self, inner: Self, margin_bottom: f32, is_boxed: bool) {
+        if is_boxed {
+            self.end(inner.y + inner.margin - self.y, margin_bottom);
         } else {
-            ctx.size * 1.4
-        };
-        if ctx.line_height > 0.0 {
-            side = side.min(ctx.line_height);
-        }
-        let advance = measure_text(
-            &INLINE_IMAGE_PLACEHOLDER.to_string(),
-            &TextStyle {
-                family: ctx.family.clone(),
-                size: ctx.size,
-                weight: ctx.weight,
-                ..Default::default()
-            },
-            None,
-        )
-        .map(|extent| extent.width)
-        .filter(|width| *width > 0.0)
-        .unwrap_or(ctx.size * 0.25);
-        let count = (side / advance).ceil().max(1.0) as usize;
-
-        // Underline, strike and highlight would paint through the gap; a link
-        // around the image keeps its hit area.
-        let mut reserved = ctx.clone();
-        reserved.underline = false;
-        reserved.strikethrough = false;
-        reserved.background_color = 0;
-        let start = self.plain_text.len();
-        self.push_text(
-            &INLINE_IMAGE_PLACEHOLDER.to_string().repeat(count),
-            &reserved,
-        );
-        let byte_range = start..self.plain_text.len();
-        let span = InlineImageSpan {
-            byte_range,
-            alt_text: image_alt_text(node),
-            url: url.to_string(),
-            source,
-            width: side,
-            height: side,
-        };
-        if let Some(spans) = self.inline_images.as_mut() {
-            spans.push(span);
-        }
-        true
-    }
-
-    fn push_text(&mut self, text: &str, ctx: &InlineCtx) {
-        if text.is_empty() {
-            return;
-        }
-        let start = self.plain_text.len();
-        self.plain_text.push_str(text);
-        let end = self.plain_text.len();
-
-        if let (Some(url), Some(src)) = (&ctx.link_url, &ctx.link_source_type) {
-            if let Some(last) = self.links.last_mut() {
-                if last.byte_range.end == start && last.url == *url && last.source_type == *src {
-                    last.byte_range.end = end;
-                } else {
-                    self.links.push(LinkSpan {
-                        byte_range: start..end,
-                        url: url.clone(),
-                        source_type: src.clone(),
-                    });
-                }
-            } else {
-                self.links.push(LinkSpan {
-                    byte_range: start..end,
-                    url: url.clone(),
-                    source_type: src.clone(),
-                });
-            }
-        }
-
-        if let Some(last) = self.runs.last_mut() {
-            if last.family == ctx.family
-                && (last.size - ctx.size).abs() < f32::EPSILON
-                && last.weight == ctx.weight
-                && last.italic == ctx.italic
-                && last.color == ctx.color
-                && last.background_color == ctx.background_color
-                && (last.line_height - ctx.line_height).abs() < f32::EPSILON
-                && last.underline == ctx.underline
-                && last.strikethrough == ctx.strikethrough
-            {
-                last.text.push_str(text);
-                return;
-            }
-        }
-
-        self.runs.push(RichTextRun {
-            text: text.to_string(),
-            family: ctx.family.clone(),
-            size: ctx.size,
-            weight: ctx.weight,
-            italic: ctx.italic,
-            color: ctx.color,
-            background_color: ctx.background_color,
-            line_height: ctx.line_height,
-            letter_spacing: 0.0,
-            underline: ctx.underline,
-            strikethrough: ctx.strikethrough,
-        });
-    }
-
-    fn walk(&mut self, node: &AstNode, ctx: &InlineCtx) {
-        match node.node_type.as_str() {
-            "Text" => {
-                if let Some(content) = &node.content {
-                    self.push_text(content, ctx);
-                }
-            }
-            "SoftBreak" => {
-                self.push_text(" ", ctx);
-            }
-            "LineBreak" => {
-                self.push_text("\n", ctx);
-            }
-            "Strong" => {
-                let mut next = ctx.clone();
-                if !self.style.strong.font_family.is_empty() {
-                    next.family = normalize_font_family(&self.style.strong.font_family);
-                }
-                next.weight = if self.style.strong.font_weight.is_empty() {
-                    700
-                } else {
-                    parse_font_weight(&self.style.strong.font_weight)
-                };
-                if self.style.strong.color >> 24 != 0 {
-                    next.color = self.style.strong.color;
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Emphasis" => {
-                let mut next = ctx.clone();
-                if !self.style.em.font_family.is_empty() {
-                    next.family = normalize_font_family(&self.style.em.font_family);
-                }
-                next.italic = self.style.em.font_style.is_empty()
-                    || self.style.em.font_style.eq_ignore_ascii_case("italic");
-                if self.style.em.color >> 24 != 0 {
-                    next.color = self.style.em.color;
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Strikethrough" => {
-                let mut next = ctx.clone();
-                next.strikethrough = true;
-                if self.style.strikethrough.color >> 24 != 0 {
-                    next.color = self.style.strikethrough.color;
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Underline" => {
-                let mut next = ctx.clone();
-                next.underline = true;
-                if self.style.underline.color >> 24 != 0 {
-                    next.color = self.style.underline.color;
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Highlight" => {
-                let mut next = ctx.clone();
-                if self.style.highlight.color >> 24 != 0 {
-                    next.color = self.style.highlight.color;
-                }
-                next.background_color = argb_or(self.style.highlight.background_color, 0x44FF_EB3B);
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Code" => {
-                let mut next = ctx.clone();
-                let code_family = normalize_font_family(&self.style.code.font_family);
-                next.family = if code_family.is_empty() {
-                    "monospace".to_string()
-                } else {
-                    code_family
-                };
-                // Match iOS CodeRenderer.m and Android CodeSpan.kt:
-                // explicit code.fontSize wins; otherwise scale the surrounding block font size.
-                next.size = if self.style.code.font_size > 0.0 {
-                    self.style.code.font_size
-                } else if self.style.code.font_scale > 0.0 {
-                    ctx.size * self.style.code.font_scale
-                } else {
-                    ctx.size
-                };
-                if next.link_url.is_none() && self.style.code.color >> 24 != 0 {
-                    next.color = self.style.code.color;
-                }
-                if self.style.code.background_color >> 24 != 0 {
-                    next.background_color = self.style.code.background_color;
-                }
-                if let Some(content) = &node.content {
-                    self.push_text(content, &next);
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Link" => {
-                let mut next = ctx.clone();
-                let url = node.attr("url").unwrap_or("").to_string();
-                let recognized = node.attr("recognizedLink") == Some("true");
-                let has_code_child = node.children_slice().iter().any(|c| c.node_type == "Code");
-                let source_type = if has_code_child {
-                    "inline-code"
-                } else if recognized {
-                    "text"
-                } else {
-                    "markdown"
-                };
-                let mut link_family = self.style.link.font_family.as_str();
-                let mut link_color = argb_or(self.style.link.color, 0xFF25_63EB);
-                let mut link_underline =
-                    self.style.link.underline || (self.style.link.color >> 24 == 0);
-                let mut link_bg = self.style.link.background_color;
-                let variant_idx = node
-                    .attr("linkVariant")
-                    .and_then(|s| s.parse::<usize>().ok());
-                if let Some(variant) = variant_idx
-                    .and_then(|idx| self.style.link_variants.get(idx))
-                    .or_else(|| matching_link_variant(&self.style.link_variants, &url))
-                {
-                    if !variant.font_family.is_empty() {
-                        link_family = &variant.font_family;
-                    }
-                    if variant.color >> 24 != 0 {
-                        link_color = variant.color;
-                    }
-                    link_underline = variant.underline;
-                    if variant.background_color >> 24 != 0 {
-                        link_bg = variant.background_color;
-                    }
-                }
-                if !link_family.is_empty() {
-                    next.family = normalize_font_family(link_family);
-                }
-                next.color = link_color;
-                next.underline = link_underline;
-                if link_bg >> 24 != 0 {
-                    next.background_color = link_bg;
-                }
-                if !url.is_empty() {
-                    next.link_url = Some(url);
-                    next.link_source_type = Some(source_type.to_string());
-                }
-                for child in node.children_slice() {
-                    self.walk(child, &next);
-                }
-            }
-            "Image" => {
-                if self.reserve_inline_image(node, ctx) {
-                    return;
-                }
-                let alt = image_alt_text(node);
-                self.push_text(image_label(&alt), ctx);
-            }
-            "Spoiler" => {
-                for child in node.children_slice() {
-                    self.walk(child, ctx);
-                }
-            }
-            _ => {
-                if let Some(content) = &node.content {
-                    self.push_text(content, ctx);
-                }
-                for child in node.children_slice() {
-                    self.walk(child, ctx);
-                }
-            }
+            self.end(inner.y - self.y, margin_bottom.max(inner.margin));
         }
     }
-
-    fn finish(self, text_align: RichTextAlign) -> BuiltParagraph {
-        BuiltParagraph {
-            paragraph: RichParagraph {
-                runs: self.runs,
-                text_align,
-                max_lines: 0,
-            },
-            links: self.links,
-            plain_text: self.plain_text,
-            inline_images: self.inline_images.unwrap_or_default(),
-        }
-    }
-}
-
-struct BuiltParagraph {
-    paragraph: RichParagraph,
-    links: Vec<LinkSpan>,
-    plain_text: String,
-    inline_images: Vec<InlineImageSpan>,
 }
 
 struct LayoutEngine<'a> {
     snapshot: &'a MarkdownSnapshot,
+    style: &'a MarkdownStyle,
     doc: LaidOutDocument,
-    task_index: i32,
+    /// The baseline of the first text since a list item began, for its marker.
+    baseline: Option<f32>,
+    /// The widest block, which is as wide as a document that was given no width.
+    widest: f32,
+    /// Some text would use more room.
+    is_wrapped: bool,
+    /// How many blocks of text there are so far, as the selection counts them.
+    text_blocks: usize,
+    /// The height that the bar takes from a block that scrolls sideways, zero where
+    /// bars are drawn over the content.
+    scroll_bar: f32,
+    /// How many equations have a number so far.
+    equations: u32,
 }
 
 impl<'a> LayoutEngine<'a> {
-    fn new(snapshot: &'a MarkdownSnapshot) -> Self {
+    fn new(snapshot: &'a MarkdownSnapshot, style: &'a MarkdownStyle, scroll_bar: f32) -> Self {
+        let tasks = &style.task_list;
         Self {
             snapshot,
-            doc: LaidOutDocument::default(),
-            task_index: 0,
+            style,
+            doc: LaidOutDocument {
+                content_hash: snapshot.content_hash,
+                selectable: snapshot.selectable,
+                selection_color: snapshot.selection_color,
+                scrollbar_color: snapshot.desktop.scrollbar_color,
+                toggles_tasks: snapshot.enable_task_list_item_toggle,
+                presses_code: snapshot.enable_code_block_press,
+                presses_images: snapshot.enable_image_press,
+                shows_all_controls: snapshot.desktop.all_blocks,
+                task_colors: TaskColors {
+                    checked: tasks.checked_color,
+                    border: tasks.border_color,
+                    mark: tasks.checkmark_color,
+                },
+                ..Default::default()
+            },
+            baseline: None,
+            widest: 0.0,
+            is_wrapped: false,
+            text_blocks: 0,
+            scroll_bar,
+            equations: 0,
         }
     }
 
     fn style(&self) -> &'a MarkdownStyle {
-        &self.snapshot.style
+        self.style
     }
 
-    fn default_text_color(&self) -> u32 {
+    fn text_color(&self) -> u32 {
         argb_or(self.style().paragraph.color, 0xFF11_1827)
     }
 
-    fn default_font_size(&self) -> f32 {
-        let s = self.style().paragraph.font_size;
-        if s > 0.0 {
-            s
-        } else {
-            15.0
+    fn block_style(&self, block: &BlockStyle) -> InlineStyle {
+        InlineStyle {
+            family: text_family(&block.font_family),
+            size: positive_or(block.font_size, 15.0),
+            weight: parse_font_weight(&block.font_weight),
+            color: argb_or(block.color, self.text_color()),
+            line_height: block.line_height.max(0.0),
+            ..Default::default()
         }
     }
 
-    fn measure_para(&self, paragraph: &RichParagraph, max_width: Option<f32>) -> (f32, f32) {
-        if paragraph.runs.is_empty() {
-            return (0.0, 0.0);
-        }
-        if let Some(extent) = measure_rich_text(paragraph, max_width) {
-            return (extent.width, extent.height);
-        }
-        // Fallback metric estimation when TextService isn't installed (non-GPUI unit tests).
-        let text_len: usize = paragraph.runs.iter().map(|r| r.text.chars().count()).sum();
-        let font_size = paragraph.runs.first().map(|r| r.size).unwrap_or(15.0);
-        let lh = paragraph
-            .runs
-            .first()
-            .and_then(|r| (r.line_height > 0.0).then_some(r.line_height))
-            .unwrap_or(font_size * 1.4);
-        let explicit_lines = paragraph
-            .runs
-            .iter()
-            .map(|r| r.text.matches('\n').count())
-            .sum::<usize>()
-            + 1;
-        let est_w = (text_len as f32) * font_size * 0.52;
-        match max_width {
-            Some(mw) if mw > 0.0 && mw.is_finite() => {
-                let wraps = (est_w / mw).ceil().max(1.0);
-                (est_w.min(mw), lh * wraps.max(explicit_lines as f32))
-            }
-            _ => (est_w, lh * explicit_lines as f32),
+    fn list_style(&self) -> InlineStyle {
+        let list = &self.style().list;
+        InlineStyle {
+            family: text_family(&list.font_family),
+            size: positive_or(list.font_size, 15.0),
+            weight: parse_font_weight(&list.font_weight),
+            color: argb_or(list.color, self.text_color()),
+            line_height: list.line_height.max(0.0),
+            ..Default::default()
         }
     }
 
-    /// Makes a painted image pressable when the snapshot asks for image presses.
-    fn register_image_press(
+    fn builder(
         &mut self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        url: &str,
-        alt_text: &str,
-    ) {
-        if !self.snapshot.enable_image_press || url.is_empty() {
+        base: InlineStyle,
+        align: Align,
+        width: Option<f32>,
+    ) -> InlineBuilder<'_> {
+        InlineBuilder::new(
+            self.style,
+            &self.snapshot.desktop,
+            &mut self.doc.links,
+            (&mut self.doc.leaves, self.text_blocks),
+            self.snapshot.enable_image_press,
+            width,
+            base,
+            align,
+        )
+    }
+
+    /// Adds text at `(x, y)` and returns its height.
+    fn push_text(&mut self, text: InlineText, x: f32, y: f32, width: Option<f32>) -> f32 {
+        if text.is_empty() {
+            self.drop_leaves_of_no_text();
+            return 0.0;
+        }
+        self.text_blocks += 1;
+        let text = layout_text(text, width);
+        self.note_baseline(y, &text);
+        self.widest = self.widest.max(x + text.content_width);
+        self.is_wrapped |= text.is_wrapped;
+        let height = text.height;
+        self.doc.items.push(LaidOutItem::Text(LaidOutText {
+            x,
+            y,
+            text,
+            selectable: true,
+            line: None,
+        }));
+        height
+    }
+
+    /// Forgets where nodes are in a text that is not shown.
+    fn drop_leaves_of_no_text(&mut self) {
+        let block = self.text_blocks;
+        let kept = self.doc.leaves.iter().rposition(|leaf| leaf.block < block);
+        let from = kept.map_or(0, |last| last + 1);
+        let mut index = 0;
+        self.doc.leaves.retain(|leaf| {
+            index += 1;
+            index <= from || leaf.is_gap()
+        });
+    }
+
+    /// Records that a browser copies a blank line for the space below this place.
+    fn note_blank_line(&mut self, is_spaced: bool) {
+        if is_spaced {
+            self.doc.blank_lines.push(self.text_blocks);
+        }
+    }
+
+    /// Records a node that shows no text of its own, ahead of what it is drawn as.
+    fn note_gap(&mut self, node: &AstNode) {
+        let item = self.doc.items.len();
+        self.doc
+            .leaves
+            .push(Leaf::gap(node, self.text_blocks, item));
+    }
+
+    fn note_baseline(&mut self, y: f32, text: &InlineLayout) {
+        if text.row_count() > 0 {
+            self.baseline.get_or_insert(y + text.first_baseline());
+        }
+    }
+
+    fn blocks(&mut self, nodes: &'a [AstNode], stack: &mut Stack, place: Place, trim: Trim) {
+        let last = nodes.iter().rposition(|node| node.node_type != "BlankLine");
+        for (index, node) in nodes.iter().enumerate() {
+            let trim = if Some(index) == last {
+                trim
+            } else {
+                Trim::Nothing
+            };
+            self.block(node, stack, place, trim);
+        }
+    }
+
+    fn block(&mut self, node: &'a AstNode, stack: &mut Stack, place: Place, trim: Trim) {
+        let style = self.style();
+        let below = |margin: f32| if trim == Trim::Nothing { margin } else { 0.0 };
+        match node.node_type.as_str() {
+            "BlankLine" => {
+                let count = node
+                    .attr("count")
+                    .and_then(|count| count.parse::<f32>().ok())
+                    .unwrap_or(0.0);
+                if count > 0.0 {
+                    stack.begin(0.0);
+                    stack.end(count * style.paragraph.line_height, 0.0);
+                }
+            }
+            "Paragraph" => self.paragraph(node, stack, place, trim),
+            "Heading" => {
+                let level = node.attr("level").and_then(|level| level.parse().ok());
+                let heading = style.heading_style(level.unwrap_or(1));
+                let mut base = self.block_style(heading);
+                if heading.font_weight.is_empty() {
+                    base.weight = 700;
+                }
+                let align = align_of(&heading.text_align);
+                let blocks = inner_blocks(node.children_slice(), true);
+                if !blocks.is_empty() {
+                    let is_boxed = place.parent == Parent::Document;
+                    let mut inner = stack.enter(heading.margin_top, is_boxed);
+                    let text = (&base, align);
+                    self.text_with_blocks(&blocks, text, &mut inner, place, trim, |builder| {
+                        builder.has_block_pictures = true;
+                        builder.walk_children(node, &base);
+                    });
+                    stack.leave(inner, below(heading.margin_bottom), is_boxed);
+                    return;
+                }
+                let y = stack.begin(heading.margin_top);
+                let mut builder = self.builder(base.clone(), align, place.width);
+                builder.walk_children(node, &base);
+                let text = builder.finish();
+                let height = self.push_text(text, place.x, y, place.width);
+                stack.end(height, below(heading.margin_bottom));
+            }
+            "UnorderedList" | "OrderedList" => self.list(node, stack, place, trim),
+            "Blockquote" | "Admonition" => self.quote(node, stack, place, trim),
+            "CodeBlock" => {
+                let y = stack.begin(style.code_block.margin_top);
+                let height = self.code(node, y, place);
+                stack.end(height, below(style.code_block.margin_bottom));
+            }
+            "LatexMathDisplay" => {
+                let y = stack.begin(style.math.margin_top);
+                let around = InlineStyle {
+                    // It is not in a paragraph, whose line height it would go by.
+                    line_height: match place.parent {
+                        Parent::Document => 0.0,
+                        Parent::Quote => style.blockquote.line_height,
+                        Parent::ListItem { .. } => style.list.line_height,
+                    },
+                    ..self.block_style(&style.paragraph)
+                };
+                let height = self.formula(node, y, place, &around);
+                stack.end(height, below(style.math.margin_bottom));
+            }
+            "Table" => {
+                let y = stack.begin(style.table.margin_top);
+                let height = self.table(node, y, place);
+                stack.end(height, below(style.table.margin_bottom));
+            }
+            "ThematicBreak" => {
+                let rule = &style.thematic_break;
+                self.note_gap(node);
+                let y = stack.begin(rule.margin_top);
+                let height = positive_or(rule.height, 1.0);
+                self.doc.items.push(LaidOutItem::Box(LaidOutBox {
+                    rect: Rect {
+                        x: place.x,
+                        y,
+                        width: place.width.unwrap_or(UNBOUNDED_WIDTH),
+                        height,
+                    },
+                    background: argb_or(rule.color, 0xFFE2_E8F0),
+                    ..Default::default()
+                }));
+                stack.end(height, below(rule.margin_bottom));
+            }
+            "Image" => {
+                let y = stack.begin(style.image.margin_top);
+                let height = self.image(node, y, place, None);
+                stack.end(height, below(style.image.margin_bottom));
+            }
+            "Video" => {
+                let Some(url) = node.attr("url").filter(|url| !url.is_empty()) else {
+                    return;
+                };
+                self.note_gap(node);
+                let y = stack.begin(style.video.margin_top);
+                let width = place.width.unwrap_or(UNBOUNDED_WIDTH);
+                let height = width / positive_or(style.video.aspect_ratio, 16.0 / 9.0);
+                self.doc.links.push(Link::new(node, url));
+                self.doc.items.push(LaidOutItem::Video(LaidOutVideo {
+                    rect: Rect {
+                        x: place.x,
+                        y,
+                        width,
+                        height,
+                    },
+                    background: argb_or(style.video.background_color, 0xFF00_0000),
+                    radius: style.video.border_radius,
+                    link: self.doc.links.len() as u32 - 1,
+                }));
+                self.widest = self.widest.max(place.x + width);
+                stack.end(height, below(style.video.margin_bottom));
+            }
+            _ if node.content.is_some() => self.paragraph(node, stack, place, trim),
+            _ => self.blocks(node.children_slice(), stack, place, trim),
+        }
+    }
+
+    fn paragraph(&mut self, node: &'a AstNode, stack: &mut Stack, place: Place, trim: Trim) {
+        let style = self.style();
+        let children = node.children_slice();
+        let (base, top, bottom) = match place.parent {
+            Parent::ListItem { is_lead: true } => (self.list_style(), 0.0, 0.0),
+            Parent::ListItem { is_lead: false } => {
+                (self.list_style(), style.list.item_spacing, 0.0)
+            }
+            Parent::Document | Parent::Quote => (
+                self.block_style(&style.paragraph),
+                style.paragraph.margin_top,
+                style.paragraph.margin_bottom,
+            ),
+        };
+        // A browser copies a blank line for a margin of half the text's size, and the
+        // web build has one below every paragraph an item goes on with.
+        let is_spaced = match place.parent {
+            Parent::ListItem { is_lead } => !is_lead && node.attr("tight") != Some("true"),
+            _ => bottom * 2.0 >= base.size,
+        };
+        if let [only] = children {
+            if only.node_type == "Image" {
+                self.block(only, stack, place, trim);
+                self.note_blank_line(is_spaced);
+                return;
+            }
+        }
+        let bottom = if trim == Trim::Nothing { bottom } else { 0.0 };
+        if !children.is_empty() && children.iter().all(is_image_like) {
+            let mut inner = Stack::new(stack.begin(top), true);
+            for child in children {
+                let y = inner.begin(style.image.margin_top);
+                let height = self.linked_image(child, y, place);
+                inner.end(height, style.image.margin_bottom);
+            }
+            let trailing = if trim == Trim::Chain {
+                0.0
+            } else {
+                inner.margin
+            };
+            stack.end(inner.y - stack.y, bottom.max(trailing));
+            self.note_blank_line(is_spaced);
             return;
         }
-        self.doc.images.push(InteractiveImageRect {
-            x,
+        let align = align_of(&style.paragraph.text_align);
+        let formulas = display_formulas(children);
+        if !formulas.is_empty() {
+            let is_boxed = place.parent == Parent::Document;
+            let mut inner = stack.enter(top, is_boxed);
+            let text = (&base, align);
+            self.text_with_blocks(&formulas, text, &mut inner, place, trim, |builder| {
+                builder.walk(node, &base);
+            });
+            stack.leave(inner, bottom, is_boxed);
+            self.note_blank_line(is_spaced);
+            return;
+        }
+        let y = stack.begin(top);
+        let mut builder = self.builder(base.clone(), align, place.width);
+        builder.walk(node, &base);
+        let text = builder.finish();
+        let height = self.push_text(text, place.x, y, place.width);
+        self.note_blank_line(is_spaced);
+        stack.end(height, bottom);
+    }
+
+    /// Lays out inline content with formulas and pictures in it that are blocks between its
+    /// lines.
+    fn text_with_blocks(
+        &mut self,
+        blocks: &[&'a AstNode],
+        (base, align): (&InlineStyle, Align),
+        stack: &mut Stack,
+        place: Place,
+        trim: Trim,
+        fill: impl Fn(&mut InlineBuilder<'_>),
+    ) {
+        let math = &self.style().math;
+        let image = &self.style().image;
+        for stretch in 0..=blocks.len() {
+            let mut builder = self.builder(base.clone(), align, place.width);
+            builder.stretch = stretch;
+            fill(&mut builder);
+            let text = builder.finish();
+            if text.is_empty() {
+                self.drop_leaves_of_no_text();
+            } else {
+                let y = stack.begin(0.0);
+                let height = self.push_text(text, place.x, y, place.width);
+                stack.end(height, 0.0);
+            }
+            let Some(block) = blocks.get(stretch) else {
+                break;
+            };
+            if is_image_like(block) {
+                let y = stack.begin(image.margin_top);
+                let height = self.linked_image(block, y, place);
+                stack.end(height, image.margin_bottom);
+            } else {
+                let y = stack.begin(math.margin_top);
+                let height = self.formula(block, y, place, base);
+                stack.end(height, math.margin_bottom);
+            }
+        }
+        if trim == Trim::Chain {
+            stack.margin = 0.0;
+        }
+    }
+
+    fn list(&mut self, node: &'a AstNode, stack: &mut Stack, place: Place, trim: Trim) {
+        let list = &self.style().list;
+        let items = node.children_slice();
+        let is_nested = matches!(place.parent, Parent::ListItem { .. });
+        let has_tasks = items.iter().any(is_task);
+        let (top, bottom, indent) = if is_nested {
+            (list.item_spacing, 0.0, list.margin_left)
+        } else if has_tasks {
+            (list.margin_top, list.margin_bottom, 0.0)
+        } else {
+            (list.margin_top, list.margin_bottom, list.margin_left)
+        };
+        let start = node
+            .attr("start")
+            .and_then(|start| start.parse::<i64>().ok())
+            .unwrap_or(1);
+        let is_ordered = node.node_type == "OrderedList";
+        let is_boxed = place.parent == Parent::Document;
+        let mut rows = stack.enter(top, is_boxed);
+        let inner = Place {
+            x: place.x + indent,
+            width: place.width.map(|width| (width - indent).max(1.0)),
+            parent: Parent::ListItem { is_lead: true },
+            lists: place.lists + 1,
+        };
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                // An item is a box of its own only in name: its margin collapses with
+                // that of the block it starts with.
+                rows.margin = rows.margin.max(list.item_spacing.max(0.0));
+            }
+            let is_last = index + 1 == items.len();
+            let marker = if is_task(item) {
+                None
+            } else if is_ordered {
+                Some(Marker::Number(start + index as i64))
+            } else {
+                Some(Marker::Symbol(match inner.lists {
+                    1 => MarkerShape::Disc,
+                    2 => MarkerShape::Circle,
+                    _ => MarkerShape::Square,
+                }))
+            };
+            let trim = if is_last && trim == Trim::Chain {
+                Trim::Chain
+            } else {
+                Trim::Nothing
+            };
+            self.list_item(item, marker, &mut rows, inner, trim);
+        }
+        let bottom = if trim == Trim::Nothing { bottom } else { 0.0 };
+        stack.leave(rows, bottom, is_boxed);
+    }
+
+    fn list_item(
+        &mut self,
+        item: &'a AstNode,
+        marker: Option<Marker>,
+        rows: &mut Stack,
+        place: Place,
+        trim: Trim,
+    ) {
+        let before = self.baseline.take();
+        let style = self.list_style();
+        let children = item.children_slice();
+        // Bare inline nodes, which a parser may leave in a tight item, are its line.
+        let (lead, rest) = match children.first() {
+            Some(first) if is_block(first) && !is_list(first) => (Some(first), &children[1..]),
+            Some(first) if is_list(first) => (None, children),
+            _ => (None, children),
+        };
+        let task = is_task(item).then(|| {
+            self.doc.tasks.push(Task {
+                index: self.doc.tasks.len() as i32,
+                checked: item.attr("taskChecked") == Some("true"),
+                text: item.plain_text(),
+            });
+            self.doc.tasks.len() - 1
+        });
+        let mut rest = rest;
+        let text_of_lead: Option<&'a [AstNode]> = match lead {
+            Some(lead) if lead.node_type == "Paragraph" && !holds_only_images(lead) => {
+                Some(lead.children_slice())
+            }
+            Some(_) => None,
+            None => {
+                let inline = rest.iter().take_while(|node| !is_block(node)).count();
+                let (inline, blocks) = rest.split_at(inline);
+                rest = blocks;
+                (!inline.is_empty()).then_some(inline)
+            }
+        };
+        if task.is_some() || text_of_lead.is_some() {
+            let mut base = style.clone();
+            if let Some(task) = task.filter(|task| self.doc.tasks[*task].checked) {
+                let tasks = &self.style().task_list;
+                base.color = argb_or(tasks.checked_text_color, base.color);
+                if tasks.checked_strikethrough {
+                    base.strikethrough = base.color;
+                }
+                debug_assert!(self.doc.tasks[task].checked);
+            }
+            let nodes = text_of_lead.unwrap_or_default();
+            // The line of an item is an inline element, and not a block like other paragraphs.
+            let base = base.boxed_around(nodes);
+            let fill = |builder: &mut InlineBuilder<'_>| {
+                if let Some(task) = task.filter(|_| builder.stretch == 0) {
+                    builder.push_checkbox(item, task, &base);
+                }
+                for node in nodes {
+                    builder.walk(node, &base);
+                }
+            };
+            let formulas = display_formulas(nodes);
+            if formulas.is_empty() {
+                let y = rows.begin(0.0);
+                let mut builder = self.builder(style.clone(), Align::Start, place.width);
+                fill(&mut builder);
+                let text = builder.finish();
+                let height = self.push_text(text, place.x, y, place.width);
+                rows.end(height, 0.0);
+            } else {
+                let trim = if rest.is_empty() { trim } else { Trim::Nothing };
+                let text = (&style, Align::Start);
+                self.text_with_blocks(&formulas, text, rows, place, trim, fill);
+            }
+        }
+        if let Some(lead) = lead.filter(|_| text_of_lead.is_none()) {
+            let trim = if rest.is_empty() { trim } else { Trim::Nothing };
+            self.block(lead, rows, place, trim);
+        }
+        let below = Place {
+            parent: Parent::ListItem { is_lead: false },
+            ..place
+        };
+        if children.is_empty() && task.is_none() {
+            // An empty item still has the line its marker is on.
+            let y = rows.begin(0.0);
+            let line = self.empty_line(&style);
+            self.note_baseline(y, &line);
+            rows.end(line.height, 0.0);
+        }
+        self.blocks(rest, rows, below, trim);
+        if let (Some(marker), Some(baseline)) = (marker, self.baseline) {
+            self.marker(marker, &style, place.x, baseline);
+        }
+        self.baseline = before.or(self.baseline);
+    }
+
+    /// The line a block with no text of its own still has.
+    fn empty_line(&self, style: &InlineStyle) -> Arc<InlineLayout> {
+        let mut text = InlineText::new(style.clone(), Align::Start);
+        text.push("\u{200b}", style);
+        layout_text(text, None)
+    }
+
+    /// Draws a marker outside its item, as far from the text as a browser does.
+    fn marker(&mut self, marker: Marker, style: &InlineStyle, x: f32, baseline: f32) {
+        match marker {
+            Marker::Symbol(shape) => {
+                // Blink works these out in whole device pixels.
+                let scale = crate::inline::device_scale();
+                let ascent = (ascent_of(style) * scale).round();
+                let offset = (ascent * 2.0 / 3.0).trunc();
+                let size = ((offset + 1.0) / 2.0).trunc();
+                let top = (3.0 * (ascent - offset) / 2.0).trunc();
+                self.doc.items.push(LaidOutItem::Marker {
+                    rect: Rect {
+                        x: x - (offset + 7.0) / scale,
+                        y: baseline + (top - ascent) / scale,
+                        width: size / scale,
+                        height: size / scale,
+                    },
+                    shape,
+                    color: style.color,
+                });
+            }
+            Marker::Number(number) => {
+                let style = InlineStyle {
+                    tabular: true,
+                    ..style.clone()
+                };
+                let mut text = InlineText::new(style.clone(), Align::Start);
+                text.push(&format!("{number}.\u{a0}"), &style);
+                let text = layout_text(text, None);
+                self.doc.items.push(LaidOutItem::Text(LaidOutText {
+                    x: x - text.content_width,
+                    y: baseline - text.first_baseline(),
+                    text,
+                    selectable: false,
+                    line: None,
+                }));
+            }
+        }
+    }
+
+    fn quote(&mut self, node: &'a AstNode, stack: &mut Stack, place: Place, trim: Trim) {
+        let quote = &self.style().blockquote;
+        let admonition = (node.node_type == "Admonition")
+            .then(|| Admonition::named(node.attr("admonitionType").unwrap_or("note")));
+        let (bar, background) = match admonition {
+            Some(admonition) => {
+                let colors = admonition.colors(&quote.admonitions);
+                (colors.color, colors.background_color)
+            }
+            None => (quote.border_color, quote.background_color),
+        };
+        let y = stack.begin(quote.margin_top);
+        let room = self.snapshot.desktop.control_room;
+        let (mut top, mut right) = (quote.padding, quote.padding);
+        if admonition.is_none() {
+            top = positive_or(room.top, top);
+            right = positive_or(room.right, right);
+        }
+        let line = border_width(quote.border_width);
+        let left = line + quote.gap_width + quote.padding;
+        let frame = self.doc.items.len();
+        let block = self.doc.blocks.len();
+        self.doc.items.push(LaidOutItem::Box(LaidOutBox::default()));
+        self.doc.items.push(LaidOutItem::Box(LaidOutBox::default()));
+        if admonition.is_none() {
+            let copied = copy_blocks(node.children_slice(), &self.snapshot.desktop);
+            self.doc.blocks.push(ControlBlock {
+                kind: ControlBlockKind::Quote,
+                rect: Rect::default(),
+                text: copied.plain,
+                html: copied.html,
+            });
+            // For the web build's copy button, which is ahead of the text.
+            self.note_blank_line(true);
+        }
+        let inner = Place {
+            x: place.x + left,
+            width: place.width.map(|width| (width - left - right).max(1.0)),
+            parent: Parent::Quote,
+            lists: place.lists,
+        };
+        let mut content = Stack::new(y + top, true);
+        if let Some(admonition) = admonition {
+            self.doc.leaves.push(Leaf::text(node, self.text_blocks, 0));
+            let height = self.admonition_title(admonition, bar, inner, content.y);
+            content.end(height, (quote.font_size * 0.4).round());
+        }
+        let own = if trim == Trim::Chain { trim } else { Trim::Own };
+        self.blocks(node.children_slice(), &mut content, inner, own);
+        let height = content.y + content.margin + quote.padding - y;
+        let width = place
+            .width
+            .unwrap_or_else(|| (self.widest - place.x + right).max(left + right));
+        let rect = Rect {
+            x: place.x,
             y,
             width,
             height,
-            url: url.to_string(),
-            alt_text: alt_text.to_string(),
+        };
+        self.widest = self.widest.max(rect.right());
+        self.doc.items[frame] = LaidOutItem::Box(LaidOutBox {
+            rect,
+            background,
+            radius: quote.border_radius,
+            ..Default::default()
         });
+        self.doc.items[frame + 1] = LaidOutItem::Box(LaidOutBox {
+            rect: Rect {
+                width: line,
+                ..rect
+            },
+            background: bar,
+            ..Default::default()
+        });
+        if admonition.is_none() {
+            self.doc.blocks[block].rect = rect;
+        }
+        let bottom = match trim {
+            Trim::Chain => 0.0,
+            // On the web a quote with a control has a wrapper, and the rule that trims the
+            // last block of a quote trims that instead.
+            Trim::Own if admonition.is_some() => 0.0,
+            Trim::Own | Trim::Nothing => quote.margin_bottom,
+        };
+        stack.end(height, bottom);
     }
 
-    fn push_paragraph(
+    /// The icon and the name of an admonition's type.
+    fn admonition_title(
         &mut self,
-        node: &AstNode,
-        base: &BlockStyle,
-        default_size: f32,
-        default_weight: u16,
+        admonition: Admonition,
+        color: u32,
+        place: Place,
+        y: f32,
+    ) -> f32 {
+        let x = place.x;
+        let quote = &self.style().blockquote;
+        let size = positive_or(quote.font_size, 15.0);
+        let icon = size.ceil();
+        let height = icon.max(size * 1.2);
+        self.doc.items.push(LaidOutItem::Picture(LaidOutPicture {
+            rect: Rect {
+                x,
+                y: y + (height - icon) / 2.0,
+                width: icon,
+                height: icon,
+            },
+            source: Some(admonition.icon(color)),
+            fit: ImageFit::Contain,
+            radius: 0.0,
+            url: String::new(),
+            alt_text: String::new(),
+            label: String::new(),
+            title: None,
+            pressable: false,
+            link: None,
+        }));
+        let style = InlineStyle {
+            family: text_family(&quote.font_family),
+            size,
+            weight: 700,
+            color,
+            line_height: size * 1.2,
+            ..Default::default()
+        };
+        let mut title = InlineText::new(style.clone(), Align::Start);
+        title.push(admonition.title(), &style);
+        let title_x = x + icon + (icon * 0.4).round();
+        self.push_text(title, title_x, y + (height - size * 1.2) / 2.0, None);
+        if let Some(LaidOutItem::Text(title)) = self.doc.items.last_mut() {
+            title.line = place.width.map(|width| (x, width));
+        }
+        height
+    }
+
+    fn code(&mut self, node: &'a AstNode, y: f32, place: Place) -> f32 {
+        let block = &self.style().code_block;
+        let options = &self.snapshot.desktop;
+        let source = node.plain_text();
+        let code = source.strip_suffix('\n').unwrap_or(&source);
+        if is_embed(node, &options.embeds.language) {
+            let height = options.embeds.heights.get(self.doc.embeds.len());
+            self.doc.embeds.push(self.doc.items.len());
+            if let Some(height) = height.copied().flatten() {
+                // It has no leaf: like Electron, a selection across it copies nothing for it.
+                self.doc.items.push(LaidOutItem::Embed(LaidOutEmbed {
+                    rect: Rect {
+                        x: place.x,
+                        y,
+                        width: place.width.unwrap_or(0.0),
+                        height,
+                    },
+                    code: code.to_string(),
+                }));
+                return height;
+            }
+        }
+        let base = InlineStyle {
+            family: code_family(&block.font_family),
+            size: positive_or(block.font_size, 13.0),
+            weight: parse_font_weight(&block.font_weight),
+            color: argb_or(block.color, self.text_color()),
+            line_height: block.line_height.max(0.0),
+            ..Default::default()
+        };
+        let mut text = InlineText::new(base.clone(), Align::Start);
+        match options.code_tokens.get(&code_key(code)) {
+            Some(tokens) => push_tokens(&mut text, code, tokens, &base, |role| {
+                block.syntax_colors.color_for(role, base.color)
+            }),
+            None => {
+                let mut cursor = 0;
+                for &(start, end, role) in node.tokens.as_deref().unwrap_or_default() {
+                    let (start, end) = (start.min(code.len()), end.min(code.len()));
+                    let is_whole = code.is_char_boundary(start) && code.is_char_boundary(end);
+                    if start < cursor || end <= start || !is_whole {
+                        continue;
+                    }
+                    text.push(&code[cursor..start], &base);
+                    let color = block.syntax_colors.color_for(role, base.color);
+                    let style = InlineStyle {
+                        color,
+                        ..base.clone()
+                    };
+                    text.push(&code[start..end], &style);
+                    cursor = end;
+                }
+                text.push(&code[cursor..], &base);
+            }
+        }
+        let border = border_width(block.border_width);
+        let left = block.padding + border;
+        let right = positive_or(options.control_room.right, block.padding) + border;
+        let top = positive_or(options.control_room.top, block.padding) + border;
+        let room = place.width.map(|width| (width - left - right).max(1.0));
+        let text = layout_text(text, room.filter(|_| options.wrap_code));
+        let view = room.unwrap_or(text.content_width);
+        let height = top + text.height + block.padding + border;
+        let rect = Rect {
+            x: place.x,
+            y,
+            width: place.width.unwrap_or(view + left + right),
+            height,
+        };
+        self.note_baseline(y + top, &text);
+        self.widest = self.widest.max(rect.right());
+        let copied = without_trailing_blank_lines(&source).to_string();
+        self.doc.blocks.push(ControlBlock {
+            kind: ControlBlockKind::Code,
+            rect,
+            text: copied.clone(),
+            html: String::new(),
+        });
+        self.doc.leaves.push(Leaf::text(node, self.text_blocks, 0));
+        self.text_blocks += 1;
+        self.note_blank_line(true);
+        self.doc.items.push(LaidOutItem::Code(LaidOutCode {
+            frame: LaidOutBox {
+                rect,
+                background: block.background_color,
+                border_color: block.border_color,
+                border_width: border,
+                radius: block.border_radius,
+            },
+            x: place.x + left,
+            y: y + top,
+            width: view,
+            text,
+            code: copied,
+            language: node.attr("language").unwrap_or("").to_string(),
+        }));
+        height
+    }
+
+    /// A display formula, whose source looks like the text `around` it if KaTeX refuses it.
+    fn formula(&mut self, node: &'a AstNode, y: f32, place: Place, around: &InlineStyle) -> f32 {
+        let formula = match self.display_formula(node) {
+            Ok(formula) => formula,
+            Err(refusal) => return self.refused_formula(node, refusal, y, place, around),
+        };
+        let natural_width = natural_formula_width(&formula) + self.style().math.padding * 2.0;
+        let width = place.width.unwrap_or(natural_width);
+        let laid_out = self.place_formula(formula, place.x, y, width);
+        if let Some((_, baseline, _)) = laid_out.bases.first() {
+            self.baseline.get_or_insert(y + baseline);
+        }
+        self.widest = self.widest.max(place.x + width);
+        let height = laid_out.rect.height;
+        self.doc.items.push(LaidOutItem::Formula(laid_out));
+        height
+    }
+
+    fn display_formula(&mut self, node: &AstNode) -> Result<Arc<Formula>, Refusal> {
+        let style = self.style();
+        let em = positive_or(style.math.font_size, style.paragraph.font_size);
+        let formula = formula(&node.plain_text(), true, em, self.equations)?;
+        self.note_gap(node);
+        self.equations += formula.equations;
+        Ok(formula)
+    }
+
+    fn place_formula(
+        &self,
+        formula: Arc<Formula>,
         x: f32,
         y: f32,
-        avail_width: Option<f32>,
-        override_color: Option<u32>,
-        strikethrough_all: bool,
-        want_label: bool,
-    ) -> (f32, f32, Option<String>) {
-        let mut ctx = InlineCtx::from_block(
-            base,
-            default_size,
-            default_weight,
-            self.default_text_color(),
-        );
-        if let Some(c) = override_color {
-            ctx.color = c;
-        }
-        if strikethrough_all {
-            ctx.strikethrough = true;
-        }
-        let mut builder = InlineBuilder::new(self.style()).with_inline_images();
-        if node.node_type == "LatexMathDisplay" {
-            builder.walk(node, &ctx);
-        } else {
-            for child in node.children_slice() {
-                builder.walk(child, &ctx);
-            }
-        }
-        let BuiltParagraph {
-            paragraph,
-            links,
-            plain_text,
-            inline_images,
-        } = builder.finish(text_align_of(&base.text_align));
-        let (w, h) = self.measure_para(&paragraph, avail_width);
-        let box_w = avail_width.map_or(w, |aw| {
-            if paragraph.text_align == RichTextAlign::Natural
-                || paragraph.text_align == RichTextAlign::Left
-            {
-                w.max(aw)
-            } else {
-                aw
-            }
-        });
-
-        for link in &links {
-            let rects = rich_text_range_rects(&paragraph, box_w.max(1.0), link.byte_range.clone());
-            if rects.is_empty() && h > 0.0 && w > 0.0 {
-                // In unit tests without TextService, still keep non-zero fallback span info if needed.
-            } else {
-                for (rx, ry, rw, rh) in rects {
-                    if rw > 0.0 && rh > 0.0 {
-                        self.doc.links.push(InteractiveLinkRect {
-                            x: x + rx,
-                            y: y + ry,
-                            width: rw,
-                            height: rh,
-                            url: link.url.clone(),
-                            source_type: link.source_type.clone(),
-                        });
-                    }
-                }
-            }
-        }
-
-        let image_atoms: Vec<ImageAtom> = inline_images
-            .iter()
-            .map(|image| ImageAtom {
-                byte_range: image.byte_range.clone(),
-                label: image_label(&image.alt_text).to_string(),
-            })
-            .collect();
-        let label = want_label
-            .then(|| text_with_image_alts(&plain_text, &image_atoms, 0..plain_text.len()));
-        for image in inline_images {
-            let rects = rich_text_range_rects(&paragraph, box_w.max(1.0), image.byte_range.clone());
-            let Some(&(rx, ry, rw, rh)) = rects.first() else {
-                continue;
-            };
-            let width = rw.min(image.width);
-            let height = image.height.min(rh);
-            let rect_x = x + rx;
-            let rect_y = y + ry + (rh - height) * 0.5;
-            self.register_image_press(rect_x, rect_y, width, height, &image.url, &image.alt_text);
-            self.doc.items.push(LaidOutItem::InlineImage {
-                x: rect_x,
-                y: rect_y,
-                width,
-                height,
-                source: image.source,
+        width: f32,
+    ) -> Arc<LaidOutFormula> {
+        let math = &self.style().math;
+        let align = align_of(&math.text_align);
+        let points = |pixels: f32| pixels / device_scale();
+        // Blink cuts what is halved to 64ths of a pixel.
+        let unit = points(1.0 / 64.0);
+        let ends = formula.lines.iter().map(|line| {
+            let before = line.bases.iter().scan(0.0, |start, base| {
+                let end = *start + base.right;
+                *start += base.width;
+                Some(end)
             });
+            points(before.fold(0.0, f32::max))
+        });
+        // What is too wide leaves no room to its right.
+        let content_width = math.padding + ends.fold(0.0, f32::max);
+        let bottom = |line: &DisplayLine| line.baseline + line.below;
+        let above = points(formula.lines[0].above);
+        let text_height = above + points(formula.lines.last().map_or(0.0, bottom));
+        let content_height = math.padding * 2.0 + text_height;
+        let mut height = content_height;
+        if content_width > width + 0.5 {
+            height += self.scroll_bar;
         }
 
-        if h > 0.0 || !paragraph.runs.is_empty() {
-            self.doc
-                .items
-                .push(LaidOutItem::Paragraph(LaidOutParagraph {
-                    x,
-                    y,
-                    width: box_w,
-                    height: h,
-                    paragraph,
-                    plain_text,
-                    links,
-                    image_atoms,
-                }));
+        let room = width - math.padding * 2.0;
+        let mut bases = Vec::new();
+        for line in &formula.lines {
+            let free = (room - line_width(line)).max(0.0);
+            let mut x = math.padding
+                + match align {
+                    Align::Start => 0.0,
+                    Align::Center => ((free / unit).round() / 2.0).floor() * unit,
+                    Align::End => free,
+                };
+            for base in &line.bases {
+                let baseline = math.padding + above + points(line.baseline);
+                bases.push((x, baseline, base.clone()));
+                x += points(base.width);
+            }
         }
-        (w, h, label)
-    }
-
-    fn layout_children(
-        &mut self,
-        children: &[AstNode],
-        x: f32,
-        start_y: f32,
-        avail_width: Option<f32>,
-        list_depth: usize,
-        allow_trailing_margin: bool,
-    ) -> (f32, f32) {
-        let mut y = start_y;
-        let mut max_w = 0.0f32;
-        let visible_last = children.iter().rposition(|n| n.node_type != "BlankLine");
-        for (idx, child) in children.iter().enumerate() {
-            let is_last = Some(idx) == visible_last;
-            let keep_bottom_margin = allow_trailing_margin || !is_last;
-            let (bw, new_y) = self.layout_block(
-                child,
+        if let Some(tag) = &formula.tag {
+            let x = math.padding + room - points(tag.base.width);
+            let baseline = math.padding + above + points(tag.baseline);
+            bases.push((x, baseline, tag.base.clone()));
+        }
+        Arc::new(LaidOutFormula {
+            rect: Rect {
                 x,
                 y,
-                avail_width,
-                list_depth,
-                idx == 0,
-                keep_bottom_margin,
-            );
-            max_w = max_w.max(bw);
-            y = new_y;
-        }
-        (max_w, y - start_y)
+                width,
+                height,
+            },
+            background: math.background_color,
+            color: argb_or(math.color, self.text_color()),
+            formula,
+            bases,
+            content_width,
+            content_height,
+        })
     }
 
-    fn layout_block(
+    fn refused_formula(
         &mut self,
         node: &AstNode,
-        x: f32,
-        mut y: f32,
-        avail_width: Option<f32>,
-        list_depth: usize,
-        is_first: bool,
-        keep_bottom_margin: bool,
-    ) -> (f32, f32) {
-        match node.node_type.as_str() {
-            "BlankLine" => (0.0, y),
-            "Paragraph" | "LatexMathDisplay" => {
-                if node.node_type == "Paragraph" {
-                    if let [only] = node.children_slice() {
-                        if only.node_type == "Image" {
-                            return self.layout_block(
-                                only,
-                                x,
-                                y,
-                                avail_width,
-                                list_depth,
-                                is_first,
-                                keep_bottom_margin,
-                            );
-                        }
-                    }
-                }
-                let p = &self.style().paragraph;
-                let is_tight = node.attr("tight") == Some("true");
-                if !is_first && !is_tight {
-                    y += p.margin_top.max(0.0);
-                }
-                let (w, h, _) =
-                    self.push_paragraph(node, p, 15.0, 400, x, y, avail_width, None, false, false);
-                y += h;
-                if keep_bottom_margin && !is_tight {
-                    y += p.margin_bottom.max(0.0);
-                }
-                (w, y)
-            }
-            "Heading" => {
-                let level = node
-                    .attr("level")
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(1)
-                    .clamp(1, 6);
-                let h_style = self.style().heading_style(level);
-                let default_size = match level {
-                    1 => 24.0,
-                    2 => 20.0,
-                    3 => 17.0,
-                    _ => 15.0,
-                };
-                if !is_first {
-                    y += h_style.margin_top.max(0.0);
-                }
-                let (w, h, _) = self.push_paragraph(
-                    node,
-                    h_style,
-                    default_size,
-                    700,
-                    x,
-                    y,
-                    avail_width,
-                    None,
-                    false,
-                    false,
-                );
-                y += h;
-                if keep_bottom_margin {
-                    y += h_style.margin_bottom.max(0.0);
-                }
-                (w, y)
-            }
-            "UnorderedList" | "OrderedList" => {
-                let ls = self.style().list.clone();
-                if list_depth == 0 && !is_first {
-                    y += ls.margin_top.max(0.0);
-                }
-                let is_ordered = node.node_type == "OrderedList";
-                let start_num = node
-                    .attr("start")
-                    .and_then(|s| s.parse::<i64>().ok())
-                    .unwrap_or(1);
-                let indent = ls.margin_left.max(0.0);
-                let gap = if ls.gap_width > 0.0 {
-                    ls.gap_width
-                } else {
-                    8.0
-                };
-                let bullet_size = if ls.bullet_size > 0.0 {
-                    ls.bullet_size
-                } else {
-                    6.0
-                };
-                let font_size = if ls.font_size > 0.0 {
-                    ls.font_size
-                } else {
-                    self.default_font_size()
-                };
-                let marker_lh = if ls.line_height > 0.0 {
-                    ls.line_height
-                } else {
-                    font_size * 1.4
-                };
-                let marker_family = normalize_font_family(&ls.font_family);
-                let marker_weight = parse_font_weight(&ls.marker_font_weight);
-                let marker_color = argb_or(
-                    ls.marker_color,
-                    argb_or(ls.bullet_color, self.default_text_color()),
-                );
-                let bullet_color = argb_or(ls.bullet_color, marker_color);
-
-                let items = node.children_slice();
-                let mut max_w = 0.0f32;
-                let item_spacing = ls.item_spacing.max(2.0);
-                for (idx, item) in items.iter().enumerate() {
-                    if idx > 0 {
-                        y += item_spacing;
-                    }
-                    let is_task = item.attr("isTask") == Some("true");
-                    let checked = item.attr("taskChecked") == Some("true");
-                    let checkbox_size = if self.style().task_list.checkbox_size > 0.0 {
-                        self.style().task_list.checkbox_size
-                    } else {
-                        16.0
-                    };
-                    let marker_label = if is_ordered {
-                        format!("{}.", start_num + idx as i64)
-                    } else {
-                        String::new()
-                    };
-                    let marker_w = if is_task {
-                        checkbox_size
-                    } else if is_ordered {
-                        let measured = measure_text(
-                            &marker_label,
-                            &TextStyle {
-                                family: marker_family.clone(),
-                                size: font_size,
-                                weight: marker_weight,
-                                line_height: marker_lh,
-                                ..Default::default()
-                            },
-                            None,
-                        )
-                        .map(|e| e.width)
-                        .unwrap_or_else(|| marker_label.len() as f32 * font_size * 0.55);
-                        measured.max(ls.marker_min_width).max(14.0)
-                    } else {
-                        (bullet_size + 4.0).max(ls.marker_min_width).max(12.0)
-                    };
-
-                    let content_x = x + indent + marker_w + gap;
-                    let content_avail =
-                        avail_width.map(|w| (w - indent - marker_w - gap).max(40.0));
-                    let bullet_idx = self.doc.items.len();
-                    let kind = if is_task {
-                        BulletKind::Checkbox {
-                            checked,
-                            checked_color: argb_or(
-                                self.style().task_list.checked_color,
-                                0xFF25_63EB,
-                            ),
-                            border_color: argb_or(self.style().task_list.border_color, 0xFF64_748B),
-                            checkmark_color: argb_or(
-                                self.style().task_list.checkmark_color,
-                                0xFFFF_FFFF,
-                            ),
-                            size: checkbox_size,
-                            radius: self.style().task_list.checkbox_border_radius.max(3.0),
-                        }
-                    } else if is_ordered {
-                        BulletKind::Number {
-                            label: marker_label,
-                            color: marker_color,
-                            size: font_size,
-                            weight: marker_weight,
-                            family: marker_family.clone(),
-                            line_height: marker_lh,
-                        }
-                    } else {
-                        BulletKind::Disc {
-                            depth: list_depth,
-                            color: bullet_color,
-                            size: bullet_size,
-                        }
-                    };
-                    self.doc.items.push(LaidOutItem::Bullet {
-                        x: x + indent,
-                        y,
-                        width: marker_w,
-                        line_height: marker_lh,
-                        kind,
-                    });
-
-                    let item_start_y = y;
-                    let mut item_text = String::new();
-                    let reports_text = is_task && self.snapshot.enable_task_list_item_toggle;
-                    let list_block_style = BlockStyle {
-                        font_size,
-                        font_family: ls.font_family.clone(),
-                        font_weight: ls.font_weight.clone(),
-                        color: if is_task
-                            && checked
-                            && self.style().task_list.checked_text_color >> 24 != 0
-                        {
-                            self.style().task_list.checked_text_color
-                        } else {
-                            argb_or(ls.color, self.default_text_color())
-                        },
-                        margin_top: 0.0,
-                        margin_bottom: 4.0,
-                        line_height: ls.line_height,
-                        text_align: String::new(),
-                    };
-
-                    let children = item.children_slice();
-                    for (c_idx, child) in children.iter().enumerate() {
-                        let is_last_child = c_idx + 1 == children.len();
-                        if child.node_type == "Paragraph" {
-                            let is_tight = child.attr("tight") == Some("true");
-                            let (cw, ch, label) = self.push_paragraph(
-                                child,
-                                &list_block_style,
-                                font_size,
-                                400,
-                                content_x,
-                                y,
-                                content_avail,
-                                None,
-                                is_task && checked && self.style().task_list.checked_strikethrough,
-                                reports_text && item_text.is_empty(),
-                            );
-                            if let Some(label) = label {
-                                item_text = label;
-                            }
-                            max_w = max_w.max(indent + marker_w + gap + cw);
-                            y += ch;
-                            if !is_last_child && !is_tight {
-                                y += 4.0;
-                            }
-                        } else {
-                            let (cw, next_y) = self.layout_block(
-                                child,
-                                content_x,
-                                y,
-                                content_avail,
-                                list_depth + 1,
-                                c_idx == 0,
-                                !is_last_child,
-                            );
-                            max_w = max_w.max(indent + marker_w + gap + cw);
-                            y = next_y;
-                        }
-                    }
-
-                    let item_h = (y - item_start_y).max(marker_lh);
-                    y = item_start_y + item_h;
-                    if is_task {
-                        let task_idx = self.task_index;
-                        self.task_index += 1;
-                        if reports_text {
-                            self.doc.task_toggles.push(InteractiveTaskRect {
-                                x: x + indent,
-                                y: item_start_y,
-                                width: marker_w + gap,
-                                height: marker_lh.max(checkbox_size),
-                                index: task_idx,
-                                checked,
-                                text: item_text,
-                            });
-                        }
-                    } else if let Some(LaidOutItem::Bullet { .. }) = self.doc.items.get(bullet_idx)
-                    {
-                    }
-                }
-
-                if list_depth == 0 && keep_bottom_margin {
-                    y += ls.margin_bottom.max(0.0);
-                }
-                (max_w, y)
-            }
-            "Blockquote" | "Admonition" => {
-                let bq = &self.style().blockquote;
-                if !is_first {
-                    y += bq.margin_top.max(0.0);
-                }
-                let is_admonition = node.node_type == "Admonition";
-                let adm_type = node.attr("admonitionType").unwrap_or("note");
-                let (accent_color, bg_color) = if is_admonition {
-                    let adm = match adm_type {
-                        "tip" => &bq.admonitions.tip,
-                        "important" => &bq.admonitions.important,
-                        "warning" => &bq.admonitions.warning,
-                        "caution" => &bq.admonitions.caution,
-                        _ => &bq.admonitions.note,
-                    };
-                    (
-                        argb_or(adm.color, argb_or(bq.border_color, 0xFF3B_82F6)),
-                        argb_or(adm.background_color, bq.background_color),
-                    )
-                } else {
-                    (argb_or(bq.border_color, 0xFF94_A3B8), bq.background_color)
-                };
-
-                let bar_w = if bq.border_width > 0.0 {
-                    bq.border_width
-                } else {
-                    3.0
-                };
-                let gap = if bq.gap_width > 0.0 {
-                    bq.gap_width
-                } else {
-                    12.0
-                };
-                let pad = bq.padding.max(if bg_color >> 24 != 0 { 10.0 } else { 0.0 });
-                let inner_x = x + bar_w + gap + pad;
-                let inner_avail = avail_width.map(|w| (w - bar_w - gap - pad * 2.0).max(40.0));
-                let box_top = y;
-                let rect_idx = self.doc.items.len();
-                self.doc.items.push(LaidOutItem::Rect {
-                    x,
-                    y: box_top,
-                    width: 0.0,
-                    height: 0.0,
-                    bg_color: 0,
-                    border_color: 0,
-                    border_width: 0.0,
-                    border_radius: 0.0,
-                });
-                let bar_idx = self.doc.items.len();
-                self.doc.items.push(LaidOutItem::Rect {
-                    x: x + pad,
-                    y: box_top + pad,
-                    width: bar_w,
-                    height: 0.0,
-                    bg_color: accent_color,
-                    border_color: 0,
-                    border_width: 0.0,
-                    border_radius: bar_w * 0.5,
-                });
-
-                y += pad;
-                let mut inner_max_w = 0.0f32;
-                if is_admonition {
-                    let title = match adm_type {
-                        "tip" => "Tip",
-                        "important" => "Important",
-                        "warning" => "Warning",
-                        "caution" => "Caution",
-                        _ => "Note",
-                    };
-                    let title_para = RichParagraph {
-                        runs: vec![RichTextRun {
-                            text: title.to_string(),
-                            family: normalize_font_family(&bq.font_family),
-                            size: if bq.font_size > 0.0 {
-                                bq.font_size
-                            } else {
-                                self.default_font_size()
-                            },
-                            weight: 700,
-                            color: accent_color,
-                            line_height: bq.line_height,
-                            ..Default::default()
-                        }],
-                        ..Default::default()
-                    };
-                    let (tw, th) = self.measure_para(&title_para, inner_avail);
-                    self.doc
-                        .items
-                        .push(LaidOutItem::Paragraph(LaidOutParagraph {
-                            x: inner_x,
-                            y,
-                            width: inner_avail.unwrap_or(tw).max(tw),
-                            height: th,
-                            paragraph: title_para,
-                            plain_text: title.to_string(),
-                            links: Vec::new(),
-                            image_atoms: Vec::new(),
-                        }));
-                    inner_max_w = inner_max_w.max(tw);
-                    y += th + 4.0;
-                }
-
-                let (cw, _) = self.layout_children(
-                    node.children_slice(),
-                    inner_x,
-                    y,
-                    inner_avail,
-                    list_depth,
-                    false,
-                );
-                inner_max_w = inner_max_w.max(cw);
-                y = self.doc_bottom_after(bar_idx).max(y) + pad;
-
-                let box_w = avail_width.unwrap_or(bar_w + gap + pad * 2.0 + inner_max_w);
-                let box_h = (y - box_top).max(bar_w);
-                if let Some(LaidOutItem::Rect {
-                    width,
-                    height,
-                    bg_color: bg,
-                    border_radius,
-                    ..
-                }) = self.doc.items.get_mut(rect_idx)
-                {
-                    *width = box_w;
-                    *height = box_h;
-                    *bg = bg_color;
-                    *border_radius = bq.border_radius;
-                }
-                if let Some(LaidOutItem::Rect { height, .. }) = self.doc.items.get_mut(bar_idx) {
-                    *height = (box_h - pad * 2.0).max(bar_w);
-                }
-
-                if keep_bottom_margin {
-                    y += bq.margin_bottom.max(0.0);
-                }
-                (box_w, y)
-            }
-            "CodeBlock" => {
-                let cb = &self.style().code_block;
-                if !is_first {
-                    y += cb.margin_top.max(0.0);
-                }
-                let language = node.attr("language").unwrap_or("").to_string();
-                let display_language = node
-                    .attr("displayLanguage")
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| language.clone());
-                let mut code = node.content.clone().unwrap_or_default();
-                while code.ends_with('\n') {
-                    code.pop();
-                }
-
-                let font_size = if cb.font_size > 0.0 {
-                    cb.font_size
-                } else {
-                    13.0
-                };
-                let line_height = if cb.line_height > 0.0 {
-                    cb.line_height
-                } else {
-                    19.0
-                };
-                let family = {
-                    let norm = normalize_font_family(&cb.font_family);
-                    if norm.is_empty() {
-                        "monospace".to_string()
-                    } else {
-                        norm
-                    }
-                };
-                let default_fg = argb_or(cb.color, 0xFFE2_E8F0);
-                let bg_color = argb_or(cb.background_color, 0xFF0F_172A);
-                let border_color = cb.border_color;
-                let border_width = if border_color >> 24 != 0 && cb.border_width <= 0.0 {
-                    1.0
-                } else {
-                    cb.border_width.max(0.0)
-                };
-                let pad = if cb.padding > 0.0 { cb.padding } else { 12.0 };
-                let inset = pad + border_width;
-                let header_font_size = font_size * 0.85;
-                let header_h = if self.snapshot.is_gfm {
-                    let label_h = measure_text(
-                        "Ag",
-                        &TextStyle {
-                            size: header_font_size,
-                            weight: 500,
-                            ..Default::default()
-                        },
-                        None,
-                    )
-                    .map(|e| e.height.ceil())
-                    .unwrap_or_else(|| (header_font_size * 1.25).ceil());
-                    inset + label_h
-                } else {
-                    0.0
-                };
-
-                let mut runs = Vec::new();
-                if let Some(tokens) = &node.tokens {
-                    let mut cursor = 0usize;
-                    let code_len = code.len();
-                    for &(raw_start, raw_end, token_type) in tokens {
-                        let start = raw_start.min(code_len);
-                        let end = raw_end.min(code_len);
-                        if start < cursor || end <= start {
-                            continue;
-                        }
-                        if !code.is_char_boundary(start) || !code.is_char_boundary(end) {
-                            continue;
-                        }
-                        if start > cursor {
-                            runs.push(RichTextRun {
-                                text: code[cursor..start].to_string(),
-                                family: family.clone(),
-                                size: font_size,
-                                weight: 400,
-                                color: default_fg,
-                                line_height,
-                                ..Default::default()
-                            });
-                        }
-                        runs.push(RichTextRun {
-                            text: code[start..end].to_string(),
-                            family: family.clone(),
-                            size: font_size,
-                            weight: 400,
-                            color: cb.syntax_colors.color_for(token_type, default_fg),
-                            line_height,
-                            ..Default::default()
-                        });
-                        cursor = end;
-                    }
-                    if cursor < code_len {
-                        runs.push(RichTextRun {
-                            text: code[cursor..].to_string(),
-                            family: family.clone(),
-                            size: font_size,
-                            weight: 400,
-                            color: default_fg,
-                            line_height,
-                            ..Default::default()
-                        });
-                    }
-                } else {
-                    runs.push(RichTextRun {
-                        text: code.clone(),
-                        family: family.clone(),
-                        size: font_size,
-                        weight: 400,
-                        color: default_fg,
-                        line_height,
-                        ..Default::default()
-                    });
-                }
-
-                let paragraph = RichParagraph {
-                    runs,
-                    text_align: RichTextAlign::Left,
-                    max_lines: 0,
-                };
-                let (content_w, content_h) = self.measure_para(&paragraph, None);
-                let natural_box_w = content_w + inset * 2.0;
-                let box_w = avail_width
-                    .unwrap_or(natural_box_w)
-                    .max(natural_box_w.min(avail_width.unwrap_or(natural_box_w)));
-                let code_h = if code.is_empty() {
-                    0.0
-                } else {
-                    content_h.max(line_height)
-                };
-                let box_h = header_h + code_h + inset * 2.0;
-
-                if self.snapshot.enable_code_block_press {
-                    self.doc.code_copies.push(InteractiveCopyRect {
-                        x,
-                        y,
-                        width: box_w,
-                        height: box_h,
-                        code: code.clone(),
-                        language: language.clone(),
-                    });
-                }
-
-                let header_text_color = (default_fg & 0x00FF_FFFF) | 0x9900_0000;
-                let divider_color = (default_fg & 0x00FF_FFFF) | 0x3300_0000;
-
-                self.doc
-                    .items
-                    .push(LaidOutItem::CodeBlock(LaidOutCodeBlock {
-                        x,
-                        y,
-                        width: box_w,
-                        height: box_h,
-                        content_width: content_w,
-                        content_height: code_h.max(line_height),
-                        inset,
-                        header_height: header_h,
-                        header_font_size,
-                        language,
-                        display_language,
-                        code,
-                        paragraph,
-                        bg_color,
-                        border_color,
-                        border_width,
-                        border_radius: if cb.border_radius > 0.0 {
-                            cb.border_radius
-                        } else {
-                            8.0
-                        },
-                        header_text_color,
-                        divider_color,
-                    }));
-
-                y += box_h;
-                if keep_bottom_margin {
-                    y += cb.margin_bottom.max(0.0);
-                }
-                (box_w, y)
-            }
-            "Table" => {
-                let tb = &self.style().table;
-                if !is_first {
-                    y += tb.margin_top.max(0.0);
-                }
-                let mut rows: Vec<(bool, &AstNode)> = Vec::new();
-                for child in node.children_slice() {
-                    match child.node_type.as_str() {
-                        "TableHead" => {
-                            for r in child.children_slice() {
-                                if r.node_type == "TableRow" {
-                                    rows.push((true, r));
-                                }
-                            }
-                        }
-                        "TableBody" => {
-                            for r in child.children_slice() {
-                                if r.node_type == "TableRow" {
-                                    rows.push((false, r));
-                                }
-                            }
-                        }
-                        "TableRow" => rows.push((false, child)),
-                        _ => {}
-                    }
-                }
-                let col_count = rows
-                    .iter()
-                    .map(|(_, r)| r.children_slice().len())
-                    .max()
-                    .unwrap_or(0);
-                if col_count == 0 {
-                    return (0.0, y);
-                }
-
-                let pad_x = if tb.cell_padding_horizontal > 0.0 {
-                    tb.cell_padding_horizontal
-                } else {
-                    10.0
-                };
-                let pad_y = if tb.cell_padding_vertical > 0.0 {
-                    tb.cell_padding_vertical
-                } else {
-                    6.0
-                };
-                let border_w = if tb.border_width > 0.0 {
-                    tb.border_width
-                } else {
-                    1.0
-                };
-                let border_color = argb_or(tb.border_color, 0xFFCB_D5E1);
-                let header_bg = argb_or(tb.header_background_color, 0xFFF1_F5F9);
-                let even_bg = argb_or(tb.row_even_background_color, 0xFFFF_FFFF);
-                let odd_bg = argb_or(tb.row_odd_background_color, 0xFFF8_FAFC);
-                let body_fg = argb_or(tb.color, self.default_text_color());
-                let header_fg = argb_or(tb.header_text_color, body_fg);
-                let font_size = if tb.font_size > 0.0 {
-                    tb.font_size
-                } else {
-                    14.0
-                };
-                let line_height = tb.line_height;
-
-                // Measure natural width per cell & build RichParagraph for each cell.
-                let mut col_nat_widths = vec![48.0f32; col_count];
-                struct PreparedCell {
-                    paragraph: RichParagraph,
-                    links: Vec<LinkSpan>,
-                    align: RichTextAlign,
-                }
-                let mut prepared_rows: Vec<(bool, Vec<PreparedCell>)> =
-                    Vec::with_capacity(rows.len());
-
-                for &(is_header, row_node) in &rows {
-                    let cells = row_node.children_slice();
-                    let mut row_cells = Vec::with_capacity(col_count);
-                    for col_idx in 0..col_count {
-                        let cell_node = cells.get(col_idx);
-                        let align = cell_node
-                            .and_then(|c| c.attr("align"))
-                            .map(text_align_of)
-                            .unwrap_or(RichTextAlign::Left);
-                        let ctx = InlineCtx {
-                            family: normalize_font_family(
-                                if is_header && !tb.header_font_family.is_empty() {
-                                    &tb.header_font_family
-                                } else {
-                                    &tb.font_family
-                                },
-                            ),
-                            size: font_size,
-                            weight: if is_header {
-                                700
-                            } else {
-                                parse_font_weight(&tb.font_weight)
-                            },
-                            italic: false,
-                            color: if is_header { header_fg } else { body_fg },
-                            background_color: 0,
-                            line_height,
-                            underline: false,
-                            strikethrough: false,
-                            link_url: None,
-                            link_source_type: None,
-                        };
-                        let mut builder = InlineBuilder::new(self.style());
-                        if let Some(c) = cell_node {
-                            for ch in c.children_slice() {
-                                builder.walk(ch, &ctx);
-                            }
-                        }
-                        let BuiltParagraph {
-                            paragraph: para,
-                            links,
-                            ..
-                        } = builder.finish(align);
-                        let (nw, _) = self.measure_para(&para, None);
-                        col_nat_widths[col_idx] =
-                            col_nat_widths[col_idx].max(nw + pad_x * 2.0 + 4.0);
-                        row_cells.push(PreparedCell {
-                            paragraph: para,
-                            links,
-                            align,
-                        });
-                    }
-                    prepared_rows.push((is_header, row_cells));
-                }
-
-                let total_nat: f32 = col_nat_widths.iter().sum();
-                let mut col_widths = col_nat_widths.clone();
-                let box_w = if let Some(aw) = avail_width {
-                    if total_nat > aw {
-                        let min_col = 64.0f32;
-                        let min_total = min_col * col_count as f32;
-                        if aw >= min_total {
-                            let scale = aw / total_nat;
-                            for (cw, nat) in col_widths.iter_mut().zip(&col_nat_widths) {
-                                *cw = (nat * scale).max(min_col);
-                            }
-                            let sum: f32 = col_widths.iter().sum();
-                            if (sum - aw).abs() > 0.5 && !col_widths.is_empty() {
-                                let ratio = aw / sum;
-                                for cw in &mut col_widths {
-                                    *cw *= ratio;
-                                }
-                            }
-                        }
-                        aw
-                    } else {
-                        let extra = aw - total_nat;
-                        let per_col = extra / col_count as f32;
-                        for cw in &mut col_widths {
-                            *cw += per_col;
-                        }
-                        aw
-                    }
-                } else {
-                    total_nat
-                };
-                let content_width: f32 = col_widths.iter().sum();
-
-                let mut laid_cells = Vec::with_capacity(prepared_rows.len() * col_count);
-                let mut table_links = Vec::new();
-                let mut cur_y = y;
-                let mut body_row_idx = 0usize;
-                for (is_header, row_cells) in prepared_rows {
-                    let row_bg = if is_header {
-                        header_bg
-                    } else {
-                        let bg = if body_row_idx % 2 == 0 {
-                            even_bg
-                        } else {
-                            odd_bg
-                        };
-                        body_row_idx += 1;
-                        bg
-                    };
-                    let mut row_h = font_size + pad_y * 2.0;
-                    let mut measured_cells = Vec::with_capacity(col_count);
-                    for (col_idx, cell) in row_cells.into_iter().enumerate() {
-                        let cw = col_widths[col_idx];
-                        let inner_w = (cw - pad_x * 2.0).max(16.0);
-                        let (tw, th) = self.measure_para(&cell.paragraph, Some(inner_w));
-                        row_h = row_h.max(th + pad_y * 2.0);
-                        measured_cells.push((cell, cw, tw, th));
-                    }
-
-                    let mut cur_x = x;
-                    for (col_idx, (cell, cw, tw, th)) in measured_cells.into_iter().enumerate() {
-                        let text_w = match cell.align {
-                            RichTextAlign::Center | RichTextAlign::Right => {
-                                (cw - pad_x * 2.0).max(tw)
-                            }
-                            _ => tw.max(cw - pad_x * 2.0),
-                        };
-                        for link in &cell.links {
-                            for (rx, ry, rw, rh) in rich_text_range_rects(
-                                &cell.paragraph,
-                                text_w.max(1.0),
-                                link.byte_range.clone(),
-                            ) {
-                                table_links.push(InteractiveLinkRect {
-                                    x: cur_x + pad_x + rx,
-                                    y: cur_y + pad_y + ry,
-                                    width: rw,
-                                    height: rh,
-                                    url: link.url.clone(),
-                                    source_type: link.source_type.clone(),
-                                });
-                            }
-                        }
-                        laid_cells.push(LaidOutTableCell {
-                            starts_row: col_idx == 0,
-                            x: cur_x,
-                            y: cur_y,
-                            width: cw,
-                            height: row_h,
-                            pad_x,
-                            pad_y,
-                            bg_color: row_bg,
-                            paragraph: cell.paragraph,
-                            text_width: text_w,
-                            text_height: th,
-                        });
-                        cur_x += cw;
-                    }
-                    cur_y += row_h;
-                }
-
-                let table_h = (cur_y - y).max(0.0);
-                self.doc.items.push(LaidOutItem::Table(LaidOutTable {
-                    x,
-                    y,
-                    width: box_w,
-                    height: table_h,
-                    content_width,
-                    border_color,
-                    border_width: border_w,
-                    border_radius: tb.border_radius.max(6.0),
-                    cells: laid_cells,
-                    links: table_links,
-                }));
-
-                y = cur_y;
-                if keep_bottom_margin {
-                    y += tb.margin_bottom.max(0.0);
-                }
-                (box_w, y)
-            }
-            "ThematicBreak" => {
-                let hr = &self.style().thematic_break;
-                if !is_first {
-                    y += hr.margin_top.max(8.0);
-                }
-                let h = hr.height.max(1.0);
-                let w = avail_width.unwrap_or(200.0);
-                self.doc.items.push(LaidOutItem::Rect {
-                    x,
-                    y,
-                    width: w,
-                    height: h,
-                    bg_color: argb_or(hr.color, 0xFFCB_D5E1),
-                    border_color: 0,
-                    border_width: 0.0,
-                    border_radius: 0.0,
-                });
-                y += h;
-                if keep_bottom_margin {
-                    y += hr.margin_bottom.max(8.0);
-                }
-                (w, y)
-            }
-            "Image" => {
-                let im = &self.style().image;
-                if !is_first {
-                    y += im.margin_top.max(0.0);
-                }
-                let url = node.attr("url").unwrap_or("").to_string();
-                let source = resolve_image_source(&url);
-                let alt_text = image_alt_text(node);
-                let w = avail_width.unwrap_or(240.0);
-                // Sizing precedence matches web/native: aspectRatio > maxHeight > height.
-                // aspectRatio ignores maxHeight (matching MarkdownStyle.ts and web styles).
-                let h = if im.aspect_ratio > 0.0 {
-                    w / im.aspect_ratio
-                } else if im.max_height > 0.0 {
-                    im.max_height
-                } else if im.height > 0.0 {
-                    im.height
-                } else {
-                    180.0
-                };
-                let object_fit = ImageFit::from_resize_mode(
-                    &im.resize_mode,
-                    im.aspect_ratio > 0.0 || im.max_height > 0.0,
-                );
-                self.register_image_press(x, y, w, h, &url, &alt_text);
-                self.doc.items.push(LaidOutItem::Image {
-                    x,
-                    y,
-                    width: w,
-                    height: h,
-                    url,
-                    alt_text,
-                    border_radius: im.border_radius,
-                    object_fit,
-                    source,
-                });
-                y += h;
-                if keep_bottom_margin {
-                    y += im.margin_bottom.max(0.0);
-                }
-                (w, y)
-            }
-            _ => {
-                let (w, h) = self.layout_children(
-                    node.children_slice(),
-                    x,
-                    y,
-                    avail_width,
-                    list_depth,
-                    keep_bottom_margin,
-                );
-                (w, y + h)
-            }
-        }
+        refusal: Refusal,
+        y: f32,
+        place: Place,
+        around: &InlineStyle,
+    ) -> f32 {
+        let math = &self.style().math;
+        let width = place
+            .width
+            .map(|width| (width - math.padding * 2.0).max(1.0));
+        let text = self.refused_source(node, refusal, width, around);
+        let frame = self.doc.items.len();
+        self.doc.items.push(LaidOutItem::Box(LaidOutBox::default()));
+        let text_height = self.push_text(text, place.x + math.padding, y + math.padding, width);
+        let height = text_height + math.padding * 2.0;
+        self.doc.items[frame] = LaidOutItem::Box(LaidOutBox {
+            rect: Rect {
+                x: place.x,
+                y,
+                width: place.width.unwrap_or(self.widest - place.x),
+                height,
+            },
+            background: math.background_color,
+            ..Default::default()
+        });
+        height
     }
 
-    fn doc_bottom_after(&self, from_idx: usize) -> f32 {
-        let mut max_y = 0.0f32;
-        for item in self.doc.items.iter().skip(from_idx + 1) {
-            let bottom = match item {
-                LaidOutItem::Paragraph(p) => p.y + p.height,
-                LaidOutItem::Bullet { y, line_height, .. } => y + line_height,
-                LaidOutItem::Rect { y, height, .. } => y + height,
-                LaidOutItem::CodeBlock(c) => c.y + c.height,
-                LaidOutItem::Table(t) => t.y + t.height,
-                LaidOutItem::Image { y, height, .. }
-                | LaidOutItem::InlineImage { y, height, .. } => y + height,
-            };
-            max_y = max_y.max(bottom);
+    /// What stands for a display formula that KaTeX refuses.
+    fn refused_source(
+        &mut self,
+        node: &AstNode,
+        refusal: Refusal,
+        width: Option<f32>,
+        around: &InlineStyle,
+    ) -> InlineText {
+        let math = &self.style().math;
+        let base = InlineStyle {
+            size: positive_or(math.font_size, self.style().paragraph.font_size),
+            color: argb_or(math.color, self.text_color()),
+            ..around.clone()
+        };
+        let align = align_of(&math.text_align);
+        let mut builder = self.builder(base.clone(), align, width);
+        builder.note(node);
+        builder.push_refused_formula(refusal, node.plain_text().trim(), "$$", &base);
+        builder.finish()
+    }
+
+    /// An image, or a link around one, as a block.
+    fn linked_image(&mut self, node: &'a AstNode, y: f32, place: Place) -> f32 {
+        let mut node = node;
+        let mut link = None;
+        while node.node_type == "Link" {
+            if let Some(url) = node.attr("url").filter(|url| !url.is_empty()) {
+                self.doc.links.push(Link::new(node, url));
+                link = Some(self.doc.links.len() as u32 - 1);
+            }
+            node = &node.children_slice()[0];
         }
-        max_y
+        self.image(node, y, place, link)
+    }
+
+    fn image(&mut self, node: &'a AstNode, y: f32, place: Place, link: Option<u32>) -> f32 {
+        let Some(picture) = self.picture(node, place.x, y, place.width, link) else {
+            return 0.0;
+        };
+        self.note_gap(node);
+        let rect = picture.rect;
+        self.widest = self.widest.max(rect.right());
+        self.doc.items.push(LaidOutItem::Picture(picture));
+        rect.height
+    }
+
+    fn picture(
+        &self,
+        node: &AstNode,
+        x: f32,
+        y: f32,
+        width: Option<f32>,
+        link: Option<u32>,
+    ) -> Option<LaidOutPicture> {
+        let url = node.attr("url").filter(|url| !url.is_empty())?;
+        let image = &self.style().image;
+        let width = width.unwrap_or(UNBOUNDED_WIDTH);
+        // An aspect ratio wins over a greatest height, and that over a height.
+        let height = if image.aspect_ratio > 0.0 {
+            width / image.aspect_ratio
+        } else if image.max_height > 0.0 {
+            image.max_height
+        } else {
+            positive_or(image.height, 180.0)
+        };
+        Some(LaidOutPicture {
+            rect: Rect {
+                x,
+                y,
+                width,
+                height,
+            },
+            source: resolve_image_source(url),
+            fit: ImageFit::from_resize_mode(
+                &image.resize_mode,
+                image.aspect_ratio > 0.0 || image.max_height > 0.0,
+            ),
+            radius: image.border_radius,
+            url: url.to_string(),
+            alt_text: image_alt(node),
+            label: image_label(node, url),
+            title: image_title(node),
+            pressable: self.snapshot.enable_image_press && link.is_none(),
+            link,
+        })
+    }
+
+    fn table(&mut self, node: &'a AstNode, y: f32, place: Place) -> f32 {
+        let table = &self.style().table;
+        let math = &self.style().math;
+        let mut rows: Vec<(Option<usize>, &'a AstNode)> = Vec::new();
+        let mut body_rows = 0;
+        for part in node.children_slice() {
+            let is_head = part.node_type == "TableHead";
+            for row in part.children_slice() {
+                rows.push((
+                    if is_head {
+                        None
+                    } else {
+                        body_rows += 1;
+                        Some(body_rows - 1)
+                    },
+                    row,
+                ));
+            }
+        }
+        let columns = rows
+            .iter()
+            .map(|(_, row)| row.children_slice().len())
+            .max()
+            .unwrap_or(0);
+        if columns == 0 {
+            return 0.0;
+        }
+        // Neighbouring cells share a border, so each cell has half of it.
+        let border = border_width(table.border_width);
+        let pad_x = table.cell_padding_horizontal + border / 2.0;
+        let pad_y = table.cell_padding_vertical + border / 2.0;
+        let mut ranges = vec![ColumnRange::default(); columns];
+        let mut prepared: Vec<Vec<Vec<CellContent<'a>>>> = Vec::with_capacity(rows.len());
+        for (body_row, row) in &rows {
+            let mut cells = Vec::with_capacity(columns);
+            for (column, cell) in row.children_slice().iter().enumerate() {
+                let parts = self.cell_content(cell, body_row.is_none());
+                let (mut least, mut most) = (0.0f32, 0.0f32);
+                for part in &parts {
+                    let (part_least, part_most) = match part {
+                        CellContent::Text(text) => text_widths(text),
+                        CellContent::Formula(formula) => {
+                            let width = natural_formula_width(formula) + math.padding * 2.0;
+                            (width, width)
+                        }
+                        CellContent::RefusedFormula(text) => {
+                            let (least, most) = text_widths(text);
+                            (least + math.padding * 2.0, most + math.padding * 2.0)
+                        }
+                        CellContent::Image(node) => (0.0, self.natural_image_width(node)),
+                    };
+                    least = least.max(part_least);
+                    most = most.max(part_most);
+                }
+                ranges[column].cover(least + pad_x * 2.0, most + pad_x * 2.0);
+                cells.push(parts);
+            }
+            prepared.push(cells);
+        }
+        let fills = table.align.is_empty();
+        let widths = column_widths(&ranges, place.width.map(|width| width - border), fills);
+        let content_width = widths.iter().sum::<f32>() + border;
+        let mut cells = Vec::with_capacity(columns * rows.len());
+        let mut tops = vec![0.0];
+        let mut row_top = border / 2.0;
+        for ((body_row, _), row) in rows.iter().zip(prepared) {
+            let background = match body_row {
+                None => table.header_background_color,
+                Some(row) if row % 2 == 0 => table.row_even_background_color,
+                Some(_) => table.row_odd_background_color,
+            };
+            let first = cells.len();
+            let mut heights = Vec::with_capacity(columns);
+            let mut x = border / 2.0;
+            for (column, content) in row.into_iter().enumerate() {
+                let inner = (widths[column] - pad_x * 2.0).max(1.0);
+                let (parts, height) = self.cell_parts(content, x + pad_x, inner);
+                heights.push(height);
+                cells.push(LaidOutCell {
+                    starts_row: column == 0,
+                    rect: Rect {
+                        x,
+                        y: row_top,
+                        width: widths[column],
+                        height: 0.0,
+                    },
+                    background,
+                    parts,
+                });
+                x += widths[column];
+            }
+            let row_height = heights.iter().copied().fold(0.0, f32::max) + pad_y * 2.0;
+            for (cell, height) in cells[first..].iter_mut().zip(heights) {
+                cell.rect.height = row_height;
+                let top = row_top + (row_height - height) / 2.0;
+                for part in &mut cell.parts {
+                    match part {
+                        CellPart::Text { y, .. } => *y += top,
+                        CellPart::Picture(picture) => picture.rect.y += top,
+                        CellPart::Formula(formula) => Arc::make_mut(formula).rect.y += top,
+                    }
+                }
+            }
+            row_top += row_height;
+            tops.push(row_top - border / 2.0);
+        }
+        let content_height = row_top + border / 2.0;
+        let rules = table_rules(&widths, &tops, border, content_width);
+        let width = match place.width {
+            Some(width) if fills => width,
+            Some(width) => content_width.min(width),
+            None => content_width,
+        };
+        let free = place.width.map_or(0.0, |room| (room - width).max(0.0));
+        let height = if content_width > width + 0.5 {
+            content_height + self.scroll_bar
+        } else {
+            content_height
+        };
+        let rect = Rect {
+            x: place.x
+                + match table.align.as_str() {
+                    "center" => browser_length(free / 2.0),
+                    "right" => free,
+                    _ => 0.0,
+                },
+            y,
+            width,
+            height,
+        };
+        self.widest = self.widest.max(rect.right());
+        self.doc.items.push(LaidOutItem::Table(LaidOutTable {
+            rect,
+            content_width,
+            content_height,
+            border_color: table.border_color,
+            radius: table.border_radius,
+            cells,
+            rules,
+        }));
+        height
+    }
+
+    /// The text of a cell, cut where an image or a display formula stands in a block of its own.
+    fn cell_content(&mut self, cell: &'a AstNode, is_header: bool) -> Vec<CellContent<'a>> {
+        let table = &self.style().table;
+        let family = if is_header && !table.header_font_family.is_empty() {
+            &table.header_font_family
+        } else {
+            &table.font_family
+        };
+        let base = InlineStyle {
+            family: text_family(family),
+            size: positive_or(table.font_size, 15.0),
+            weight: if is_header {
+                700
+            } else {
+                parse_font_weight(&table.font_weight)
+            },
+            color: if is_header {
+                argb_or(table.header_text_color, self.text_color())
+            } else {
+                argb_or(table.color, self.text_color())
+            },
+            line_height: table.line_height.max(0.0),
+            ..Default::default()
+        };
+        let align = align_of(cell.attr("align").unwrap_or(""));
+        let mut parts = Vec::new();
+        let first_block = self.text_blocks;
+        let blocks = inner_blocks(cell.children_slice(), true);
+        for stretch in 0..=blocks.len() {
+            let mut builder = self.builder(base.clone(), align, None);
+            builder.stretch = stretch;
+            builder.has_block_pictures = true;
+            builder.walk_children(cell, &base);
+            let text = builder.finish();
+            if text.text.trim().is_empty() {
+                self.drop_leaves_of_no_text();
+            } else {
+                self.text_blocks += 1;
+                parts.push(CellContent::Text(text));
+            }
+            let Some(block) = blocks.get(stretch) else {
+                break;
+            };
+            if is_image_like(block) {
+                self.note_gap(block);
+                parts.push(CellContent::Image(block));
+                continue;
+            }
+            parts.push(match self.display_formula(block) {
+                Ok(formula) => CellContent::Formula(formula),
+                Err(refusal) => {
+                    let text = self.refused_source(block, refusal, None, &base);
+                    self.text_blocks += 1;
+                    CellContent::RefusedFormula(text)
+                }
+            });
+        }
+        if self.text_blocks == first_block {
+            self.doc.leaves.push(Leaf::blank_cell(cell, first_block));
+            self.text_blocks += 1;
+        }
+        parts
+    }
+
+    /// Places a cell's content under itself from zero, and returns its height.
+    fn cell_parts(
+        &mut self,
+        content: Vec<CellContent<'a>>,
+        x: f32,
+        width: f32,
+    ) -> (Vec<CellPart>, f32) {
+        let image = &self.style().image;
+        let math = &self.style().math;
+        let mut stack = Stack::new(0.0, true);
+        let mut parts = Vec::with_capacity(content.len());
+        for part in content {
+            match part {
+                CellContent::Text(text) => {
+                    let y = stack.begin(0.0);
+                    let text = layout_text(text, Some(width));
+                    stack.end(text.height, 0.0);
+                    parts.push(CellPart::Text { x, y, text });
+                }
+                CellContent::Formula(formula) => {
+                    let y = stack.begin(math.margin_top);
+                    let formula = self.place_formula(formula, x, y, width);
+                    stack.end(formula.rect.height, math.margin_bottom);
+                    parts.push(CellPart::Formula(formula));
+                }
+                CellContent::RefusedFormula(text) => {
+                    let y = stack.begin(math.margin_top);
+                    let width = (width - math.padding * 2.0).max(1.0);
+                    let text = layout_text(text, Some(width));
+                    stack.end(text.height + math.padding * 2.0, math.margin_bottom);
+                    parts.push(CellPart::Text {
+                        x: x + math.padding,
+                        y: y + math.padding,
+                        text,
+                    });
+                }
+                CellContent::Image(node) => {
+                    let y = stack.begin(image.margin_top);
+                    let mut node = node;
+                    let mut link = None;
+                    while node.node_type == "Link" {
+                        if let Some(url) = node.attr("url").filter(|url| !url.is_empty()) {
+                            self.doc.links.push(Link::new(node, url));
+                            link = Some(self.doc.links.len() as u32 - 1);
+                        }
+                        node = &node.children_slice()[0];
+                    }
+                    let Some(picture) = self.picture(node, x, y, Some(width), link) else {
+                        continue;
+                    };
+                    stack.end(picture.rect.height, image.margin_bottom);
+                    parts.push(CellPart::Picture(picture));
+                }
+            }
+        }
+        (parts, stack.y + stack.margin)
+    }
+
+    /// How wide a cell with this image would like to be.
+    fn natural_image_width(&self, node: &AstNode) -> f32 {
+        let mut node = node;
+        while node.node_type == "Link" {
+            node = &node.children_slice()[0];
+        }
+        let height = self.style().image.height;
+        let size = node.attr("url").and_then(|url| {
+            let given = self.snapshot.desktop.image_sizes.get(url).copied();
+            given.or_else(|| resolve_image_source(url)?.size())
+        });
+        size.map_or(height, |(w, h)| height * w / h.max(1.0))
     }
 
     fn run(mut self, max_width: Option<f32>) -> LaidOutDocument {
-        self.doc.content_hash = self.snapshot.content_hash;
-        self.doc.selectable = self.snapshot.selectable;
-        self.doc.selection_color = self.snapshot.selection_color;
-        let children = self.snapshot.ast.children_slice();
-        let (content_w, total_h) = self.layout_children(
-            children,
-            0.0,
-            0.0,
-            max_width,
-            0,
-            self.snapshot.allow_trailing_margin,
-        );
-        self.doc.width = max_width.map_or(content_w, |mw| content_w.min(mw).max(0.0));
-        self.doc.height = total_h.max(0.0);
+        let is_followed = self.snapshot.desktop.is_followed;
+        let trim = if self.snapshot.allow_trailing_margin || is_followed {
+            Trim::Nothing
+        } else {
+            Trim::Chain
+        };
+        let mut stack = Stack::new(0.0, false);
+        let place = Place {
+            x: 0.0,
+            width: max_width,
+            parent: Parent::Document,
+            lists: 0,
+        };
+        self.blocks(self.snapshot.ast.children_slice(), &mut stack, place, trim);
+        let fitted = self.widest.ceil();
+        self.doc.width = max_width.unwrap_or(fitted);
+        self.doc.fitted_width = if self.is_wrapped {
+            self.doc.width
+        } else {
+            fitted.min(self.doc.width)
+        };
+        let below = if is_followed { 0.0 } else { stack.margin };
+        self.doc.height = stack.y + below;
         self.doc
     }
 }
 
-fn collect_node_text(node: &AstNode, out: &mut String) {
-    if let Some(content) = &node.content {
-        out.push_str(content);
-    }
-    for child in node.children_slice() {
-        collect_node_text(child, out);
-    }
+fn line_width(line: &DisplayLine) -> f32 {
+    line.bases.iter().map(|base| base.width).sum::<f32>() / device_scale()
 }
 
-/// A range of a paragraph's text as a reader would say it: each inline image's
-/// reserved room is replaced by its label. Events that report text and copying
-/// both go through here. An image only partly inside `range` is left as it is.
-pub(crate) fn text_with_image_alts(
-    text: &str,
-    images: &[ImageAtom],
-    range: Range<usize>,
-) -> String {
-    let mut out = String::with_capacity(range.len());
-    let mut cursor = range.start;
-    for image in images {
-        let room = &image.byte_range;
-        if room.start < cursor || room.end > range.end {
+/// How wide a display formula is without the room around it.
+fn natural_formula_width(formula: &Formula) -> f32 {
+    formula.lines.iter().map(line_width).fold(0.0, f32::max)
+}
+
+enum CellContent<'a> {
+    Text(InlineText),
+    Formula(Arc<Formula>),
+    RefusedFormula(InlineText),
+    Image(&'a AstNode),
+}
+
+enum Marker {
+    Symbol(MarkerShape),
+    Number(i64),
+}
+
+/// The lines between and around the cells. None lies over another, because the
+/// colour may let what is under it through.
+fn table_rules(widths: &[f32], tops: &[f32], border: f32, width: f32) -> Vec<Rect> {
+    if border <= 0.0 {
+        return Vec::new();
+    }
+    let mut rules: Vec<Rect> = tops
+        .iter()
+        .map(|&y| Rect {
+            x: 0.0,
+            y,
+            width,
+            height: border,
+        })
+        .collect();
+    let mut x = 0.0;
+    for column in 0..=widths.len() {
+        for pair in tops.windows(2) {
+            rules.push(Rect {
+                x,
+                y: pair[0] + border,
+                width: border,
+                height: (pair[1] - pair[0] - border).max(0.0),
+            });
+        }
+        x += widths.get(column).copied().unwrap_or(0.0);
+    }
+    rules
+}
+
+fn without_trailing_blank_lines(code: &str) -> &str {
+    let mut rest = code;
+    while let Some(line) = rest.trim_end_matches([' ', '\t']).strip_suffix('\n') {
+        rest = line.strip_suffix('\r').unwrap_or(line);
+    }
+    rest
+}
+
+/// Appends code the app highlighted: each token is its length in base 36, over
+/// UTF-16 units, and a letter, `A` for plain text and the roles from `B` on.
+fn push_tokens(
+    text: &mut InlineText,
+    code: &str,
+    tokens: &str,
+    base: &InlineStyle,
+    color_of: impl Fn(u8) -> u32,
+) {
+    let mut rest = code;
+    let mut length = 0;
+    for byte in tokens.bytes() {
+        if !byte.is_ascii_uppercase() {
+            length = length * 36 + char::from(byte).to_digit(36).unwrap_or(0) as usize;
             continue;
         }
-        out.push_str(&text[cursor..room.start]);
-        out.push_str(&image.label);
-        cursor = room.end;
+        let mut units = 0;
+        let end = rest
+            .char_indices()
+            .find(|(_, ch)| {
+                units += ch.len_utf16();
+                units > length
+            })
+            .map_or(rest.len(), |(end, _)| end);
+        let color = match byte {
+            b'A' => base.color,
+            role => color_of(role - b'B'),
+        };
+        text.push(
+            &rest[..end],
+            &InlineStyle {
+                color,
+                ..base.clone()
+            },
+        );
+        rest = &rest[end..];
+        length = 0;
     }
-    out.push_str(&text[cursor..range.end]);
-    out
+    text.push(rest, base);
 }
 
-/// What an image is called where its text stands in for it. The raw alt text
-/// stays untouched for events that report it.
-fn image_label(alt_text: &str) -> &str {
-    if alt_text.is_empty() {
-        "[image]"
+fn positive_or(value: f32, fallback: f32) -> f32 {
+    if value > 0.0 {
+        value
     } else {
-        alt_text
+        fallback
     }
 }
 
-fn image_alt_text(node: &AstNode) -> String {
-    if let Some(alt) = node.attr("alt").filter(|s| !s.is_empty()) {
-        return alt.to_string();
+fn align_of(align: &str) -> Align {
+    use react_native_gpui::host_component::RichTextAlign;
+    match text_align_of(align) {
+        RichTextAlign::Center => Align::Center,
+        RichTextAlign::Right => Align::End,
+        _ => Align::Start,
     }
-    let mut children_text = String::new();
-    collect_node_text(node, &mut children_text);
-    if !children_text.is_empty() {
-        return children_text;
-    }
-    node.attr("title").unwrap_or("").to_string()
 }
 
-fn matching_link_variant<'a>(
-    variants: &'a [LinkVariantStyle],
-    url: &str,
-) -> Option<&'a LinkVariantStyle> {
-    variants.iter().find(|entry| {
-        if entry.pattern == "^(?!https?://).+" {
-            !url.is_empty() && !url.starts_with("http://") && !url.starts_with("https://")
-        } else {
-            !entry.pattern.is_empty() && url.contains(entry.pattern.trim_matches('^'))
-        }
-    })
+pub(crate) fn is_task(item: &AstNode) -> bool {
+    item.attr("isTask") == Some("true")
 }
 
-pub fn layout_document(snapshot: &MarkdownSnapshot, max_width: Option<f32>) -> LaidOutDocument {
-    LayoutEngine::new(snapshot).run(max_width)
+fn is_list(node: &AstNode) -> bool {
+    matches!(node.node_type.as_str(), "UnorderedList" | "OrderedList")
+}
+
+/// The language is the first word after the fence, in any case.
+fn is_embed(node: &AstNode, language: &str) -> bool {
+    let info = node.attr("language").unwrap_or("");
+    let name = info.split_whitespace().next().unwrap_or("");
+    !language.is_empty() && name.eq_ignore_ascii_case(language)
+}
+
+pub(crate) fn is_block(node: &AstNode) -> bool {
+    matches!(
+        node.node_type.as_str(),
+        "Paragraph"
+            | "Heading"
+            | "Blockquote"
+            | "Admonition"
+            | "UnorderedList"
+            | "OrderedList"
+            | "CodeBlock"
+            | "ThematicBreak"
+            | "BlankLine"
+            | "LatexMathDisplay"
+            | "Table"
+            | "Video"
+    )
+}
+
+/// An image, or a link around nothing but one.
+pub(crate) fn is_image_like(node: &AstNode) -> bool {
+    match node.node_type.as_str() {
+        "Image" => true,
+        "Link" => matches!(node.children_slice(), [only] if is_image_like(only)),
+        _ => false,
+    }
+}
+
+pub(crate) fn holds_only_images(paragraph: &AstNode) -> bool {
+    let children = paragraph.children_slice();
+    !children.is_empty() && children.iter().all(is_image_like)
+}
+
+/// `scroll_bar` is the room that the bar under a table or a formula takes.
+pub fn layout_document(
+    snapshot: &MarkdownSnapshot,
+    max_width: Option<f32>,
+    scroll_bar: f32,
+) -> LaidOutDocument {
+    let mut style = snapshot.style.clone();
+    style.set_lengths(browser_length);
+    LayoutEngine::new(snapshot, &style, scroll_bar).run(max_width)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use url::Url;
+    use serde_json::{json, Value};
 
-    fn sample_snapshot() -> MarkdownSnapshot {
-        serde_json::from_value(serde_json::json!({
-            "ast": {
-                "type": "Document",
-                "children": [
-                    {
-                        "type": "Heading",
-                        "attributes": { "level": "1" },
-                        "children": [{ "type": "Text", "content": "Title" }]
-                    },
-                    {
-                        "type": "Paragraph",
-                        "children": [
-                            { "type": "Text", "content": "See " },
-                            {
-                                "type": "Link",
-                                "attributes": { "url": "https://example.com" },
-                                "children": [{ "type": "Text", "content": "docs" }]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "UnorderedList",
-                        "children": [
-                            {
-                                "type": "ListItem",
-                                "children": [{
-                                    "type": "Paragraph",
-                                    "attributes": { "tight": "true" },
-                                    "children": [{ "type": "Text", "content": "Item A" }]
-                                }]
-                            },
-                            {
-                                "type": "ListItem",
-                                "children": [{
-                                    "type": "Paragraph",
-                                    "attributes": { "tight": "true" },
-                                    "children": [{ "type": "Text", "content": "Item B" }]
-                                }]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "CodeBlock",
-                        "attributes": { "language": "ts" },
-                        "content": "const x = 1;\n",
-                        "tokens": [[0, 5, 0], [10, 11, 4]]
-                    },
-                    {
-                        "type": "Table",
-                        "children": [
-                            {
-                                "type": "TableHead",
-                                "children": [{
-                                    "type": "TableRow",
-                                    "children": [
-                                        { "type": "TableHeaderCell", "children": [{ "type": "Text", "content": "Col A" }] },
-                                        { "type": "TableHeaderCell", "children": [{ "type": "Text", "content": "Col B" }] }
-                                    ]
-                                }]
-                            },
-                            {
-                                "type": "TableBody",
-                                "children": [{
-                                    "type": "TableRow",
-                                    "children": [
-                                        { "type": "TableCell", "children": [{ "type": "Text", "content": "Val 1" }] },
-                                        { "type": "TableCell", "children": [{ "type": "Text", "content": "Val 2" }] }
-                                    ]
-                                }]
-                            }
-                        ]
-                    }
-                ]
-            },
-            "style": {
-                "h1": { "fontSize": 24, "marginBottom": 8 },
-                "paragraph": { "fontSize": 15, "marginBottom": 10 },
-                "codeBlock": {
-                    "fontSize": 13,
-                    "lineHeight": 19,
-                    "padding": 12,
-                    "marginBottom": 12,
-                    "syntaxColors": { "keyword": 4290807036u32, "number": 4294688548u32 }
-                },
-                "table": { "fontSize": 14, "cellPaddingHorizontal": 10, "cellPaddingVertical": 6, "marginBottom": 10 }
-            },
-            "allowTrailingMargin": false
-        }))
-        .expect("valid sample snapshot")
-    }
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgo=";
 
-    #[test]
-    fn lays_out_heading_paragraph_list_code_and_table() {
-        let doc = layout_document(&sample_snapshot(), Some(500.0));
-        assert!(doc.height > 120.0);
-        assert_eq!(doc.width, 500.0);
-        assert!(doc
-            .items
-            .iter()
-            .any(|i| matches!(i, LaidOutItem::CodeBlock(_))));
-        assert!(doc.items.iter().any(|i| matches!(i, LaidOutItem::Table(_))));
-        assert!(doc
-            .items
-            .iter()
-            .any(|i| matches!(i, LaidOutItem::Bullet { .. })));
-    }
-
-    #[test]
-    fn allow_trailing_margin_adds_bottom_spacing_when_true() {
-        let mut without = sample_snapshot();
-        without.allow_trailing_margin = false;
-        let mut with_margin = sample_snapshot();
-        with_margin.allow_trailing_margin = true;
-        let d1 = layout_document(&without, Some(500.0));
-        let d2 = layout_document(&with_margin, Some(500.0));
-        assert!(d2.height > d1.height);
-    }
-
-    #[test]
-    fn normalize_font_family_matches_text_renderer() {
-        assert_eq!(normalize_font_family(""), "");
-        assert_eq!(normalize_font_family("normal"), "");
-        assert_eq!(normalize_font_family("System"), "");
-        assert_eq!(normalize_font_family("sans-serif"), "");
-        assert_eq!(
-            normalize_font_family("system-ui, -apple-system, sans-serif"),
-            ""
-        );
-        assert_eq!(normalize_font_family("monospace"), "monospace");
-        assert_eq!(normalize_font_family("ui-monospace"), "monospace");
-        assert_eq!(normalize_font_family("Menlo, Monaco"), "monospace");
-        assert_eq!(normalize_font_family("CustomFont"), "CustomFont");
-    }
-
-    #[test]
-    fn headings_scale_inline_code_and_emphasis_match_native_spec() {
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "ast": {
-                "type": "Document",
-                "children": [
-                    {
-                        "type": "Heading",
-                        "attributes": { "level": "1" },
-                        "children": [{ "type": "Text", "content": "Heading One" }]
-                    },
-                    {
-                        "type": "Heading",
-                        "attributes": { "level": "2" },
-                        "children": [{ "type": "Text", "content": "Heading Two" }]
-                    },
-                    {
-                        "type": "Paragraph",
-                        "children": [
-                            { "type": "Strong", "children": [{ "type": "Text", "content": "bold" }] },
-                            { "type": "Emphasis", "children": [{ "type": "Text", "content": "italic" }] },
-                            { "type": "Strikethrough", "children": [{ "type": "Text", "content": "struck" }] },
-                            { "type": "Code", "content": "inline_code" },
-                            {
-                                "type": "Link",
-                                "attributes": { "url": "https://paseo.sh/docs" },
-                                "children": [{ "type": "Text", "content": "docs" }]
-                            },
-                            {
-                                "type": "Link",
-                                "attributes": { "url": "file.ts", "recognizedLink": "true" },
-                                "children": [{ "type": "Code", "content": "file.ts" }]
-                            }
-                        ]
-                    }
-                ]
-            },
-            "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 21, "color": 4279769115u32, "marginBottom": 10 },
-                "h1": { "fontSize": 24, "lineHeight": 31, "fontWeight": "bold", "marginBottom": 10 },
-                "h2": { "fontSize": 21, "lineHeight": 27, "fontWeight": "bold", "marginBottom": 10 },
-                "code": { "fontFamily": "monospace", "fontSize": 0, "fontScale": 0.8, "color": 4279769115u32, "backgroundColor": 4294243573u32 },
-                "link": { "color": 4280254528u32, "underline": false }
-            }
-        }))
-        .unwrap();
-
-        let doc = layout_document(&snap, Some(500.0));
-        let paras: Vec<&LaidOutParagraph> = doc
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                LaidOutItem::Paragraph(p) => Some(p),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(paras.len(), 3);
-        assert_eq!(paras[0].paragraph.runs[0].size, 24.0);
-        assert_eq!(paras[0].paragraph.runs[0].weight, 700);
-        assert_eq!(paras[1].paragraph.runs[0].size, 21.0);
-        assert!(paras[0].height > paras[1].height);
-
-        let body_runs = &paras[2].paragraph.runs;
-        assert_eq!(body_runs[0].weight, 700);
-        assert!(body_runs[1].italic);
-        assert!(body_runs[2].strikethrough);
-        assert!((body_runs[3].size - 12.0).abs() < 0.01);
-        assert_eq!(body_runs[3].family, "monospace");
-        assert_eq!(paras[2].links.len(), 2);
-        assert_eq!(paras[2].links[0].source_type, "markdown");
-        assert_eq!(paras[2].links[1].source_type, "inline-code");
-    }
-
-    #[test]
-    fn ordered_task_blockquote_and_gfm_code_block_layout() {
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "isGFM": true,
-            "enableTaskListItemToggle": true,
-            "ast": {
-                "type": "Document",
-                "children": [
-                    {
-                        "type": "OrderedList",
-                        "attributes": { "start": "3" },
-                        "children": [
-                            {
-                                "type": "ListItem",
-                                "children": [{ "type": "Paragraph", "children": [{ "type": "Text", "content": "Third" }] }]
-                            },
-                            {
-                                "type": "ListItem",
-                                "attributes": { "isTask": "true", "taskChecked": "true" },
-                                "children": [{ "type": "Paragraph", "children": [{ "type": "Text", "content": "Checked" }] }]
-                            }
-                        ]
-                    },
-                    {
-                        "type": "Blockquote",
-                        "children": [
-                            { "type": "Paragraph", "children": [{ "type": "Text", "content": "Quote line" }] }
-                        ]
-                    },
-                    {
-                        "type": "CodeBlock",
-                        "attributes": { "language": "ts", "displayLanguage": "TypeScript" },
-                        "content": "const a = 1;\n",
-                        "tokens": [[0, 5, 0], [10, 11, 4]]
-                    }
-                ]
-            },
-            "style": {
-                "list": { "fontSize": 15, "markerColor": 4285624698u32, "marginLeft": 20, "gapWidth": 7 },
-                "blockquote": { "fontSize": 15, "borderColor": 4293190887u32, "borderWidth": 3, "padding": 12 },
-                "codeBlock": {
-                    "fontSize": 12,
-                    "lineHeight": 21,
-                    "padding": 12,
-                    "borderWidth": 1,
-                    "syntaxColors": { "keyword": 4294933362u32, "number": 4286169343u32 }
-                }
-            }
-        }))
-        .unwrap();
-
-        let doc = layout_document(&snap, Some(500.0));
-        let has_num_3 = doc.items.iter().any(|i| {
-            matches!(i, LaidOutItem::Bullet { kind: BulletKind::Number { label, .. }, .. } if label == "3.")
-        });
-        assert!(has_num_3);
-        let has_checked_box = doc.items.iter().any(|i| {
-            matches!(
-                i,
-                LaidOutItem::Bullet {
-                    kind: BulletKind::Checkbox { checked: true, .. },
-                    ..
-                }
-            )
-        });
-        assert!(has_checked_box);
-        assert_eq!(doc.task_toggles.len(), 1);
-        assert!(
-            doc.items
-                .iter()
-                .filter(|i| matches!(i, LaidOutItem::Rect { .. }))
-                .count()
-                >= 2
-        );
-        let cb = doc
-            .items
-            .iter()
-            .find_map(|i| match i {
-                LaidOutItem::CodeBlock(cb) => Some(cb),
-                _ => None,
-            })
-            .expect("code block present");
-        assert_eq!(cb.display_language, "TypeScript");
-        assert!(cb.header_height > 0.0);
-        assert!(cb.paragraph.runs.len() >= 3);
-    }
-
-    #[test]
-    fn long_unbroken_word_wraps_and_unsupported_nodes_do_not_panic() {
-        let long_word = "x".repeat(240);
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "ast": {
-                "type": "Document",
-                "children": [
-                    { "type": "Paragraph", "children": [{ "type": "Text", "content": long_word }] },
-                    { "type": "LatexMathDisplay", "children": [{ "type": "Text", "content": "E = mc^2" }] },
-                    { "type": "Image", "attributes": { "url": "local/missing.png", "alt": "Chart" } }
-                ]
-            },
-            "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 21 }
-            }
-        }))
-        .unwrap();
-
-        let doc = layout_document(&snap, Some(180.0));
-        assert!(doc.width <= 180.0);
-        assert!(doc.height > 200.0);
-        assert!(doc
-            .items
-            .iter()
-            .any(|i| matches!(i, LaidOutItem::Image { alt_text, .. } if alt_text == "Chart")));
-    }
-
-    #[test]
-    fn standalone_image_inside_paragraph_lays_out_as_image_with_child_alt_text() {
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "ast": {
-                "type": "Document",
-                "children": [
-                    {
-                        "type": "Paragraph",
-                        "children": [
-                            {
-                                "type": "Image",
-                                "attributes": { "url": "https://example.com/chart.png" },
-                                "children": [{ "type": "Text", "content": "Quarterly Chart" }]
-                            }
-                        ]
-                    }
-                ]
-            },
-            "enableImagePress": true,
-            "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 21 }
-            }
-        }))
-        .unwrap();
-
-        let doc = layout_document(&snap, Some(320.0));
-        assert!(doc.items.iter().any(|i| matches!(
-            i,
-            LaidOutItem::Image { url, alt_text, .. }
-                if url == "https://example.com/chart.png" && alt_text == "Quarterly Chart"
-        )));
-        assert_eq!(doc.images.len(), 1);
-        assert_eq!(doc.images[0].alt_text, "Quarterly Chart");
-    }
-
-    #[test]
-    fn latex_math_display_lays_out_equation_source_as_paragraph() {
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "ast": {
-                "type": "Document",
-                "children": [
-                    { "type": "LatexMathDisplay", "children": [{ "type": "Text", "content": "E = mc^2" }] },
-                    { "type": "LatexMathDisplay", "content": "a^2 + b^2 = c^2" }
-                ]
-            },
-            "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 21 }
-            }
-        }))
-        .unwrap();
-
-        let doc = layout_document(&snap, Some(320.0));
-        let texts: Vec<&str> = doc
-            .items
-            .iter()
-            .filter_map(|i| match i {
-                LaidOutItem::Paragraph(p) => Some(p.plain_text.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, vec!["E = mc^2", "a^2 + b^2 = c^2"]);
-        assert!(doc.height > 0.0);
-    }
-
-    fn image_snapshot(children: serde_json::Value) -> MarkdownSnapshot {
-        serde_json::from_value(serde_json::json!({
+    /// Without fonts a character is 10 wide.
+    fn document(children: Value, extra: Value) -> LaidOutDocument {
+        let block = json!({ "fontSize": 20.0, "lineHeight": 20.0, "marginBottom": 16.0 });
+        let mut snapshot = json!({
             "ast": { "type": "Document", "children": children },
-            "enableImagePress": true,
             "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 21 },
-                "inlineImage": { "size": 21 },
-                "image": { "height": 320, "maxHeight": 320 }
-            }
-        }))
-        .unwrap()
-    }
-
-    fn block_image_source(url: &str) -> Option<ImageSource> {
-        let doc = layout_document(
-            &image_snapshot(serde_json::json!([
-                { "type": "Image", "attributes": { "url": url, "alt": "Chart" } }
-            ])),
-            Some(320.0),
-        );
-        doc.items.iter().find_map(|item| match item {
-            LaidOutItem::Image { source, .. } => Some(source.clone()),
-            _ => None,
-        })?
-    }
-
-    #[test]
-    fn block_image_loads_https_file_and_data_urls_but_never_a_relative_path() {
-        let attachment = Url::from_file_path(std::env::temp_dir().join("attachment.png")).unwrap();
-        for url in [
-            "https://example.com/a.png",
-            attachment.as_str(),
-            "data:image/png;base64,iVBORw0KGgo=",
-        ] {
-            assert!(block_image_source(url).is_some(), "{url} should load");
+                "paragraph": block,
+                "h1": { "fontSize": 40.0, "lineHeight": 50.0, "marginBottom": 16.0 },
+                "list": { "fontSize": 20.0, "lineHeight": 20.0, "marginBottom": 16.0, "marginLeft": 20.0 },
+                "blockquote": { "fontSize": 20.0, "lineHeight": 20.0, "marginBottom": 16.0,
+                    "borderWidth": 3.0, "gapWidth": 8.0, "padding": 12.0 },
+                "codeBlock": { "fontSize": 20.0, "lineHeight": 20.0, "marginBottom": 16.0,
+                    "padding": 12.0, "syntaxColors": { "keyword": 0xFF11_1111u32, "number": 0xFF22_2222u32 } },
+                "image": { "height": 320.0, "marginBottom": 16.0, "resizeMode": "contain", "borderRadius": 8.0 },
+                "math": { "fontSize": 20.0, "padding": 8.0, "marginBottom": 16.0, "textAlign": "center" },
+            },
+        });
+        for (name, value) in extra.as_object().expect("options") {
+            snapshot[name] = value.clone();
         }
-        assert_eq!(block_image_source("local/missing.png"), None);
-        assert_eq!(block_image_source("/etc/passwd"), None);
+        let snapshot: MarkdownSnapshot = serde_json::from_value(snapshot).expect("snapshot");
+        layout_document(&snapshot, Some(300.0), 0.0)
     }
 
-    fn inline_image_document(url: &str) -> LaidOutDocument {
-        layout_document(
-            &image_snapshot(serde_json::json!([
-                {
-                    "type": "Paragraph",
-                    "children": [
-                        { "type": "Text", "content": "before " },
-                        {
-                            "type": "Image",
-                            "attributes": { "url": url, "alt": "badge" }
-                        },
-                        { "type": "Text", "content": " after" }
-                    ]
-                }
-            ])),
-            Some(320.0),
-        )
+    fn text(content: &str) -> Value {
+        json!({ "type": "Text", "content": content })
     }
 
-    fn inline_image_paragraph(url: &str) -> LaidOutParagraph {
-        inline_image_document(url)
-            .items
-            .into_iter()
-            .find_map(|item| match item {
-                LaidOutItem::Paragraph(p) => Some(p),
+    fn paragraph(children: Value) -> Value {
+        json!({ "type": "Paragraph", "children": children })
+    }
+
+    fn image(url: &str) -> Value {
+        json!({ "type": "Image", "attributes": { "url": url, "alt": "chart" } })
+    }
+
+    fn code(content: &str) -> Value {
+        json!({ "type": "CodeBlock", "content": content })
+    }
+
+    fn texts(doc: &LaidOutDocument) -> Vec<&LaidOutText> {
+        doc.items
+            .iter()
+            .filter_map(|item| match item {
+                LaidOutItem::Text(text) => Some(text),
                 _ => None,
             })
-            .expect("paragraph")
+            .collect()
+    }
+
+    fn picture(doc: &LaidOutDocument) -> &LaidOutPicture {
+        doc.items
+            .iter()
+            .find_map(|item| match item {
+                LaidOutItem::Picture(picture) => Some(picture),
+                _ => None,
+            })
+            .expect("a picture")
+    }
+
+    fn code_block(doc: &LaidOutDocument) -> &LaidOutCode {
+        doc.items
+            .iter()
+            .find_map(|item| match item {
+                LaidOutItem::Code(code) => Some(code),
+                _ => None,
+            })
+            .expect("a code block")
+    }
+
+    /// Each run of the block's text with its colour.
+    fn colored(code: &LaidOutCode) -> Vec<(String, u32)> {
+        let content = &code.text.text;
+        let mut start = 0;
+        content
+            .runs
+            .iter()
+            .map(|run| {
+                let text = content.text[start..start + run.len].to_string();
+                start += run.len;
+                (text, run.style.color)
+            })
+            .collect()
     }
 
     #[test]
-    fn inline_image_reserves_space_in_the_text_flow_instead_of_collapsing_to_alt_text() {
-        let para = inline_image_paragraph("data:image/png;base64,iVBORw0KGgo=");
-        assert!(!para.plain_text.contains("badge"));
-        assert!(!para.plain_text.contains("[image]"));
-        let reserved = para
-            .plain_text
-            .strip_prefix("before ")
-            .and_then(|rest| rest.strip_suffix(" after"))
-            .expect("the words around the image stay in place");
-        assert!(!reserved.is_empty(), "no room reserved for the image");
-    }
-
-    /// The text a task toggle reports for a single task item holding `paragraph_children`.
-    fn task_item_text(paragraph_children: serde_json::Value) -> String {
-        let snap: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "ast": { "type": "Document", "children": [{
-                "type": "UnorderedList",
-                "children": [{
-                    "type": "ListItem",
-                    "attributes": { "isTask": "true", "taskChecked": "false" },
-                    "children": [{ "type": "Paragraph", "children": paragraph_children }]
-                }]
-            }]},
-            "enableTaskListItemToggle": true,
-            "style": { "paragraph": { "fontSize": 15, "lineHeight": 21 }, "inlineImage": { "size": 21 } }
-        }))
-        .unwrap();
-        let doc = layout_document(&snap, Some(320.0));
-        assert_eq!(doc.task_toggles.len(), 1, "one task item");
-        doc.task_toggles[0].text.clone()
+    fn blocks_follow_each_other_with_one_gap_and_none_after_the_last() {
+        let blocks = json!([
+            { "type": "Heading", "attributes": { "level": "1" }, "children": [text("Title")] },
+            paragraph(json!([text("one")])),
+            paragraph(json!([text("two")])),
+        ]);
+        let doc = document(blocks, json!({}));
+        let tops: Vec<f32> = texts(&doc).iter().map(|text| text.y).collect();
+        assert_eq!(tops, [0.0, 66.0, 102.0]);
+        assert_eq!(doc.height, 122.0);
     }
 
     #[test]
-    fn task_item_text_keeps_the_alt_text_of_an_inline_image() {
-        let text = task_item_text(serde_json::json!([
-            { "type": "Text", "content": "ship " },
-            { "type": "Image", "attributes": { "url": "data:image/png;base64,iVBORw0KGgo=", "alt": "badge" } }
-        ]));
-        assert_eq!(text, "ship badge");
-    }
-
-    #[test]
-    fn task_item_text_labels_an_inline_image_without_alt_text() {
-        let text = task_item_text(serde_json::json!([
-            { "type": "Image", "attributes": { "url": "data:image/png;base64,iVBORw0KGgo=" } }
-        ]));
-        assert_eq!(text, "[image]");
-    }
-
-    #[test]
-    fn inline_image_that_cannot_load_keeps_its_alt_text() {
-        let para = inline_image_paragraph("local/badge.png");
-        assert_eq!(para.plain_text, "before badge after");
-    }
-
-    #[test]
-    fn image_in_a_table_cell_keeps_its_alt_text() {
-        let doc = layout_document(
-            &image_snapshot(serde_json::json!([
-                {
-                    "type": "Table",
-                    "children": [
-                        { "type": "TableHead", "children": [
-                            { "type": "TableRow", "children": [
-                                { "type": "TableCell", "children": [{ "type": "Text", "content": "h" }] }
-                            ]}
-                        ]},
-                        { "type": "TableBody", "children": [
-                            { "type": "TableRow", "children": [
-                                { "type": "TableCell", "children": [
-                                    { "type": "Image", "attributes": { "url": "data:image/png;base64,iVBORw0KGgo=", "alt": "badge" } }
-                                ]}
-                            ]}
-                        ]}
-                    ]
-                }
-            ])),
-            Some(320.0),
+    fn a_list_indents_its_items_and_numbers_them_from_its_start() {
+        let item = |content: &str| json!({ "type": "ListItem", "children": [paragraph(json!([text(content)]))] });
+        let doc = document(
+            json!([{ "type": "OrderedList", "attributes": { "start": "9" },
+                "children": [item("nine"), item("ten")] }]),
+            json!({}),
         );
+        let all = texts(&doc);
+        let numbers: Vec<&str> = all
+            .iter()
+            .filter(|text| !text.selectable)
+            .map(|text| text.text.text.text.trim())
+            .collect();
+        assert_eq!(numbers, ["9.", "10."]);
+        assert!(all
+            .iter()
+            .filter(|text| text.selectable)
+            .all(|text| text.x == 20.0));
+    }
+
+    /// The top of the paragraph "after" that follows `block`.
+    fn top_after(block: Value) -> f32 {
+        let doc = document(json!([block, paragraph(json!([text("after")]))]), json!({}));
+        let last = texts(&doc).last().map(|text| text.y);
+        last.expect("the paragraph")
+    }
+
+    fn list(children: Value) -> Value {
+        json!({ "type": "UnorderedList", "children": [{ "type": "ListItem", "children": children }] })
+    }
+
+    fn quote(children: Value) -> Value {
+        json!({ "type": "Blockquote", "children": children })
+    }
+
+    #[test]
+    fn a_list_keeps_the_margin_of_the_block_it_ends_with() {
+        let line = || paragraph(json!([text("line")]));
+        let code_height = 12.0 + 20.0 + 12.0;
+        assert_eq!(top_after(list(json!([line()]))), 20.0 + 16.0);
+        let with_code = list(json!([line(), code("x\n")]));
+        assert_eq!(top_after(with_code.clone()), 20.0 + code_height + 32.0);
+        // Only the list of the document holds it in: the margins of nested ones collapse.
+        let nested = list(json!([line(), with_code.clone()]));
+        assert_eq!(top_after(nested), 40.0 + code_height + 32.0);
+        let quoted = quote(json!([with_code.clone()]));
+        let quoted_height = 12.0 + 20.0 + code_height + 16.0 + 12.0;
+        assert_eq!(top_after(quoted), quoted_height + 16.0);
+        // At the end of a view it stays only when more of the document is in another one.
+        let ends = |desktop: Value| {
+            let blocks = json!([with_code]);
+            document(blocks, json!({ "desktop": desktop })).height
+        };
+        assert_eq!(ends(json!({})), 20.0 + code_height);
+        assert_eq!(
+            ends(json!({ "isFollowed": true })),
+            20.0 + code_height + 16.0
+        );
+    }
+
+    #[test]
+    fn a_nested_list_adds_its_gap_once_however_deep_its_first_item_is() {
+        let spaced = json!({ "style": { "list": { "lineHeight": 20.0, "itemSpacing": 4.0 } } });
+        let line = || paragraph(json!([text("line")]));
+        let one = document(
+            json!([list(json!([list(json!([line()]))]))]),
+            spaced.clone(),
+        );
+        let two = document(
+            json!([list(json!([list(json!([list(json!([line()]))]))]))]),
+            spaced,
+        );
+        assert_eq!(texts(&one)[0].y, texts(&two)[0].y);
+    }
+
+    #[test]
+    fn a_quote_trims_its_last_block_unless_that_is_a_quote() {
+        let line = || paragraph(json!([text("line")]));
+        let height = 12.0 + 20.0 + 12.0;
+        assert_eq!(top_after(quote(json!([line()]))), height + 16.0);
+        let nested = || quote(json!([quote(json!([line()]))]));
+        assert_eq!(top_after(nested()), 12.0 + height + 16.0 + 12.0 + 16.0);
+        // Nothing is below the last block of a document, whatever it is in.
+        assert_eq!(
+            document(json!([nested()]), json!({})).height,
+            12.0 + height + 12.0
+        );
+    }
+
+    #[test]
+    fn code_takes_the_tokens_the_app_sends_over_the_bridges_own() {
+        // Lengths are UTF-16 units: the emoji is two of them.
+        let source = "let 😀 = 12\n";
+        let block = json!([{ "type": "CodeBlock", "content": source, "tokens": [[0, 1, 0]] }]);
+        let key = code_key("let 😀 = 12");
+        let sent = json!({ "desktop": { "codeTokens": { key: "3B6A2E" } } });
+        let doc = document(block.clone(), sent);
+        let plain = code_block(&doc).text.text.strut.color;
+        assert_eq!(
+            colored(code_block(&doc)),
+            [
+                ("let".to_string(), 0xFF11_1111),
+                (" 😀 = ".to_string(), plain),
+                ("12".to_string(), 0xFF22_2222),
+            ]
+        );
+        let doc = document(block, json!({}));
+        assert_eq!(colored(code_block(&doc))[0], ("l".to_string(), 0xFF11_1111));
+    }
+
+    #[test]
+    fn the_name_of_code_is_the_one_javascript_computes() {
+        // The same case is in the app's code-fences.test.ts.
+        assert_eq!(code_key("let 😀 = 12\n한글"), "14:6b309b1b");
+    }
+
+    #[test]
+    fn code_wraps_short_of_its_control_or_scrolls() {
+        let line = "wwwwwwwww ".repeat(4);
+        let block = json!([code(&line)]);
+        let wrapped = document(
+            block.clone(),
+            json!({ "desktop": { "wrapCode": true, "controlRoom": { "right": 40.0 } } }),
+        );
+        let wrapped = code_block(&wrapped);
+        assert_eq!(wrapped.width, 300.0 - 12.0 - 40.0);
+        assert!(!wrapped.scrolls());
+        assert_eq!(wrapped.frame.rect.height, 12.0 + 2.0 * 20.0 + 12.0);
+        let long = document(block, json!({}));
+        assert!(code_block(&long).scrolls());
+        assert_eq!(code_block(&long).frame.rect.height, 12.0 + 20.0 + 12.0);
+    }
+
+    #[test]
+    fn copying_code_leaves_out_the_blank_lines_at_its_end() {
+        let doc = document(json!([code("a\n\n  b  \n \t\n\r\n\n")]), json!({}));
+        assert_eq!(doc.blocks[0].text, "a\n\n  b  ");
+    }
+
+    #[test]
+    fn code_and_quotes_have_a_control_and_the_outer_block_comes_first() {
+        let doc = document(
+            json!([{ "type": "Blockquote", "children": [paragraph(json!([text("said")])), code("x\n")] }]),
+            json!({}),
+        );
+        let blocks: Vec<(ControlBlockKind, &str)> = doc
+            .blocks
+            .iter()
+            .map(|block| (block.kind, block.text.as_str()))
+            .collect();
+        assert_eq!(
+            blocks,
+            [
+                (ControlBlockKind::Quote, "said\n\n```\nx\n```"),
+                (ControlBlockKind::Code, "x"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_inert_link_is_text_in_the_colour_of_a_link() {
+        let link = |url: &str| json!({ "type": "Link", "attributes": { "url": url }, "children": [text("go")] });
+        let doc = document(
+            json!([paragraph(json!([
+                link("later:"),
+                text(" "),
+                link("https://example.com")
+            ]))]),
+            json!({ "desktop": { "inertLinks": ["later:"] } }),
+        );
+        assert_eq!(doc.links.len(), 1);
+        assert_eq!(doc.links[0].url, "https://example.com");
+        let runs = &texts(&doc)[0].text.text.runs;
+        assert_eq!(runs[0].style.color, runs[2].style.color);
+        assert_eq!((runs[0].style.link, runs[2].style.link), (None, Some(0)));
+    }
+
+    #[test]
+    fn a_picture_alone_in_a_paragraph_is_a_block() {
+        let doc = document(
+            json!([paragraph(json!([image("https://example.com/a.png")]))]),
+            json!({}),
+        );
+        let picture = picture(&doc);
+        assert_eq!((picture.rect.width, picture.rect.height), (300.0, 320.0));
+        assert_eq!(picture.radius, 8.0);
+        assert_eq!(picture.alt_text, "chart");
+    }
+
+    #[test]
+    fn a_picture_in_a_heading_is_a_block_between_its_lines() {
+        let badge = json!({ "type": "Link", "attributes": { "url": "https://a.b" },
+            "children": [image("https://a.b/badge.png")] });
+        let line = json!([
+            text("one "),
+            image("https://a.b/c.png"),
+            text(" two "),
+            badge
+        ]);
+        let heading =
+            json!({ "type": "Heading", "attributes": { "level": "1" }, "children": line });
+        let doc = document(json!([heading, paragraph(json!([text("end")]))]), json!({}));
+        let lines: Vec<(&str, f32)> = texts(&doc)
+            .iter()
+            .map(|line| (line.text.text.text.as_str(), line.y))
+            .collect();
+        let pictures: Vec<(Option<u32>, f32)> = doc
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                LaidOutItem::Picture(picture) => Some((picture.link, picture.rect.y)),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(lines, [("one", 0.0), ("two", 386.0), ("end", 788.0)]);
+        assert_eq!(pictures, [(None, 50.0), (Some(0), 436.0)]);
+    }
+
+    #[test]
+    fn a_picture_the_view_may_not_read_shows_its_label() {
+        for url in ["local/missing.png", "/etc/passwd"] {
+            let doc = document(json!([image(url)]), json!({}));
+            let has_source = doc.items.iter().any(
+                |item| matches!(item, LaidOutItem::Picture(picture) if picture.source.is_some()),
+            );
+            assert!(!has_source, "{url} must not load");
+        }
+        let doc = document(
+            json!([paragraph(json!([
+                text("before "),
+                image("local/a.png"),
+                text(" after")
+            ]))]),
+            json!({}),
+        );
+        assert_eq!(texts(&doc)[0].text.text.text, "before chart after");
+    }
+
+    #[test]
+    fn a_task_reports_its_text_with_the_labels_of_its_pictures() {
+        let doc = document(
+            json!([{ "type": "UnorderedList", "children": [{
+                "type": "ListItem",
+                "attributes": { "isTask": "true", "taskChecked": "true" },
+                "children": [paragraph(json!([text("ship "), image(PNG)]))],
+            }] }]),
+            json!({}),
+        );
+        assert_eq!(
+            doc.tasks,
+            [Task {
+                index: 0,
+                checked: true,
+                text: "ship chart".to_string()
+            }]
+        );
+    }
+
+    fn display(source: &str) -> Value {
+        json!({ "type": "LatexMathDisplay", "children": [text(source)] })
+    }
+
+    fn formulas(doc: &LaidOutDocument) -> Vec<&LaidOutFormula> {
+        let formulas = doc.items.iter().filter_map(|item| match item {
+            LaidOutItem::Formula(formula) => Some(&**formula),
+            _ => None,
+        });
+        formulas.collect()
+    }
+
+    #[test]
+    fn a_formula_is_centred_and_a_wide_one_scrolls_from_its_start() {
+        let doc = document(
+            json!([display("a"), display(&"x+".repeat(60)), display("\\frac{")]),
+            json!({}),
+        );
+        let [short, long] = formulas(&doc)[..] else {
+            panic!("the broken formula shows its source");
+        };
+        let width = short.content_width - 8.0;
+        assert!((short.bases[0].0 - (300.0 - width) / 2.0).abs() < 0.01);
+        assert!(!short.scrolls());
+        assert!(long.scrolls());
+        assert_eq!(long.bases[0].0, 8.0);
+        assert_eq!(texts(&doc)[0].text.text.text, "\\frac{");
+    }
+
+    #[test]
+    fn a_formula_that_shows_nothing_is_an_empty_block() {
+        let empty = display("\\def\\a{}\\a");
+        let doc = document(json!([empty, paragraph(json!([empty]))]), json!({}));
+        assert!(formulas(&doc)
+            .iter()
+            .all(|formula| formula.bases.is_empty()));
+        assert_eq!(formulas(&doc).len(), 2);
+    }
+
+    #[test]
+    fn a_display_formula_in_inline_content_is_a_block_between_its_lines() {
+        let line = json!([
+            text("one "),
+            { "type": "Strong", "children": [text("two "), display("a"), text(" three")] },
+            text(" four"),
+        ]);
+        let of = |doc: &LaidOutDocument| -> Vec<(String, f32)> {
+            let texts = texts(doc);
+            let lines = texts.iter().filter(|text| text.selectable);
+            lines
+                .map(|line| (line.text.text.text.trim_end().to_string(), line.y))
+                .collect()
+        };
+        let expected = |top: f32, height: f32| {
+            [
+                ("one two".to_string(), top),
+                ("three four".to_string(), top + 20.0 + height + 16.0),
+            ]
+        };
+
+        let doc = document(json!([paragraph(line.clone())]), json!({}));
+        let formula = formulas(&doc)[0];
+        assert_eq!(formula.rect.y, 20.0);
+        assert_eq!(of(&doc), expected(0.0, formula.rect.height));
+
+        let item = json!({ "type": "ListItem", "children": line });
+        let list = json!({ "type": "UnorderedList", "children": [item] });
+        let quote = json!({ "type": "Blockquote", "children": [list] });
+        let doc = document(json!([quote]), json!({}));
+        let formula = formulas(&doc)[0];
+        let top = formula.rect.y - 20.0;
+        assert_eq!(of(&doc), expected(top, formula.rect.height));
+    }
+
+    #[test]
+    fn the_margin_of_a_formula_collapses_with_that_of_its_paragraph() {
+        let formula = paragraph(json!([display("a")]));
+        let quote =
+            json!({ "type": "Blockquote", "children": [formula, paragraph(json!([text("b")]))] });
+        let doc = document(json!([quote]), json!({}));
+        let formula = formulas(&doc)[0];
+        assert_eq!(texts(&doc)[0].y, formula.rect.bottom() + 16.0);
+    }
+
+    #[test]
+    fn a_display_formula_in_a_cell_is_a_part_of_it() {
+        let cell =
+            json!({ "type": "TableCell", "children": [text("one "), display("a"), text(" two")] });
+        let row = json!({ "type": "TableRow", "children": [cell] });
+        let body = json!({ "type": "TableBody", "children": [row] });
+        let doc = document(json!([{ "type": "Table", "children": [body] }]), json!({}));
         let table = doc.items.iter().find_map(|item| match item {
             LaidOutItem::Table(table) => Some(table),
             _ => None,
         });
-        let cell_text: Vec<String> = table
-            .expect("table")
-            .cells
-            .iter()
-            .map(|cell| {
-                cell.paragraph
-                    .runs
-                    .iter()
-                    .map(|r| r.text.as_str())
-                    .collect()
-            })
-            .collect();
-        assert!(
-            cell_text.iter().any(|text| text == "badge"),
-            "{cell_text:?}"
-        );
-    }
-
-    #[test]
-    fn block_image_fills_available_width_and_honors_aspect_ratio_and_margins() {
-        let wide_snapshot: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "contentHash": 21,
-            "isGFM": true,
-            "enableImagePress": true,
-            "allowTrailingMargin": false,
-            "style": {
-                "image": {
-                    "height": 320,
-                    "borderRadius": 8,
-                    "marginTop": 0,
-                    "marginBottom": 12,
-                    "resizeMode": "contain"
-                }
-            },
-            "ast": {
-                "type": "Document",
-                "children": [
-                    { "type": "Image", "attributes": { "url": "data:image/png;base64,iVBORw0KGgo=", "alt": "Wide" } }
-                ]
-            }
-        }))
-        .expect("wide snapshot");
-        let doc = layout_document(&wide_snapshot, Some(680.0));
-        let LaidOutItem::Image {
-            width,
-            height,
-            y,
-            border_radius,
-            ..
-        } = doc
-            .items
-            .iter()
-            .find(|item| matches!(item, LaidOutItem::Image { .. }))
-            .expect("image item")
+        let parts = &table.expect("a table").cells[0].parts;
+        let [CellPart::Text { y: above, text, .. }, CellPart::Formula(formula), CellPart::Text { y: below, .. }] =
+            &parts[..]
         else {
-            unreachable!()
+            panic!("three parts");
         };
-        assert_eq!(*width, 680.0, "block image must span the full column width");
-        assert_eq!(*height, 320.0);
-        assert_eq!(*y, 0.0);
-        assert_eq!(*border_radius, 8.0);
-        assert_eq!(doc.images[0].width, 680.0);
-
-        let aspect_snapshot: MarkdownSnapshot = serde_json::from_value(serde_json::json!({
-            "contentHash": 22,
-            "isGFM": true,
-            "enableImagePress": true,
-            "style": {
-                "paragraph": { "fontSize": 15, "lineHeight": 20, "marginTop": 0, "marginBottom": 0 },
-                "image": {
-                    "height": 320,
-                    "maxHeight": 100,
-                    "aspectRatio": 2.0,
-                    "marginTop": 0,
-                    "marginBottom": 0
-                }
-            },
-            "ast": {
-                "type": "Document",
-                "children": [
-                    { "type": "Paragraph", "children": [{ "type": "Text", "content": "Above" }] },
-                    { "type": "Image", "attributes": { "url": "data:image/png;base64,iVBORw0KGgo=", "alt": "Aspect" } },
-                    { "type": "Paragraph", "children": [{ "type": "Text", "content": "Below" }] }
-                ]
-            }
-        }))
-        .expect("aspect snapshot");
-        let aspect_doc = layout_document(&aspect_snapshot, Some(500.0));
-        let paragraphs: Vec<_> = aspect_doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                LaidOutItem::Paragraph(para) => Some(para),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(paragraphs.len(), 2);
-        let LaidOutItem::Image {
-            y: image_y,
-            width,
-            height,
-            ..
-        } = aspect_doc
-            .items
-            .iter()
-            .find(|item| matches!(item, LaidOutItem::Image { .. }))
-            .expect("aspect image item")
-        else {
-            unreachable!()
-        };
-        assert_eq!(*width, 500.0);
-        assert_eq!(
-            *height, 250.0,
-            "aspectRatio must take precedence over height and ignore maxHeight"
-        );
-        assert_eq!(
-            *image_y,
-            paragraphs[0].y + paragraphs[0].height,
-            "zero marginTop must not inject extra spacing above the image"
-        );
-        assert_eq!(
-            paragraphs[1].y,
-            *image_y + *height,
-            "zero marginBottom must not inject extra spacing below the image"
-        );
+        assert_eq!(formula.rect.y, above + text.height);
+        assert_eq!(*below, formula.rect.bottom() + 16.0);
     }
 }

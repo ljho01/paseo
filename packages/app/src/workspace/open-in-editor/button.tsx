@@ -21,7 +21,7 @@ import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { resolvePreferredEditorId, usePreferredEditor } from "@/hooks/use-preferred-editor";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { isAbsolutePath } from "@/utils/path";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
 import { resolveWorkspaceFilePaths, type WorkspaceFileLocation } from "@/workspace/file-open";
@@ -111,7 +111,8 @@ export function WorkspaceOpenInEditorButton({
     [resolvedFile],
   );
 
-  const canResolveWorkspace = isWeb && cwd.trim().length > 0 && isAbsolutePath(cwd);
+  const canResolveWorkspace =
+    usesDesktopPresentation && cwd.trim().length > 0 && isAbsolutePath(cwd);
   const shouldQueryCheckout = canResolveWorkspace && isConnected;
 
   const { status: checkoutStatus } = useCheckoutStatusQuery({

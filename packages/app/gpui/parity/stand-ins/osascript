@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for the system's osascript in a test run: a notification of the app
+# goes into a file, one line each, and not onto the screen of whoever works here.
+printf '%s ' "$@" | tr '\n' ' ' | sed 's/.*end run //' >>"$PARITY_NOTIFICATIONS"
+echo >>"$PARITY_NOTIFICATIONS"

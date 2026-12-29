@@ -102,13 +102,13 @@ const BOTTOM_ANCHOR_TRANSPORT_BEHAVIOR = Object.freeze({
   verificationRetryMode: "recheck" as const,
 });
 
-type RowLayoutSyncRegistry = Map<string, () => void>;
+export type RowLayoutSyncRegistry = Map<string, () => void>;
 
 // A disclosure toggle changes a row from the row's own state, so LegendList's container does not
 // re-render and would learn the new height from onLayout a task later, a frame after the change
 // painted. The row's measurement trigger, called next to the toggle, batches the measurement and
 // the corrected positions into the toggle's own commit.
-function RowLayoutSync(props: {
+export function RowLayoutSync(props: {
   rowId: string;
   registry: RowLayoutSyncRegistry;
   children: ReactNode;

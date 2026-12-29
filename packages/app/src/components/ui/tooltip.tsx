@@ -14,7 +14,6 @@ import {
   type ReactElement,
 } from "react";
 import { createPortal } from "react-dom";
-import { Portal } from "@gorhom/portal";
 import {
   Dimensions,
   Platform,
@@ -27,16 +26,29 @@ import {
 import { FadeIn, FadeOut } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { FloatingSurface } from "@/components/ui/floating";
-import { useRetainedPanelActive } from "@/components/retained-panel";
 import {
-  measureFloatingPanelPortalHost,
-  useFloatingPanelPortalHostName,
-} from "@/components/ui/floating-panel-portal";
+  useRetainedPanelActiveRef,
+  useRetainedPanelActiveWhileOpen,
+} from "@/components/retained-panel";
+import { useFloatingPanelPortalHostName } from "@/components/ui/floating-panel-portal";
+import { measureTooltipLayer, TooltipLayer } from "@/components/ui/tooltip-layer";
+import { isScrolledOutOfView, watchViewMotion } from "@/components/ui/view-motion";
 import { isWeb } from "@/constants/platform";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
+import {
+  containsKeyboardFocus as containsNativeKeyboardFocus,
+  isFocusFromKeyboard,
+} from "@/keyboard/native-focus";
 import { getOverlayRoot, OVERLAY_Z } from "@/lib/overlay-root";
-import { holdSurfaceEdge, surfaceFrameStyles, type SurfacePosition } from "./anchor";
+import {
+  centerSurface,
+  holdSurfaceEdge,
+  placedLayoutSize,
+  surfaceFrameStyles,
+  type SurfaceLayoutEvent,
+  type SurfacePosition,
+} from "./anchor";
 
 type Side = "top" | "bottom" | "left" | "right";
 type Align = "start" | "center" | "end";
@@ -91,15 +103,17 @@ if (isWeb && typeof window !== "undefined") {
   window.addEventListener("touchstart", markPointer, true);
 }
 
-// Off the web the runtime does not say what moved focus. A mouse-driven window (GPUI)
-// focuses a button on every click, so focus opens a tooltip only where a press does.
+// Where a press opens tooltips, focus does too. A mouse-driven window (GPUI) focuses a button on
+// every click, so there only the keyboard's focus counts.
 function shouldOpenOnFocus(openOnPress: boolean): boolean {
-  return isWeb ? lastInputWasKeyboard : openOnPress;
+  return isWeb ? lastInputWasKeyboard : openOnPress || isFocusFromKeyboard();
 }
 
-function containsKeyboardFocus(element: HTMLElement): boolean {
-  const focused = element.ownerDocument.activeElement;
-  return focused !== null && focused.matches(":focus-visible") && element.contains(focused);
+function containsKeyboardFocus(element: TooltipTriggerElement): boolean {
+  if (!isWeb) return containsNativeKeyboardFocus(element as View);
+  const dom = element as HTMLElement;
+  const focused = dom.ownerDocument.activeElement;
+  return focused !== null && focused.matches(":focus-visible") && dom.contains(focused);
 }
 
 function isCallable(fn: unknown): fn is (...args: unknown[]) => void {
@@ -179,7 +193,7 @@ function resolveAlignedCoordinate(args: {
   const { align, start, size, contentSize } = args;
   if (align === "start") return start;
   if (align === "end") return start + size - contentSize;
-  return start + (size - contentSize) / 2;
+  return centerSurface(start, size, contentSize);
 }
 
 function computePosition({
@@ -271,7 +285,7 @@ export function Tooltip({
     onOpenChange,
   });
 
-  const active = useRetainedPanelActive();
+  const active = useRetainedPanelActiveWhileOpen(isOpen);
   // Where nothing hovers, a press opens the tooltip instead.
   const opensOnPress = useRevealsWithoutHover();
   // A touch fires compatibility mouse events around its tap, which would close the tooltip the tap
@@ -367,6 +381,7 @@ export function TooltipTrigger({
     [ctx.triggerRef],
   );
   const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const panelActiveRef = useRetainedPanelActiveRef();
 
   const clearOpenTimer = useCallback(() => {
     if (openTimerRef.current) {
@@ -383,10 +398,10 @@ export function TooltipTrigger({
       return;
     }
     openTimerRef.current = setTimeout(() => {
-      ctx.setOpen(true);
       openTimerRef.current = null;
+      if (panelActiveRef.current) ctx.setOpen(true);
     }, ctx.delayDuration);
-  }, [clearOpenTimer, ctx, disabled]);
+  }, [clearOpenTimer, ctx, disabled, panelActiveRef]);
 
   const close = useCallback(() => {
     clearOpenTimer();
@@ -416,7 +431,7 @@ export function TooltipTrigger({
       if (isCallable(onHoverOut)) onHoverOut(e);
       if (!ctx.opensOnHover) return;
       const element = ctx.triggerRef.current;
-      if (isWeb && element instanceof HTMLElement && containsKeyboardFocus(element)) {
+      if (element && containsKeyboardFocus(element)) {
         clearOpenTimer();
         return;
       }
@@ -541,13 +556,14 @@ export function TooltipContent({
   maxWidth?: number;
 }>): ReactElement | null {
   const ctx = useTooltipContext("TooltipContent");
-  const { measureTrigger } = ctx;
+  const { measureTrigger, setOpen } = ctx;
   const portalHostName = useFloatingPanelPortalHostName();
-  // A hover tooltip off the web sits in the floating panel portal, which does not steal the
-  // pointer the way a Modal's backdrop would. A press-opened tooltip keeps the Modal, whose
+  // A hover tooltip off the web sits in a layer that does not steal the pointer the way a Modal's
+  // backdrop would. A press-opened tooltip keeps the Modal, whose
   // backdrop dismisses it.
   const rendersInPortal = !isWeb && !ctx.openOnPress;
   const [webTriggerVisible, setWebTriggerVisible] = useState(false);
+  const [nativeTriggerClipped, setNativeTriggerClipped] = useState(false);
   const [nativeTriggerRect, setNativeTriggerRect] = useState<Rect | null>(null);
   // Window position of the layer the tooltip is placed in.
   const [layerOrigin, setLayerOrigin] = useState({ x: 0, y: 0 });
@@ -584,22 +600,35 @@ export function TooltipContent({
 
     if (isWeb) return;
 
+    const trigger = ctx.triggerRef.current as View;
     let cancelled = false;
+    setNativeTriggerClipped(false);
 
-    void Promise.all([
-      measureNativeTrigger(ctx.triggerRef.current),
-      rendersInPortal ? measureFloatingPanelPortalHost(portalHostName) : null,
-    ]).then(([rect, layer]) => {
-      if (cancelled) return undefined;
+    const measure = async () => {
+      const [rect, layer] = await Promise.all([
+        measureNativeTrigger(trigger),
+        rendersInPortal ? measureTooltipLayer(portalHostName) : null,
+      ]);
+      if (cancelled) return;
       setLayerOrigin(layer ? { x: layer.x, y: layer.y } : { x: 0, y: 0 });
       setNativeTriggerRect(rect);
-      return undefined;
+    };
+    void measure();
+    const unwatch = watchViewMotion(trigger, () => {
+      if (!containsKeyboardFocus(trigger)) {
+        setOpen(false);
+        return;
+      }
+      const clipped = isScrolledOutOfView(trigger);
+      setNativeTriggerClipped(clipped);
+      if (!clipped) void measure();
     });
 
     return () => {
       cancelled = true;
+      unwatch();
     };
-  }, [ctx.enabled, ctx.open, ctx.triggerRef, portalHostName, rendersInPortal]);
+  }, [ctx.enabled, ctx.open, ctx.triggerRef, portalHostName, rendersInPortal, setOpen]);
 
   useEffect(() => {
     if (!triggerRect || !contentSize) return;
@@ -626,10 +655,7 @@ export function TooltipContent({
   }, [triggerRect, contentSize, side, align, offset, layerOrigin]);
 
   const handleLayout = useCallback(
-    (event: { nativeEvent: { layout: { width: number; height: number } } }) => {
-      const { width, height } = event.nativeEvent.layout;
-      setContentSize({ width, height });
-    },
+    (event: SurfaceLayoutEvent) => setContentSize(placedLayoutSize(event)),
     [],
   );
 
@@ -656,7 +682,7 @@ export function TooltipContent({
     };
   }, [closesOnTouchDismiss, ctx.triggerRef, handleDismiss]);
 
-  if (!ctx.open || !ctx.enabled || (isWeb && !webTriggerVisible)) return null;
+  if (!ctx.open || !ctx.enabled || (isWeb ? !webTriggerVisible : nativeTriggerClipped)) return null;
 
   const surface = (
     <FloatingSurface
@@ -690,13 +716,13 @@ export function TooltipContent({
 
   if (rendersInPortal) {
     return (
-      <Portal hostName={portalHostName}>
+      <TooltipLayer hostName={portalHostName}>
         <View pointerEvents="none" style={styles.portalOverlay}>
           <View pointerEvents="box-none" style={frame.holder}>
             {surface}
           </View>
         </View>
-      </Portal>
+      </TooltipLayer>
     );
   }
 

@@ -1,0 +1,6 @@
+{
+  "id": "reach",
+  "name": "Reach",
+  "description": "Reports what the code of a plugin can reach in the app.",
+  "requirements": { "paseo": ">=0.8.0" }
+}

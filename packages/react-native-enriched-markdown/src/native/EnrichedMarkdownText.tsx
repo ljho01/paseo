@@ -1,7 +1,10 @@
 import { useMemo, useCallback, useRef, useEffect } from 'react';
 import EnrichedMarkdownTextNativeComponent from '../EnrichedMarkdownTextNativeComponent';
 import type {
+  BlockHoverEvent as NativeBlockHoverEvent,
+  BlockPressEvent as NativeBlockPressEvent,
   LinkContextMenuEvent as NativeLinkContextMenuEvent,
+  LinkHoverEvent as NativeLinkHoverEvent,
   MarkdownStyleInternal,
 } from '../EnrichedMarkdownTextNativeComponent';
 import EnrichedMarkdownNativeComponent from '../EnrichedMarkdownNativeComponent';
@@ -39,6 +42,8 @@ import type {
   LinkPressEvent,
   LinkLongPressEvent,
   LinkContextMenuEvent,
+  HoveredLink,
+  HoveredBlock,
   ImagePressEvent,
   TaskListItemPressEvent,
   CopyPressEvent,
@@ -60,6 +65,8 @@ export type {
   LinkPressEvent,
   LinkLongPressEvent,
   LinkContextMenuEvent,
+  HoveredLink,
+  HoveredBlock,
   ImagePressEvent,
   TaskListItemPressEvent,
   CopyPressEvent,
@@ -146,6 +153,9 @@ export const EnrichedMarkdownText = ({
   onLinkPress,
   onLinkLongPress,
   onLinkContextMenu,
+  onLinkHover,
+  onBlockHover,
+  onBlockPress,
   onImagePress,
   onTaskListItemPress,
   enableTaskListItemToggle = true,
@@ -177,6 +187,7 @@ export const EnrichedMarkdownText = ({
   writingDirection = 'first-strong',
   numberOfLines,
   ellipsizeMode,
+  desktop,
   renderers: _renderers,
   ...rest
 }: EnrichedMarkdownTextProps) => {
@@ -336,6 +347,32 @@ export const EnrichedMarkdownText = ({
     [onLinkContextMenu]
   );
 
+  const handleLinkHover = useCallback(
+    (e: NativeSyntheticEvent<NativeLinkHoverEvent>) => {
+      onLinkHover?.((e.nativeEvent.link as HoveredLink | undefined) ?? null);
+    },
+    [onLinkHover]
+  );
+
+  const handleBlockHover = useCallback(
+    (e: NativeSyntheticEvent<NativeBlockHoverEvent>) => {
+      onBlockHover?.(e.nativeEvent.blocks as ReadonlyArray<HoveredBlock>);
+    },
+    [onBlockHover]
+  );
+
+  const handleBlockPress = useCallback(
+    (e: NativeSyntheticEvent<NativeBlockPressEvent>) => {
+      onBlockPress?.(e.nativeEvent as HoveredBlock);
+    },
+    [onBlockPress]
+  );
+
+  const desktopOptions = useMemo(
+    () => (desktop ? JSON.stringify(desktop) : undefined),
+    [desktop]
+  );
+
   const handleImagePress = useCallback(
     (e: NativeSyntheticEvent<ImagePressEvent>) => {
       const { url, altText } = e.nativeEvent;
@@ -441,6 +478,9 @@ export const EnrichedMarkdownText = ({
     onLinkPress: handleLinkPress,
     onLinkLongPress: handleLinkLongPress,
     onLinkContextMenu: handleLinkContextMenu,
+    onLinkHover: handleLinkHover,
+    onBlockHover: handleBlockHover,
+    onBlockPress: handleBlockPress,
     onImagePress: handleImagePress,
     enableImagePress: onImagePress != null,
     onTaskListItemPress: handleTaskListItemPress,
@@ -476,6 +516,7 @@ export const EnrichedMarkdownText = ({
     writingDirection,
     numberOfLines,
     ellipsizeMode,
+    desktop: desktopOptions,
     ...hostViewProps,
     ...rest,
   };

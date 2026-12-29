@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { HighlightToken } from "@getpaseo/highlight/themes";
 import { loadHighlightEngine } from "./highlight-engine";
 import { LRUCache } from "./lru-cache";
+import { onMemoryWarning } from "./memory-warning";
 
 // Shared, theme-independent tokenization + lazy engine loader for syntax highlighting.
 // Used by markdown code blocks and tool-call detail blocks (Edit diff / Write / Read).
@@ -79,6 +80,7 @@ export function createHighlightEngineLoader(
   let pendingLoad: Promise<HighlightEngine | null> | null = null;
   const listeners = new Set<() => void>();
   const tokenizationCache = new LRUCache<string, HighlightToken[][]>(MAX_CACHE_ENTRIES);
+  onMemoryWarning(() => tokenizationCache.clear());
 
   function isReady(): boolean {
     return engine !== null;

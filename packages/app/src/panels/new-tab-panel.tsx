@@ -35,6 +35,8 @@ import { isWeb } from "@/constants/platform";
 import { useShortcutKeys } from "@/keyboard";
 import { useActionHandler, useActionScope } from "@/actions";
 import { usePaneContext, usePaneFocus } from "@/panels/pane-context";
+import { useNewTabRowFocus, useNewTabRowProps } from "@/panels/new-tab-row-focus";
+import { NewTabRowContext } from "@/panels/new-tab-row-focus.types";
 import { definePanel, type PanelIconProps } from "@/panels/panel-registry";
 import { ICON_SIZE, SPACING, type Theme } from "@/styles/theme";
 import { formatCompactTimeAgo } from "@/utils/time";
@@ -173,15 +175,16 @@ function NewTabRow({
   onPress: () => void;
   testID: string;
 }) {
+  const rowProps = useNewTabRowProps();
   return (
     <Pressable
+      {...rowProps}
       accessibilityRole="button"
       accessibilityLabel={label}
       dataSet={ROW_DATA_SET}
       disabled={disabled}
       onPress={onPress}
       style={rowStyle}
-      tabIndex={-1}
       testID={testID}
     >
       {leading}
@@ -364,6 +367,7 @@ const NewTabPanel = memo(function NewTabPanel(): ReactElement {
       webContainer.removeEventListener("keydown", handleKeyDown);
     };
   }, [focusPane, isInteractive]);
+  const { containerProps, registerRow } = useNewTabRowFocus({ active: isInteractive, focusPane });
 
   // The panel stands in for the tab it will replace, so its launchers take the
   // new-tab keys ahead of the workspace while it holds the pane's focus.
@@ -379,74 +383,81 @@ const NewTabPanel = memo(function NewTabPanel(): ReactElement {
   );
 
   return (
-    <View ref={containerRef} style={styles.container} testID="workspace-new-tab-panel">
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.scrollContent}
-        onLayout={handleScrollLayout}
-      >
-        <View
-          style={[
-            styles.topSpacer,
-            lockedTopHeight !== null
-              ? { flexGrow: 0, flexShrink: 0, flexBasis: "auto", height: lockedTopHeight }
-              : null,
-          ]}
-        />
-        <View
-          style={styles.rail}
-          onLayout={handleLaunchersLayout}
-          testID="workspace-new-tab-launchers"
+    <View
+      ref={containerRef}
+      style={styles.container}
+      testID="workspace-new-tab-panel"
+      {...containerProps}
+    >
+      <NewTabRowContext value={registerRow}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.scrollContent}
+          onLayout={handleScrollLayout}
         >
-          {groups.map((group) => (
-            <View key={group.id} style={styles.group}>
-              {group.label ? (
+          <View
+            style={[
+              styles.topSpacer,
+              lockedTopHeight !== null
+                ? { flexGrow: 0, flexShrink: 0, flexBasis: "auto", height: lockedTopHeight }
+                : null,
+            ]}
+          />
+          <View
+            style={styles.rail}
+            onLayout={handleLaunchersLayout}
+            testID="workspace-new-tab-launchers"
+          >
+            {groups.map((group) => (
+              <View key={group.id} style={styles.group}>
+                {group.label ? (
+                  <View style={styles.groupHeader}>
+                    <Text style={styles.groupLabel}>{group.label}</Text>
+                    {group.accessory ? (
+                      <EditProfilesButton
+                        label={group.accessory.label}
+                        onPress={group.accessory.run}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+                {group.items.map((item) => (
+                  <LauncherRow key={item.id} item={item} />
+                ))}
+              </View>
+            ))}
+          </View>
+          <View
+            style={[
+              styles.rail,
+              styles.bottomSlot,
+              lockedTopHeight !== null
+                ? { flexGrow: 0, flexShrink: 0, flexBasis: "auto", minHeight: lockedTopHeight }
+                : null,
+            ]}
+          >
+            {showArchivedGroup ? (
+              <View
+                style={[styles.group, styles.archivedGroup]}
+                testID="workspace-new-tab-archived-group"
+              >
                 <View style={styles.groupHeader}>
-                  <Text style={styles.groupLabel}>{group.label}</Text>
-                  {group.accessory ? (
-                    <EditProfilesButton
-                      label={group.accessory.label}
-                      onPress={group.accessory.run}
+                  <Text style={styles.groupLabel}>{t("archivedAgents.title")}</Text>
+                  {archived.hasMore ? (
+                    <ShowAllArchivedButton
+                      label={t("archivedAgents.showAll")}
+                      onPress={showAllArchivedAgents}
                     />
                   ) : null}
                 </View>
-              ) : null}
-              {group.items.map((item) => (
-                <LauncherRow key={item.id} item={item} />
-              ))}
-            </View>
-          ))}
-        </View>
-        <View
-          style={[
-            styles.rail,
-            styles.bottomSlot,
-            lockedTopHeight !== null
-              ? { flexGrow: 0, flexShrink: 0, flexBasis: "auto", minHeight: lockedTopHeight }
-              : null,
-          ]}
-        >
-          {showArchivedGroup ? (
-            <View
-              style={[styles.group, styles.archivedGroup]}
-              testID="workspace-new-tab-archived-group"
-            >
-              <View style={styles.groupHeader}>
-                <Text style={styles.groupLabel}>{t("archivedAgents.title")}</Text>
-                {archived.hasMore ? (
-                  <ShowAllArchivedButton
-                    label={t("archivedAgents.showAll")}
-                    onPress={showAllArchivedAgents}
-                  />
-                ) : null}
+                {archived.agents.map((agent) => (
+                  <ArchivedAgentRow key={agent.id} agent={agent} replaceTabId={tabId} />
+                ))}
               </View>
-              {archived.agents.map((agent) => (
-                <ArchivedAgentRow key={agent.id} agent={agent} replaceTabId={tabId} />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      </ScrollView>
+            ) : null}
+          </View>
+        </ScrollView>
+      </NewTabRowContext>
     </View>
   );
 });

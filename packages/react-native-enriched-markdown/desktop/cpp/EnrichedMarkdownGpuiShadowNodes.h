@@ -32,7 +32,7 @@ public:
     // Not getConcreteSharedProps(): it returns a reference to the temporary its own
     // static_pointer_cast creates, so the bridge would read a dead stack slot.
     const auto props = std::static_pointer_cast<const PropsT>(this->getProps());
-    return rngpui::markdown::measureMarkdown(props, layoutConstraints);
+    return rngpui::markdown::measureMarkdown(props, layoutConstraints, this->getSurfaceId());
   }
 
 protected:

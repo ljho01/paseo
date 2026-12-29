@@ -17,16 +17,25 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { stageDaemonPackages, stageNode } from "../packages/app/gpui/packaging/daemon-payload.mjs";
+import { collectLicenses } from "../packages/app/gpui/packaging/licenses.mjs";
+import { assembleMacosApp, signMacosApp } from "../packages/app/gpui/packaging/macos-app.mjs";
+import { loadReleaseConfig } from "../packages/app/gpui/packaging/release-config.mjs";
+import {
+  feedFileName,
+  signFeed,
+  updateManifest,
+} from "../packages/app/gpui/packaging/update-feed.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const project = path.join(root, "packages/app/gpui");
 const desktopAssetsDir = path.join(root, "packages/desktop/assets");
-const localRuntimePackages = ["cli", "codegen", "core", "hermes", "v8"];
+const localRuntimePackages = ["cli", "codegen", "core", "v8"];
 const gpuiCli = "node_modules/@react-native-gpui/cli/bin/react-native-gpui.js";
 const v8FetchBinariesScript = "node_modules/@react-native-gpui/v8/scripts/fetch-binaries.mjs";
 
-export const LINUX_APP_ID = "sh.paseo.gpui";
+export const LINUX_APP_ID = loadReleaseConfig().identifier;
 export const LINUX_DESKTOP_ENTRY_NAME = `${LINUX_APP_ID}.desktop`;
 export const LINUX_HICOLOR_ICONS = [
   { source: "32x32.png", size: "32x32" },
@@ -172,50 +181,6 @@ export async function resolveConfiguredAppIcon(projectRoot = project, platform =
     throw new Error(`desktop.json names an icon that does not exist: ${resolved}`);
   }
   return resolved;
-}
-
-function adhocResignMacosApp(resolvedApp) {
-  execFileSync(
-    "codesign",
-    [
-      "--force",
-      "--sign",
-      "-",
-      "--options",
-      "runtime",
-      "--entitlements",
-      path.join(project, "desktop/entitlements.mac.adhoc.plist"),
-      resolvedApp,
-    ],
-    { stdio: "inherit" },
-  );
-}
-
-// The CLI parses `bundle.macos.infoPlist` from desktop.json but does not forward it to the
-// packager (@react-native-gpui/cli 0.87.0-alpha.5), so the keys never reach the bundle. Merge them
-// here, before the app is signed. Delete this once the CLI applies `infoPlist` itself.
-export async function applyMacosInfoPlist(
-  appPath,
-  { adhocResign = false, projectRoot = project } = {},
-) {
-  if (process.platform !== "darwin") {
-    throw new Error("gpui apply-macos-info-plist only runs on macOS");
-  }
-  const resolvedApp = path.resolve(appPath);
-  const plistPath = path.join(resolvedApp, "Contents", "Info.plist");
-  if (!existsSync(plistPath)) {
-    throw new Error(`Missing Info.plist in bundle: ${plistPath}`);
-  }
-  const { bundle } = await loadGpuiDesktopConfig(projectRoot, "darwin");
-  for (const [key, value] of Object.entries(bundle.macos.infoPlist)) {
-    if (typeof value !== "string") {
-      throw new Error(`desktop.json bundle.macos.infoPlist.${key} must be a string`);
-    }
-    execFileSync("plutil", ["-replace", key, "-string", value, plistPath], { stdio: "inherit" });
-  }
-  if (adhocResign) {
-    adhocResignMacosApp(resolvedApp);
-  }
 }
 
 function parseActoolMajorVersion(output) {
@@ -383,10 +348,8 @@ function runtimeBundlePath(artifacts, sourceBundle) {
   return compiled && existsSync(compiled) ? compiled : sourceBundle;
 }
 
-function applyMacosAssetCatalogIcon(appPath, { adhocResign = false } = {}) {
-  if (process.platform !== "darwin") {
-    throw new Error("gpui apply-macos-icon only runs on macOS");
-  }
+/** Adds the icon in the look of macOS 26, when there is an Xcode that knows it. */
+function applyMacosAssetCatalogIcon(appPath) {
   const resolvedApp = path.resolve(appPath);
   const iconComposerSrc = path.join(desktopAssetsDir, "icon.icon");
   if (!existsSync(iconComposerSrc)) {
@@ -457,9 +420,6 @@ function applyMacosAssetCatalogIcon(appPath, { adhocResign = false } = {}) {
       stdio: "inherit",
     });
 
-    if (adhocResign) {
-      adhocResignMacosApp(resolvedApp);
-    }
     process.stdout.write(`Compiled Liquid Glass Assets.car into ${resolvedApp}\n`);
     return true;
   } finally {
@@ -467,10 +427,22 @@ function applyMacosAssetCatalogIcon(appPath, { adhocResign = false } = {}) {
   }
 }
 
+/** macOS holds on to a program for a moment after it ran, and to the image that it came from. */
+function detachImage(mountDir, attempts = 20) {
+  for (let attempt = 1; ; attempt += 1) {
+    const { status, stderr } = spawnSync("hdiutil", ["detach", mountDir], { encoding: "utf8" });
+    if (status === 0) return;
+    if (attempt === attempts) throw new Error(`Could not detach ${mountDir}: ${stderr}`);
+    execFileSync("sleep", ["0.5"]);
+  }
+}
+
 function packageMacosDmg(appPath, outDir) {
   if (process.platform !== "darwin") {
     throw new Error("gpui package-macos-dmg only runs on macOS");
   }
+  const release = loadReleaseConfig();
+  const archiveName = `${release.artifactName}-${process.arch}`;
   const resolvedApp = path.resolve(appPath);
   const resolvedOut = path.resolve(outDir);
   const canonicalIcns = path.join(desktopAssetsDir, "icon.icns");
@@ -484,7 +456,7 @@ function packageMacosDmg(appPath, outDir) {
   const workDir = mkdtempSync(path.join(os.tmpdir(), "paseo-gpui-dmg-"));
   const dmgStage = path.join(workDir, "stage");
   const mountDir = path.join(workDir, "mount");
-  const rwDmg = path.join(workDir, "Paseo-GPUI-rw.dmg");
+  const rwDmg = path.join(workDir, "rw.dmg");
   let mountedDir = null;
   try {
     mkdirSync(dmgStage, { recursive: true });
@@ -501,7 +473,7 @@ function packageMacosDmg(appPath, outDir) {
       [
         "create",
         "-volname",
-        "Paseo GPUI",
+        release.productName,
         "-srcfolder",
         dmgStage,
         "-ov",
@@ -516,7 +488,16 @@ function packageMacosDmg(appPath, outDir) {
 
     execFileSync(
       "hdiutil",
-      ["attach", rwDmg, "-readwrite", "-noverify", "-noautoopen", "-mountpoint", mountDir],
+      [
+        "attach",
+        rwDmg,
+        "-readwrite",
+        "-noverify",
+        "-nobrowse",
+        "-noautoopen",
+        "-mountpoint",
+        mountDir,
+      ],
       { stdio: "inherit" },
     );
     mountedDir = mountDir;
@@ -526,11 +507,11 @@ function packageMacosDmg(appPath, outDir) {
     runMacosDevTool("SetFile", ["-c", "icnC", volumeIcon]);
     runMacosDevTool("SetFile", ["-a", "C", mountDir]);
 
-    execFileSync("hdiutil", ["detach", mountDir], { stdio: "inherit" });
+    detachImage(mountDir);
     mountedDir = null;
 
-    const dmgPath = path.join(resolvedOut, "Paseo-GPUI-experimental-macos-arm64.dmg");
-    const zipPath = path.join(resolvedOut, "Paseo-GPUI-experimental-macos-arm64.zip");
+    const dmgPath = path.join(resolvedOut, `${archiveName}.dmg`);
+    const zipPath = path.join(resolvedOut, `${archiveName}.zip`);
     rmSync(dmgPath, { force: true });
     rmSync(zipPath, { force: true });
 
@@ -544,7 +525,16 @@ function packageMacosDmg(appPath, outDir) {
     mkdirSync(verifyMountDir, { recursive: true });
     execFileSync(
       "hdiutil",
-      ["attach", dmgPath, "-readonly", "-noverify", "-noautoopen", "-mountpoint", verifyMountDir],
+      [
+        "attach",
+        dmgPath,
+        "-readonly",
+        "-noverify",
+        "-nobrowse",
+        "-noautoopen",
+        "-mountpoint",
+        verifyMountDir,
+      ],
       { stdio: "inherit" },
     );
     mountedDir = verifyMountDir;
@@ -571,7 +561,7 @@ function packageMacosDmg(appPath, outDir) {
       ],
       { stdio: "inherit" },
     );
-    execFileSync("hdiutil", ["detach", verifyMountDir], { stdio: "inherit" });
+    detachImage(verifyMountDir);
     mountedDir = null;
 
     execFileSync("ditto", ["-c", "-k", "--keepParent", resolvedApp, zipPath], {
@@ -806,6 +796,144 @@ async function packageLinux(artifacts, sourceBundle, extra) {
   }
 }
 
+/** `--name value` pairs. A name that `defaults` does not have is an error. */
+function parseOptions(extra, defaults) {
+  const options = { ...defaults };
+  for (let i = 0; i < extra.length; i += 2) {
+    const name = extra[i].replace(/^--/, "");
+    if (!Object.hasOwn(options, name)) throw new Error(`Unknown argument: ${extra[i]}`);
+    if (!extra[i + 1]) throw new Error(`${extra[i]} requires a value`);
+    options[name] = extra[i + 1];
+  }
+  return options;
+}
+
+/** The version of the release. The GPUI project's own package.json carries none. */
+function repositoryVersion() {
+  return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
+}
+
+/** Without Xcode's separate Metal toolchain, the app compiles its shaders when it starts. */
+function shaderFeature() {
+  const metal = spawnSync("xcrun", ["metal", "--version"], { stdio: "ignore" });
+  if (metal.status === 0) return [];
+  process.stdout.write("No Metal toolchain; the app compiles its shaders at each start\n");
+  return ["runtime-shaders"];
+}
+
+async function packageMacos(artifacts, sourceBundle, extra) {
+  if (process.platform !== "darwin") {
+    throw new Error("gpui:package-macos only runs on macOS");
+  }
+  const { out, node, features } = parseOptions(extra, {
+    // Spotlight skips folders of this name, so macOS never opens links with a copy that was only
+    // just built.
+    out: path.join(artifacts, "macos/dist.noindex"),
+    node: process.execPath,
+    features: "",
+  });
+  const release = loadReleaseConfig();
+  const target = { platform: "darwin", arch: process.arch };
+  const crateDir = path.join(project, "desktop");
+  const manifest = path.join(crateDir, "Cargo.toml");
+  ensureV8Binaries();
+  run(process.execPath, [fileURLToPath(import.meta.url), "bundle", "--dev", "false"]);
+  const enabled = [...shaderFeature(), ...features.split(",").filter(Boolean)];
+  run(
+    "cargo",
+    ["build", "--manifest-path", manifest, "--release", "--features", enabled.join(",")],
+    {
+      RN_GPUI_AUTOLINK_MANIFEST: path.join(crateDir, "autolink/autolink.json"),
+      RN_GPUI_AUTOLINK_CMAKE: path.join(crateDir, "autolink/autolink.cmake"),
+      RN_GPUI_DEV_MODE: "0",
+      RN_GPUI_PACKAGING: "1",
+    },
+  );
+
+  const { runtimeLibraries, targetProfileDir } = await import(
+    pathToFileURL(path.join(project, "node_modules/@react-native-gpui/cli/src/package-desktop.js"))
+      .href
+  );
+  const profileDir = targetProfileDir(crateDir, "release");
+  const binaryName = "react-native-gpui-paseo-gpui";
+  const sourceMap = path.join(artifacts, "paseo.bundle.map");
+  const bundle = runtimeBundlePath(artifacts, sourceBundle);
+  verifyAsciiBundle(bundle);
+  const app = assembleMacosApp({
+    release,
+    desktop: await loadGpuiDesktopConfig(project, "darwin"),
+    version: repositoryVersion(),
+    out,
+    binary: path.join(profileDir, binaryName),
+    libraries: runtimeLibraries(project, { os: "darwin", arch: process.arch, release: true }),
+    bundle,
+    assets: path.join(artifacts, "assets/assets"),
+    license: path.join(root, "LICENSE"),
+    thirdPartyLicenses: collectLicenses({
+      manifest,
+      target: `${process.arch === "arm64" ? "aarch64" : "x86_64"}-apple-darwin`,
+      sourceMap,
+      sourceRoot: project,
+      nativeDeps: process.env.RN_GPUI_NATIVE_DEPS_CACHE,
+    }),
+    stageDaemon: (folder) => {
+      stageNode(path.resolve(node), release.node, folder);
+      stageDaemonPackages(root, folder, target);
+    },
+  });
+  applyMacosAssetCatalogIcon(app);
+  signMacosApp(app, release);
+
+  // What names the lines of a crash report. It stays with whoever builds the release.
+  const symbols = path.join(out, "symbols");
+  rmSync(symbols, { recursive: true, force: true });
+  mkdirSync(symbols, { recursive: true });
+  cpSync(sourceMap, path.join(symbols, "index.bundle.map"));
+  const debugSymbols = path.join(profileDir, `${binaryName}.dSYM`);
+  if (existsSync(debugSymbols)) {
+    cpSync(debugSymbols, path.join(symbols, `${binaryName}.dSYM`), {
+      recursive: true,
+      dereference: true,
+    });
+  }
+  process.stdout.write(`Packaged ${app}\n`);
+}
+
+/** Writes the feed for an archive of `package-macos-dmg`, next to it. */
+async function writeUpdateFeed(extra) {
+  const options = parseOptions(extra, {
+    archive: undefined,
+    key: undefined,
+    channel: "stable",
+    version: undefined,
+    url: undefined,
+    notes: undefined,
+    "rollout-hours": undefined,
+  });
+  for (const name of ["archive", "key"]) {
+    if (!options[name]) throw new Error(`update-feed requires --${name}`);
+  }
+  const release = loadReleaseConfig();
+  const archive = path.resolve(options.archive);
+  const { bundle } = await loadGpuiDesktopConfig(project, "darwin");
+  const manifest = updateManifest({
+    release,
+    channel: options.channel,
+    version: options.version ?? repositoryVersion(),
+    archive,
+    url: options.url,
+    notes: options.notes ? readFileSync(options.notes, "utf8") : undefined,
+    rolloutHours: options["rollout-hours"] ? Number(options["rollout-hours"]) : undefined,
+    minimumSystemVersion: bundle.macos.minimumSystemVersion,
+  });
+  const file = path.join(
+    path.dirname(archive),
+    feedFileName(release, options.channel, process.arch),
+  );
+  writeFileSync(file, signFeed(manifest, readFileSync(options.key), release));
+  process.stdout.write(`Wrote ${file}\n`);
+}
+
 async function main() {
   const action = process.argv[2] ?? "run";
   const extra = process.argv.slice(3);
@@ -825,16 +953,15 @@ async function main() {
     await buildOrRunApp(action, artifacts, sourceBundle, extra);
   } else if (action === "package-linux") {
     await packageLinux(artifacts, sourceBundle, extra);
-  } else if (action === "apply-macos-icon") {
-    const adhocResign = extra.includes("--adhoc-resign");
-    const appPath = extra.find((arg) => !arg.startsWith("-"));
-    if (!appPath) throw new Error("apply-macos-icon requires an .app bundle path");
-    applyMacosAssetCatalogIcon(appPath, { adhocResign });
-  } else if (action === "apply-macos-info-plist") {
-    const adhocResign = extra.includes("--adhoc-resign");
-    const appPath = extra.find((arg) => !arg.startsWith("-"));
-    if (!appPath) throw new Error("apply-macos-info-plist requires an .app bundle path");
-    await applyMacosInfoPlist(appPath, { adhocResign });
+  } else if (action === "package-macos") {
+    await packageMacos(artifacts, sourceBundle, extra);
+  } else if (action === "update-feed") {
+    await writeUpdateFeed(extra);
+  } else if (action === "sign-macos") {
+    const [appPath, identity] = extra;
+    if (!appPath || !identity) throw new Error("sign-macos requires <appPath> and <identity>");
+    const release = loadReleaseConfig();
+    signMacosApp(path.resolve(appPath), { ...release, signing: { ...release.signing, identity } });
   } else if (action === "package-macos-dmg") {
     const [appPath, outDir] = extra;
     if (!appPath || !outDir) {

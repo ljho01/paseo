@@ -28,6 +28,7 @@ import { useDraftStore, type DraftInput } from "@/stores/draft-store";
 import { useShallow } from "zustand/shallow";
 import type { ComposerTextSource } from "@/composer/text-source";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 const NO_METADATA: Record<string, JsonValue> = {};
 
@@ -177,7 +178,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
 
   const editText = useCallback(
     (nextText: string) => {
-      if (isWeb) {
+      if (usesDesktopPresentation) {
         useDraftStore.getState().stageDraftText({ draftKey, text: nextText });
       } else {
         useDraftStore.getState().editDraftText({ draftKey, text: nextText });

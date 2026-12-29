@@ -1,12 +1,12 @@
 use gpui::{
-    div, px, App, AppContext, Context, IntoElement, ParentElement, Render, Styled, Window,
-    WindowBounds, WindowOptions,
+    div, px, AppContext, Context, HeadlessAppContext, IntoElement, ParentElement, Render, Styled,
+    Window,
 };
-use react_native_gpui::DesktopAppConfig;
 use rn_gpui_enriched_markdown::interaction::InteractionState;
 use rn_gpui_enriched_markdown::layout::{layout_document, LaidOutDocument};
 use rn_gpui_enriched_markdown::model::MarkdownSnapshot;
 use rn_gpui_enriched_markdown::render::render_document;
+use rn_gpui_enriched_markdown::selection::Highlights;
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,14 +31,20 @@ struct BenchState {
 
 struct BenchView {
     doc: Arc<LaidOutDocument>,
-    interaction: InteractionState,
+    interaction: Arc<InteractionState>,
     state: Arc<Mutex<BenchState>>,
 }
 
 impl Render for BenchView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let t0 = Instant::now();
-        let el = render_document(&self.doc, 1, &self.interaction);
+        let el = render_document(
+            &self.doc,
+            1,
+            &self.interaction,
+            &Highlights::default(),
+            None,
+        );
         let elapsed_ns = t0.elapsed().as_secs_f64() * 1e9;
         if let Ok(mut s) = self.state.lock() {
             s.render_doc_ns = elapsed_ns;
@@ -135,27 +141,19 @@ fn mean_ms(samples: &[f64]) -> f64 {
     (sum / samples.len() as f64) / 1e6
 }
 
-fn run_bench_on_app(cx: &mut App) {
+/// Runs without a display: the text is really shaped and the scene really built,
+/// but nothing is presented.
+fn run_bench(cx: &mut HeadlessAppContext) {
     let bench_state = Arc::new(Mutex::new(BenchState { render_doc_ns: 0.0 }));
     let bench_state_init = bench_state.clone();
     let window = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(gpui::Bounds::centered(
-                    None,
-                    gpui::size(px(800.0), px(1200.0)),
-                    cx,
-                ))),
-                ..Default::default()
-            },
-            |_, cx| {
-                cx.new(|_| BenchView {
-                    doc: Arc::new(LaidOutDocument::default()),
-                    interaction: InteractionState::default(),
-                    state: bench_state_init,
-                })
-            },
-        )
+        .open_window(gpui::size(px(800.0), px(1200.0)), |_, cx| {
+            cx.new(|_| BenchView {
+                doc: Arc::new(LaidOutDocument::default()),
+                interaction: Arc::default(),
+                state: bench_state_init,
+            })
+        })
         .unwrap();
     let _ = cx.update_window(window.into(), |_, window, cx| {
         window.draw(cx).clear(cx);
@@ -218,9 +216,11 @@ fn run_bench_on_app(cx: &mut App) {
             let layout_ns = t_layout.elapsed().as_secs_f64() * 1e9;
 
             let mut paint_elapsed = Duration::ZERO;
-            let _ = window.update(cx, |v, _, cx| {
-                v.doc = doc.clone();
-                cx.notify();
+            let _ = cx.update(|cx| {
+                window.update(cx, |v, _, cx| {
+                    v.doc = doc.clone();
+                    cx.notify();
+                })
             });
             let _ = cx.update_window(window.into(), |_, window, cx| {
                 let t_paint = Instant::now();
@@ -259,16 +259,12 @@ fn run_bench_on_app(cx: &mut App) {
             mean_ms(&paint_s),
         );
     }
-    std::process::exit(0);
 }
 
 fn main() {
     rn_gpui_autolink::ensure_linked();
-    let config =
-        DesktopAppConfig::from_env_with_defaults(env!("RN_GPUI_APP_NAME"), env!("RN_GPUI_APP_ID"))
-            .window_title("Markdown Bench")
-            .window_size(800.0, 1200.0)
-            .on_app_ready(run_bench_on_app);
-
-    react_native_gpui::run_with(config);
+    let text_system = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::new(text_system);
+    cx.update(|cx| react_native_gpui::host_component::install_text_service(cx, 2.0));
+    run_bench(&mut cx);
 }

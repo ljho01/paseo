@@ -1,7 +1,6 @@
-import { useEffect, memo, useId, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useEffect, memo, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { EnrichedMarkdownText, type LinkPressEvent } from "react-native-enriched-markdown";
-import { withUnistyles } from "react-native-unistyles";
+import type { LinkPressEvent } from "react-native-enriched-markdown";
 import {
   useAssistantFileLinkActions,
   useAssistantFileLinkEnvironment,
@@ -20,12 +19,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { MARKDOWN_BLOCK_GAP } from "@/styles/density";
 import { MarkdownBlockStack } from "./block-stack";
-import {
-  LinkMenu,
-  useLinkMenuLongPress,
-  type LinkMenuSubject,
-  type LinkMenuWorkspace,
-} from "./link-menu";
+import { LinkMenu, type LinkMenuSubject, type LinkMenuWorkspace } from "./link-menu";
 import { WEB_RENDERERS } from "./renderers";
 import { createMarkdownStyles } from "./styles";
 import { PENDING_MARKDOWN_IMAGE, type MarkdownDestinations } from "./source";
@@ -41,13 +35,13 @@ import {
   type MarkdownImageContext,
 } from "./images";
 import { useMarkdownOccurrenceContext } from "./occurrence-context";
+import { MarkdownText } from "./text";
 
 import { MermaidFence, splitMermaidFences } from "./fence/mermaid";
 
 export type { MarkdownDestinations };
 export type MarkdownSoftBreaks = "break" | "join";
 
-const ThemedMarkdown = withUnistyles(EnrichedMarkdownText);
 const MD4C_FLAGS = { latexMath: true, hardSoftBreaks: true, admonitions: true };
 const JOINED_SOFT_BREAKS_MD4C_FLAGS = { ...MD4C_FLAGS, hardSoftBreaks: false };
 
@@ -205,12 +199,6 @@ type ReadMarkdownLink =
   | { kind: "source"; source: AssistantFileLinkSource }
   | { kind: "inert" };
 
-/** The text view, with the link menu's native gestures. */
-function MarkdownText(props: ComponentProps<typeof ThemedMarkdown> & { markdown: string }) {
-  const linkMenuGestures = useLinkMenuLongPress(props.markdown);
-  return <ThemedMarkdown {...props} {...linkMenuGestures} />;
-}
-
 function resolveHostImageContext(
   destinations: MarkdownDestinations,
   imageContext: MarkdownImageContext,
@@ -277,7 +265,7 @@ const MarkdownPart = memo(function MarkdownPart({
     if (!streaming || preStabilized) return text;
     return (stabilizerRef.current ??= createStreamingMarkdownStabilizer()).stabilize(text);
   }, [streaming, preStabilized, text]);
-  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(
+  const { markdown, imageSources, imageSizes, linkRecognition, linkSource } = useMarkdownSource(
     stabilizedText,
     resolveHostImageContext(destinations, imageContext, environment),
     {
@@ -352,13 +340,16 @@ const MarkdownPart = memo(function MarkdownPart({
     <MarkdownStreamingContext.Provider value={streaming}>
       <LinkMenu describeLink={describeLink}>
         <MarkdownBlockStack imageSources={imageSources}>
-          {segments.map((segment) =>
+          {segments.map((segment, index) =>
             segment.kind === "mermaid" ? (
               <MermaidFence key={`${segment.kind}:${segment.id}`} code={segment.source} />
             ) : (
               <MarkdownText
                 key={`${segment.kind}:${segment.id}`}
                 markdown={segment.source}
+                imageSizes={imageSizes}
+                imageSources={imageSources}
+                isFollowed={index < segments.length - 1}
                 uniProps={pickMarkdownStyle({ compact, muted, isCompactLayout })}
                 flavor="github"
                 selectable={selectable}

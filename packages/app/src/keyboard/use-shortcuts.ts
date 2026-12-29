@@ -1,6 +1,6 @@
 import { useActionScopeStore } from "@/actions";
 import { isWeb } from "@/constants/platform";
-import { usesDesktopBindings } from "./internal/conventions";
+import { keepsKeySourcesWithoutShortcuts, usesDesktopBindings } from "./internal/conventions";
 import { createKeyboardPipeline } from "./internal/pipeline";
 import { overlays } from "./internal/overlays";
 import { heldModifiers } from "./internal/press-modifiers";
@@ -92,6 +92,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions) {
     commandCenterOpen: useKeyboardShortcutsStore.getState().commandCenterOpen,
   }));
   const isCapturing = useStableEvent(() => useKeyboardShortcutsStore.getState().capturingShortcut);
+  const shortcutsEnabled = useStableEvent(() => enabled);
   const beforeResolve = useStableEvent((input: KeyboardSourceInput) => {
     const event = input.event;
     const key = event.key ?? "";
@@ -117,17 +118,18 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions) {
         getContext,
         keybindings,
         isCapturing,
+        shortcutsEnabled,
         overlays,
         beforeResolve,
         handled,
       }),
-    [getContext, keybindings, isCapturing, beforeResolve, handled],
+    [getContext, keybindings, isCapturing, shortcutsEnabled, beforeResolve, handled],
   );
 
   const handleKeyDown = useStableEvent((input: KeyboardSourceInput) => {
     heldModifiers.handleKeyDown(input.event);
     lastInputWasBrowserRef.current = "browserId" in input.event;
-    if (options.claimKeyDown(input.event)) {
+    if (enabled && options.claimKeyDown(input.event)) {
       input.event.preventDefault();
       input.event.stopPropagation();
       return true;
@@ -161,7 +163,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions) {
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled && !keepsKeySourcesWithoutShortcuts) return;
     const detach = attachKeyboardSources({
       keyDown: handleKeyDown,
       keyUp: handleKeyUp,

@@ -11,7 +11,7 @@ import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-moda
 import { SettingsRow, SettingsSection } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { CheckboxRow } from "@/components/ui/checkbox";
-import { bySizing, TOUCH_TARGET } from "@/components/ui/control-geometry";
+import { bySizing, CONTROL_HEIGHTS, TOUCH_TARGET } from "@/components/ui/control-geometry";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { IndependentScrollBoundary } from "@/components/ui/independent-scroll-boundary";
 import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
@@ -502,6 +502,8 @@ const styles = StyleSheet.create((theme) => ({
   headerTrailing: {
     flexDirection: "row",
     alignItems: "center",
+    // The button's height: Yoga would measure the facts in the no height a heading's trailing has.
+    minHeight: CONTROL_HEIGHTS.md,
     gap: theme.spacing[1],
   },
   // The facts give way before the button does.

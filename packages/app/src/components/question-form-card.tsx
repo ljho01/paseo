@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import type { PendingPermission } from "@/types/shared";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { FormTextInput } from "@/components/ui/form-field";
 import { CONTROL_FOCUS_RING_EXTENT } from "@/components/ui/control-geometry";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
@@ -28,6 +29,7 @@ import {
   useMarkdownOccurrenceContext,
 } from "@/components/markdown/occurrence-context";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
+import { useIgnoresPress } from "@/components/use-ignores-press";
 import {
   areQuestionsAnswered,
   buildQuestionFormAnswers,
@@ -47,23 +49,12 @@ interface QuestionFormCardProps {
   responseError: string | null;
 }
 
-const IS_WEB = isWeb;
-// Native previews are uncapped: inside the option's Pressable, Android never hands a
+// Phone previews are uncapped: inside the option's Pressable, Android never hands a
 // drag to the preview's nested scroll, so lines past a cap would be unreachable.
-const OPTION_PREVIEW_MAX_HEIGHT = IS_WEB ? 240 : undefined;
+const OPTION_PREVIEW_MAX_HEIGHT = usesDesktopPresentation ? 240 : undefined;
 // The card never grows past this share of the window, so the question stays reachable and
 // Dismiss/Submit stay on screen above the composer. Its body scrolls when it is taller.
 const CARD_MAX_HEIGHT_FRACTION = 0.45;
-
-// Links are independent actions. Ignore repeat clicks so double-click text selection
-// toggles an option only once.
-function isNonAnsweringClick(event: GestureResponderEvent): boolean {
-  if (!IS_WEB) return false;
-  const click = event.nativeEvent as unknown as MouseEvent;
-  if (click.detail > 1) return true;
-  const target = click.target as Element | null;
-  return Boolean(target?.closest("a"));
-}
 
 function getQuestionInputPlaceholder({
   question,
@@ -99,13 +90,14 @@ function QuestionOptionRow({
   onToggle,
 }: QuestionOptionRowProps) {
   const { theme } = useUnistyles();
+  const ignoresPress = useIgnoresPress();
 
   const handlePress = useCallback(
     (event: GestureResponderEvent) => {
-      if (isNonAnsweringClick(event)) return;
+      if (ignoresPress(event)) return;
       onToggle(qIndex, optIndex, multiSelect);
     },
-    [onToggle, qIndex, optIndex, multiSelect],
+    [ignoresPress, onToggle, qIndex, optIndex, multiSelect],
   );
 
   const pressableStyle = useCallback(
@@ -681,6 +673,8 @@ export function QuestionFormCard({
 
 const styles = StyleSheet.create((theme) => ({
   container: {
+    // Composite the GPUI card as one surface while the live rows above it change.
+    ...(usesDesktopPresentation && !isWeb ? { isolation: "isolate" as const } : null),
     padding: theme.spacing[3],
     borderRadius: theme.spacing[2],
     borderWidth: 1,

@@ -2,10 +2,12 @@ import { createHostMutationTracker, createScopedCounter } from "./host-mutation-
 import type {
   ReplicaHostIndex,
   ReplicaRow,
+  ReplicaRowApplyOptions,
   ReplicaRowChanges,
   ReplicaRowSize,
   ReplicaRowStore,
 } from "./row-store";
+import type { SharedDirectory, StoredDirectoryRevision } from "./shared-directory";
 
 export type SqliteValue = string | number | null;
 
@@ -89,6 +91,8 @@ function mapStoredRow(row: StoredRow): ReplicaRow {
 export function createSqliteReplicaRowStore(
   driver: ReplicaSqliteDriver,
   schemaVersion: number,
+  /** For a database that several windows use at once. */
+  sharedDirectory?: SharedDirectory,
 ): ReplicaRowStore {
   let connection: ReplicaSqliteConnection | null = null;
   let opening: Promise<void> | null = null;
@@ -180,6 +184,14 @@ export function createSqliteReplicaRowStore(
   ): Promise<ReplicaRow[]> {
     if (kinds.length === 0 || ids?.length === 0) return [];
     const { sql, params } = buildReadQuery(serverId, kinds, ids);
+    const revision = ids ? null : sharedDirectory?.revisionQuery(serverId, kinds);
+    if (revision) {
+      const stored = await getConnection().all<StoredDirectoryRevision>(
+        revision.sql,
+        revision.params,
+      );
+      sharedDirectory?.observe(serverId, stored);
+    }
     const storedRows = await getConnection().all<StoredRow>(sql, params);
     return storedRows.map(mapStoredRow);
   }
@@ -199,24 +211,41 @@ export function createSqliteReplicaRowStore(
     }
     if (kinds.length === 0 || ids?.length === 0) return [];
     const { sql, params } = buildReadQuery(serverId, kinds, ids);
+    const revision = ids ? null : sharedDirectory?.revisionQuery(serverId, kinds);
     try {
+      if (revision) {
+        const stored = connection.allSync<StoredDirectoryRevision>(revision.sql, revision.params);
+        sharedDirectory?.observe(serverId, stored);
+      }
       return connection.allSync<StoredRow>(sql, params).map(mapStoredRow);
     } catch {
       return undefined;
     }
   }
 
-  async function apply(changes: ReplicaRowChanges): Promise<void> {
+  async function apply(
+    changes: ReplicaRowChanges,
+    { directoryBaselines }: ReplicaRowApplyOptions = {},
+  ): Promise<ReplicaRowChanges | void> {
+    let accepted = changes;
+    let commit = () => {};
     await activeApplies.track(() =>
       getConnection().transaction(async (transaction) => {
-        for (const key of changes.deletes) {
+        if (sharedDirectory && directoryBaselines) {
+          ({ accepted, commit } = await sharedDirectory.prepareWrite(
+            transaction,
+            changes,
+            directoryBaselines,
+          ));
+        }
+        for (const key of accepted.deletes) {
           await transaction.run("DELETE FROM rows WHERE server_id = ? AND kind = ? AND id = ?", [
             key.serverId,
             key.kind,
             key.id,
           ]);
         }
-        for (const row of changes.upserts) {
+        for (const row of accepted.upserts) {
           await transaction.run(
             `INSERT INTO rows (server_id, kind, id, payload) VALUES (?, ?, ?, ?)
              ON CONFLICT (server_id, kind, id) DO UPDATE SET payload = excluded.payload`,
@@ -225,6 +254,8 @@ export function createSqliteReplicaRowStore(
         }
       }),
     );
+    commit();
+    return accepted === changes ? undefined : accepted;
   }
 
   async function deleteHost(serverId: string): Promise<void> {
@@ -244,6 +275,7 @@ export function createSqliteReplicaRowStore(
           [newServerId, oldServerId],
         );
         await transaction.run("DELETE FROM rows WHERE server_id = ?", [oldServerId]);
+        await sharedDirectory?.renameHost(transaction, oldServerId, newServerId);
       }),
     );
   }

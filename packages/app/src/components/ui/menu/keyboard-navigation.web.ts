@@ -1,4 +1,7 @@
+import type { Ref } from "react";
+import type { View } from "react-native";
 import type { KeyboardInputEvent } from "@/keyboard";
+
 export function navigateMenuKeyboard(event: KeyboardInputEvent): boolean {
   const target = document.activeElement;
   const surface = target?.closest<HTMLElement>('[data-menu-surface="true"]');
@@ -34,4 +37,23 @@ export function navigateMenuKeyboard(event: KeyboardInputEvent): boolean {
     return true;
   }
   return false;
+}
+
+export function focusFirstMenuItem(surfaceNativeID: string): (() => void) | undefined {
+  if (typeof document === "undefined") return undefined;
+  const frame = requestAnimationFrame(() => {
+    document
+      .getElementById(surfaceNativeID)
+      ?.querySelector<HTMLElement>('[data-menu-item="true"]:not([data-menu-disabled="true"])')
+      ?.focus();
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
+export function useMenuItemRef(_disabled: boolean): Ref<View> | undefined {
+  return undefined;
+}
+
+export function useMenuControlsRef(): Ref<View> | undefined {
+  return undefined;
 }

@@ -35,6 +35,7 @@ import {
   type ControlSize,
 } from "@/components/ui/control-geometry";
 import { useContainedControlSize } from "@/components/ui/control-size";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import type { Theme } from "@/styles/theme";
 
 const FIELD_CHROME = { sm: "chromeSm", md: "chromeMd" } as const satisfies Record<
@@ -754,7 +755,7 @@ const formInputStyles = StyleSheet.create((theme) => {
       textAlignVertical: "top",
     },
     inputMonospace: {
-      fontFamily: theme.fontFamily.mono,
+      fontFamily: unmarkedMonoFont(theme),
     },
     inputSm: {
       ...geometry.fieldTextSm,

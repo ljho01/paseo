@@ -148,6 +148,18 @@ describe("sending an OS notification", () => {
     expect(module.shown[0].request).toMatchObject({ title: "Agent finished", body: "Done" });
   });
 
+  it("follows the sound setting of the moment it sends", async () => {
+    const module = new FakeNotificationsModule("granted");
+    let playSound = true;
+    const gpui = createGpuiNotifications(module, async () => playSound);
+
+    await gpui.sendNotification({ title: "With sound" });
+    playSound = false;
+    await gpui.sendNotification({ title: "Without" });
+
+    expect(module.shown.map(({ request }) => request.silent)).toEqual([false, true]);
+  });
+
   it("sends a notification without data", async () => {
     const module = new FakeNotificationsModule("granted");
     const gpui = createGpuiNotifications(module);

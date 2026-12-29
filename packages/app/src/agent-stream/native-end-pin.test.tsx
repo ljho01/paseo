@@ -73,16 +73,18 @@ describe("native-end-pin (gpui)", () => {
       const child = <View testID="chat-row" />;
 
       const { container } = render(
-        <TestEndPinnedScrollView ref={ref} endPinMode={mode} maintainVisibleContentPosition={MVCP}>
+        <TestEndPinnedScrollView
+          ref={ref}
+          endPinMode={mode}
+          maintainVisibleContentPosition={mode === "off" ? MVCP : undefined}
+        >
           {child}
         </TestEndPinnedScrollView>,
       );
 
       expect(committedProps).not.toBeNull();
       expect(committedProps!.pinToEnd).toBe(expectedPinToEnd);
-      expect(committedProps!.maintainVisibleContentPosition).toEqual(
-        mode === "off" ? MVCP : undefined,
-      );
+      expect(committedProps!.maintainVisibleContentPosition).toEqual(MVCP);
       expect(ref.current).not.toBeNull();
       expect(container.querySelector("#paseo-initial-end-pin")).toBeNull();
       expect(container.querySelector("#paseo-end-pin")).toBeNull();

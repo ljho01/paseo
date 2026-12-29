@@ -1,48 +1,15 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import {
-  bracketMatching,
-  defaultHighlightStyle,
-  indentOnInput,
-  syntaxHighlighting,
-} from "@codemirror/language";
-import {
-  EditorView,
-  drawSelection,
-  highlightActiveLine,
-  keymap,
-  lineNumbers,
-} from "@codemirror/view";
-import type { HighlightStyle } from "@getpaseo/highlight/themes";
+import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { EditorView, drawSelection, highlightActiveLine, lineNumbers } from "@codemirror/view";
+import { editingExtensions, type EditorVisualTheme } from "./editing-extensions";
 import { createCodeMirrorHighlightStyle } from "./highlight-style";
-
-export interface EditorVisualTheme {
-  colorScheme: "light" | "dark";
-  background: string;
-  foreground: string;
-  cursor: string;
-  foregroundMuted: string;
-  border: string;
-  selection: string;
-  monoFont: string;
-  codeFontSize: number;
-  syntax: Record<HighlightStyle, string>;
-}
 
 export function editorBaseExtensions(onSave: () => void) {
   return [
     lineNumbers(),
-    history(),
     drawSelection(),
-    indentOnInput(),
-    bracketMatching(),
     highlightActiveLine(),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-    keymap.of([
-      { key: "Mod-s", preventDefault: true, run: () => (onSave(), true) },
-      indentWithTab,
-      ...defaultKeymap,
-      ...historyKeymap,
-    ]),
+    ...editingExtensions(onSave),
   ];
 }
 

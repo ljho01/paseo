@@ -4,6 +4,9 @@ import { hasRegisteredFocusedTextInput } from "./native-focused-input";
 
 export { registerFocusedTextInput } from "./native-focused-input";
 
+/** The GPUI terminal is a view of its own. */
+export const terminalReadsThroughTextInput = false;
+
 export interface MeasuredTextInput {
   measureInWindow(callback: (x: number, y: number, width: number, height: number) => void): void;
 }
@@ -38,3 +41,11 @@ export const hasFocusedTextInput = createHasFocusedTextInput({
   hasRegisteredFocusedTextInput,
   currentlyFocusedInput: () => TextInput.State?.currentlyFocusedInput?.(),
 });
+
+/**
+ * Whether the target of a focus event is a text input. `hasFocusedTextInput` cannot tell then: the
+ * input that is losing focus reports its blur only after.
+ */
+export function isTextInputTakingFocus(target: unknown): boolean {
+  return target != null && TextInput.State?.currentlyFocusedInput?.() === target;
+}

@@ -3,7 +3,8 @@
 Run Paseo's existing React Native app in a native GPUI window on Linux or macOS. This is
 a community starting point: the real workspace UI runs, but terminal/diff
 renderers and several native services still need porting. The normal desktop
-build remains Electron. The native app connects to a separately running daemon.
+build remains Electron. On macOS the app starts the daemon of its checkout or its bundle, unless one
+already runs; on Linux it connects to a separately running daemon.
 
 ## Nightly experimental downloads
 
@@ -29,8 +30,13 @@ EXPO_PUBLIC_LOCAL_DAEMON=localhost:6768 npm run dev:gpui
 ```
 
 Use an already-running compatible daemon and replace `localhost:6768` with its
-endpoint. These GPUI commands never start or restart a daemon. The address is
-inlined at bundle time. The app's normal connection/authentication rules apply.
+endpoint. The address is inlined at bundle time. The app's normal connection/authentication rules apply.
+
+Without `EXPO_PUBLIC_LOCAL_DAEMON`, the macOS app manages the daemon of `PASEO_HOME` as the Electron
+app does. It shares that home with an installed Paseo: it never stops or replaces a daemon it did not
+start, except when you confirm it.
+Set `PASEO_HOME` and `HOME` to keep a development build away from yours, and give the new home a
+`config.json` with a `daemon.listen` of its own, or it takes port 6767.
 
 You also need Rust stable through rustup, CMake, Ninja, Clang, Linux X11/Wayland
 development libraries, and Vulkan. The tested Linux x86_64 host already had
@@ -50,53 +56,105 @@ JS source (`paseo.bundle`), its source map, and assets. Bundle validation checks
 that the real routes are present and that no `react-native-webview` modules
 were included.
 
-## Build a macOS test DMG
+## Links, the command line and quitting (macOS)
 
-On an Apple Silicon Mac, install the dependencies above plus Xcode, CMake, and
-Ninja. From the repository root, after `npm run gpui:install`:
+- `paseo://` links reach `src/gpui-desktop/open-requests.ts`, also the one that starts the app.
+  `adapters/paseo-links.js` keeps them from Expo Router, which would show an error page for them.
+- The program takes one folder as a project to open, and any other arguments as a command of the CLI
+  (`desktop/src/services/launch.rs`). A second start hands its arguments to the running app, which
+  opens a window for them, and ends.
+  Set `PASEO_DISABLE_SINGLE_INSTANCE_LOCK=1`, or a different `RN_GPUI_APP_DATA_DIR`, to run two.
+- Settings > General > Command line links `~/.local/bin/paseo` to `bin/paseo` in the app's resources
+  (`desktop/src/services/integrations.rs`). Set `HOME` to try it without touching yours.
+- Each window runs the app's JavaScript in a runtime of its own, in the one process
+  (`desktop/src/services/windows.rs`). Rust keeps what windows share: it writes the files of
+  `adapters/async-storage.js` and tells the other windows (`storage.rs`), and it deletes an attachment
+  only when no window needs it (`attachments.rs`). A service that answers later or sends events keeps
+  the window that asked, and forgets it in `services::windows` when the window has closed.
+- Quitting waits for drafts to be saved and for the daemon the app launched to stop, unless the user
+  keeps it running. Every step has a limit (`desktop/src/services/quit.rs`).
+- Try links with a packaged app: macOS takes the URL scheme from its `Info.plist`.
+
+## First start after the Electron app (macOS)
+
+The first start takes over what the Electron app keeps on this Mac: hosts and device keys, settings,
+shortcuts, layouts, drafts with their files, allowed link types, the window, and the sign-ins of the
+built-in browser. `desktop/src/services/migration.rs` runs before the app's JavaScript and reads
+Chromium's files itself, because no Electron version can export them. Electron may be running, and
+its files are never opened for writing.
+
+- Only a released app reads the installed profile. Compile it with `PASEO_GPUI_RELEASED=1`, which
+  does not build with the `test-driver` and `visual-capture` features. Any other packaged app starts
+  empty.
+- For a development build, name a profile with `PASEO_IMPORT_ELECTRON_PROFILE`. The installed one is
+  refused there too, so use what `parity/seed-electron-profile.mjs` makes.
+  `parity/first-start.mjs` starts both apps on it and compares them.
+- `electron-import.json` in the app data folder says how it went, and `[migration]` lines in the log
+  say what came. After a failure the next start tries again, three times in all. Delete the whole app
+  data folder to import again: an app in which somebody has made something imports nothing.
+- The client id stays behind. With the same one, the daemon would give both apps one session, and
+  each time one app connects, the other would stop getting updates of the chats it shows.
+- What Chromium holds in memory is not seen. A change made in Electron less than a minute before may
+  be missing.
+
+## Package the app for macOS
+
+`package-macos` builds an app that needs neither Node nor this repository: it carries Node, the
+daemon and the `paseo` command (`packaging/daemon-payload.mjs`). On an Apple Silicon Mac, install the
+dependencies above plus Xcode, CMake and Ninja, then run from the repository root:
 
 ```sh
-gpui_repo_root="$PWD"
-cd packages/app/gpui
-MACOSX_DEPLOYMENT_TARGET=15.0 NODE_OPTIONS=--max-old-space-size=6144 CARGO_BUILD_JOBS=4 \
-  CARGO_TARGET_DIR="$gpui_repo_root/.artifacts/gpui/macos/target" \
-  PASEO_RENDERER=gpui EXPO_PUBLIC_LOCAL_DAEMON=localhost:6767 \
-  node node_modules/react-native/cli.js package-desktop \
-    --target app,dmg --out "$gpui_repo_root/.artifacts/gpui/macos/dist"
+npm run gpui:install && npm run build:server && npm run build:daemon-web-ui
+export MACOSX_DEPLOYMENT_TARGET=15.0 NODE_OPTIONS=--max-old-space-size=6144
+export RN_GPUI_NATIVE_DEPS_CACHE="$PWD/.artifacts/gpui/macos/native-deps"
+npm run gpui:package-macos -- --node "<path to node>"
+node packages/app/gpui/verify-macos-package.mjs ".artifacts/gpui/macos/dist.noindex/Paseo GPUI.app"
+node scripts/gpui.mjs package-macos-dmg \
+  ".artifacts/gpui/macos/dist.noindex/Paseo GPUI.app" .artifacts/gpui/macos/dmg
 ```
 
-Use the React Native CLI entry point shown here; the standalone GPUI CLI rejects
-`package-desktop`. Keep one absolute `CARGO_TARGET_DIR` for both compilation and
-packaging because their default target directories differ. Metro needs more than
-Node's default 2 GiB heap for this app.
-Keep `MACOSX_DEPLOYMENT_TARGET` aligned with `desktop/desktop.json` when building
-from source; it controls both Rust and CMake's macOS API availability.
+- `desktop/release.json` holds the bundle ID, the name, the signing identity, the Node version, the
+  update feed and its public keys. The build script of the native app and the packaging read it. Set
+  `PASEO_GPUI_RELEASE_CONFIG` to another file to build with other values.
+- `--node` is the official build from nodejs.org, in the version that `release.json` names. The
+  default is the Node that runs the command.
+- Set `PASEO_GPUI_RELEASED=1` for the app that people install, and only for it. Without it nobody
+  finds what they had in the Electron app.
+- Keep `MACOSX_DEPLOYMENT_TARGET` aligned with `desktop/desktop.json`. It controls the macOS API of
+  Rust and CMake.
+- Install Xcode's Metal toolchain (`xcodebuild -downloadComponent MetalToolchain`) for a release.
+  Without it the app compiles its shaders at each start.
+- Do not build the app into a folder that Spotlight indexes. macOS would register the copy for
+  `paseo:` links. It skips folders whose names end in `.noindex`.
+- `symbols/` next to the app has the source map of the JavaScript. Keep it with the release: it names
+  the lines of a crash report.
 
-The DMG requires macOS 15 or later, matching the bundled V8/JSI libraries.
-It contains `Paseo GPUI.app` with ad-hoc signing and the library-validation
-exception required for loading ad-hoc dylibs under hardened runtime. It is not
-notarized or signed with Developer ID. Copy it out of the mounted DMG before testing. Its daemon
-address is fixed at bundle time, and the installer does not include a daemon.
-Native terminals and diff rendering remain unsupported.
+The app is signed ad hoc. `node scripts/gpui.mjs sign-macos <app> <identity>` signs it again with
+another identity, and the nightly workflow notarizes it. An ad-hoc app needs the library-validation
+exception to load its own libraries. A successful launch on a Mac with SIP disabled does not test
+that; use a Mac with SIP enabled.
 
-The CLI does not yet apply `bundle.macos.infoPlist` from `desktop/desktop.json`, so the
-packaged app has no `NSMicrophoneUsageDescription` and macOS refuses the microphone
-without asking. Merge the keys and re-sign before testing dictation or sharing the app:
+Two scripts drive a packaged app without opening a window. They need `--features test-driver` in
+the package and the fixture daemon of `parity/`:
+
+| Script                    | What it checks                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `parity/packaged-app.mjs` | The daemon and the CLI run from the app, and a crash of the JavaScript restarts it |
+| `parity/updates.mjs`      | An update from a feed on this Mac, with test keys, and every way it can fail       |
+
+## Release an update
+
+The app reads one file per channel from `updates.feedUrl`, such as `stable-macos-arm64.json`. It
+installs an archive only if the file is signed with a key that the app was built with, the archive
+has the size and the hash in the file, and the app inside has the same bundle ID, the same signing
+team and a newer version. `packaging/update-feed.mjs` says how to make a key.
 
 ```sh
-node scripts/gpui.mjs apply-macos-info-plist --adhoc-resign "<path to Paseo GPUI.app>"
+node scripts/gpui.mjs update-feed --archive <zip of package-macos-dmg> --key <private key> \
+  --channel nightly --rollout-hours 24 --notes <file>
 ```
 
-Check the installed bundle before sharing it:
-
-```sh
-node packages/app/gpui/verify-macos-package.mjs "/Applications/Paseo GPUI.app"
-```
-
-This checks the sealed signature, ad-hoc library-loading entitlement, microphone
-usage description and entitlement, and the minimum macOS version of each bundled dylib. A successful launch on a Mac with
-SIP disabled does not test Team ID library validation; verify the signing policy
-and use a Mac with SIP enabled for distribution launch acceptance.
+Upload the archive before the feed. An app without a `feedUrl` says that updates are unavailable.
 
 Namespace GUI testing needs an active remote desktop session; SSH alone can leave
 GPUI waiting for a display. Use Namespace's `devbox desktop` commands before
@@ -127,7 +185,7 @@ iOS, Android, web, and macOS all run from the same app code. This target does to
 ```text
 Existing Paseo RootApp + Expo Router + state/client/plugin code
                          |
-                  React in Hermes
+                  React in V8
                          |
                React Native Fabric
                          |
@@ -158,14 +216,14 @@ controlled CPU, memory, startup, or frame-time results against these alternative
 
 ## What belongs in the change
 
-| Area                                                                   | Why it is here                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/app/gpui/package.json` and `package-lock.json`               | Pinned tarballs from a [getpaseo/react-native-gpui](https://github.com/getpaseo/react-native-gpui/releases) release (`paseo-*`) for `@react-native-gpui/{cli,codegen,core,driver,hermes,v8}` and the seven `@react-native-gpui/*` modules (Hermes stays installed for `@react-native-gpui/worklets` headers while V8 14.6 is the active JS engine). |
-| `packages/app/gpui/desktop/Cargo.lock`                                 | Pins Rust crates for the desktop shell (`../node_modules/@react-native-gpui/core/ReactGpui/...` path dependencies).                                                                                                                                                                                                                                 |
-| `desktop/`, `index.js`, `routes.js`, Metro/Babel config, root launcher | Register the full app, select the native runtime, compile native services, and bundle the actual route graph. The explicit route context prevents an apparently successful build with no app routes.                                                                                                                                                |
-| `adapters/`                                                            | Desktop implementations of npm packages used by the app, plus explicit unavailable-capability implementations for mobile packages. Limited ports, not complete replacements for Expo/Unistyles. App-module overrides live next to the shared files as `.gpui.ts` / `.gpui.tsx`.                                                                     |
-| Shared app edits                                                       | One capability gate for alpha-mask shimmer. GPUI shows the logo and labels without that effect. Existing web/iOS/Android paths keep their behavior.                                                                                                                                                                                                 |
-| Native tests and this guide                                            | Make the working slice reproducible and give contributors bounded follow-up work.                                                                                                                                                                                                                                                                   |
+| Area                                                                   | Why it is here                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/app/gpui/package.json` and `package-lock.json`               | Pinned tarballs from a [getpaseo/react-native-gpui](https://github.com/getpaseo/react-native-gpui/releases) release (`paseo-*`) for `@react-native-gpui/{cli,codegen,core,driver,v8}` and the seven `@react-native-gpui/*` modules.                                             |
+| `packages/app/gpui/desktop/Cargo.lock`                                 | Pins Rust crates for the desktop shell (`../node_modules/@react-native-gpui/core/ReactGpui/...` path dependencies).                                                                                                                                                             |
+| `desktop/`, `index.js`, `routes.js`, Metro/Babel config, root launcher | Register the full app, select the native runtime, compile native services, and bundle the actual route graph. The explicit route context prevents an apparently successful build with no app routes.                                                                            |
+| `adapters/`                                                            | Desktop implementations of npm packages used by the app, plus explicit unavailable-capability implementations for mobile packages. Limited ports, not complete replacements for Expo/Unistyles. App-module overrides live next to the shared files as `.gpui.ts` / `.gpui.tsx`. |
+| Shared app edits                                                       | One capability gate for alpha-mask shimmer. GPUI shows the logo and labels without that effect. Existing web/iOS/Android paths keep their behavior.                                                                                                                             |
+| Native tests and this guide                                            | Make the working slice reproducible and give contributors bounded follow-up work.                                                                                                                                                                                               |
 
 ### Testing changes against a local fork checkout
 
@@ -176,7 +234,7 @@ npm run gpui:install -- --local /path/to/react-native-gpui
 ```
 
 You can also pass the path via `PASEO_GPUI_LOCAL=/path/to/react-native-gpui npm run gpui:install`.
-This installs locked dependencies and the seven `@react-native-gpui/*` modules from the release, then packs `@react-native-gpui/{cli,codegen,core,hermes,v8}` from the local checkout into `packages/app/gpui/node_modules/@react-native-gpui/` without modifying `package.json` or `package-lock.json`. Re-run the same command after editing the fork, then rebuild (`npm run build:gpui` or `npm run dev:gpui`). Run `npm run gpui:install` without `--local` to restore the release packages.
+This installs locked dependencies and the seven `@react-native-gpui/*` modules from the release, then packs `@react-native-gpui/{cli,codegen,core,v8}` from the local checkout into `packages/app/gpui/node_modules/@react-native-gpui/` without modifying `package.json` or `package-lock.json`. Re-run the same command after editing the fork, then rebuild (`npm run build:gpui` or `npm run dev:gpui`). Run `npm run gpui:install` without `--local` to restore the release packages.
 
 GPUI remains a pinned Cargo git dependency. Prebuilt V8 binaries (`libv8.so` / `libv8.dylib` and headers) are fetched and SHA-256 verified by `@react-native-gpui/v8/scripts/fetch-binaries.mjs`, and the C++ runtime is built or fetched when needed.
 
@@ -193,23 +251,26 @@ The macOS build also passed draft restoration after restarting the native proces
 
 The following are not feature-parity claims:
 
-| Area                               | Current state                                                                                                                                                 |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Styling                            | Adapter evaluates existing Unistyles theme/style factories and breakpoints. No Nitro shadow-tree integration. Full theme/resize behavior needs QA.            |
-| Storage/crypto/localization        | Native filesystem + SQLite + SHA-256 + OS randomness. Intl ships English locale data and IANA time zones. The Rust service contains Linux-specific OS access. |
-| Clipboard/files                    | Text clipboard, native file dialogs, PNG/JPEG picking, and download/export adapters exist. End-to-end dialog/transfer coverage is still missing.              |
-| Voice/camera/push/power inhibition | Unavailable. Requests either report the missing capability or use the app's existing unavailable-capability implementation.                                   |
-| Image conversion/image clipboard   | Unavailable. The picker accepts PNG/JPEG without conversion.                                                                                                  |
-| Mermaid/HTML/document previews     | Mermaid and HTML show source. Document previews report unavailable. No embedded browser backend.                                                              |
-| Terminals                          | No GPUI terminal yet. GPUI falls through to the mobile view, which expects an Expo `PaseoTerminal` component.                                                 |
-| Diffs                              | `surface.gpui.tsx` lays diff lines out with React Native views and text. No inline review, drag selection, or scroll-to-file yet.                             |
-| Plugins                            | The existing loader evaluates JS and injects host React/RN. No end-to-end plugin verification on GPUI yet.                                                    |
-| Other platforms                    | Linux x86_64 and macOS arm64 have been exercised. Windows remains unverified.                                                                                 |
+| Area                               | Current state                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Styling                            | Adapter evaluates existing Unistyles theme/style factories and breakpoints. No Nitro shadow-tree integration. Full theme/resize behavior needs QA.                 |
+| Storage/crypto/localization        | Native filesystem + SQLite + SHA-256 + OS randomness. Intl ships English locale data and IANA time zones. The Rust service contains Linux-specific OS access.      |
+| Clipboard/files                    | Text clipboard, native file dialogs, PNG/JPEG picking, and download/export adapters exist. End-to-end dialog/transfer coverage is still missing.                   |
+| Voice mode/dictation/display awake | Dictation works on macOS and Linux, the rest on macOS. Echo cancellation and noise suppression need real devices, so no test covers them.                          |
+| Camera/push                        | Unavailable. Requests either report the missing capability or use the app's existing unavailable-capability implementation.                                        |
+| Image conversion/image clipboard   | Unavailable. The picker accepts PNG/JPEG without conversion.                                                                                                       |
+| Document previews                  | A plugin's `DocumentFrame` shows PDFs and pictures with WebKit on macOS. Not on Linux.                                                                             |
+| Mermaid                            | [`paseo-mermaid`](../../paseo-mermaid/README.md) runs Mermaid in a second V8 and paints its diagrams.                                                              |
+| Built-in browser, HTML previews    | macOS shows pages with the system's WebKit, through [`paseo-browser`](../../paseo-browser/README.md). Agents and remote hosts can use it. Not on Linux.            |
+| Terminals                          | No GPUI terminal yet. GPUI falls through to the mobile view, which expects an Expo `PaseoTerminal` component.                                                      |
+| Diffs                              | [`paseo-diff-view`](../../paseo-diff-view/README.md) paints the lines. Layout, hit testing, selection and review are the web's.                                    |
+| Source files                       | [`paseo-code-editor`](../../paseo-code-editor/README.md) paints the editor. Commands, undo, Find and Vim are CodeMirror's.                                         |
+| Plugins                            | They get the native platform, not `web`, so one that needs a DOM does not work. [What bundles meet here](../../../docs/plugins.md#client-bundles-in-the-gpui-app). |
+| Other platforms                    | Linux x86_64 and macOS arm64 have been exercised. Windows remains unverified.                                                                                      |
 
-The initial stripped development executable was about 68 MiB, with about 10 MiB
-of Hermes/JSI libraries and a 21 MiB JS bundle, approximately 100 MiB uncompressed.
-That measurement excludes the daemon, is not an optimized release installer, and
-does not establish memory usage or a size advantage over another renderer.
+The packaged macOS app takes 446 MB, of which the daemon with its Node is 280 MB, V8 is 77 MB, the
+app's own program is 65 MB and its JavaScript is 18 MB. Its ZIP is 145 MB. Electron's Paseo 0.22.4
+takes 562 MB, and 204 MB when it is packed the same way.
 
 ## Experiments to pick up
 
@@ -229,20 +290,21 @@ Each experiment should preserve the real app and demonstrate a user workflow.
    unified/split views, wrapping, scrolling, selection, and inline reviews on
    large real diffs. The [C++ layout experiment](../modules/paseo-diff-prototype/README.md)
    is a separate candidate for shared geometry; it is not a finished renderer.
-3. **Plugins.** Load a small plugin into an isolated daemon, open its real screen
-   or workspace panel, call a plugin RPC, and reload it. Verify subscriptions and
-   cleanup. Track unsupported services explicitly instead of adding fake APIs.
-4. **Native services and styling.** Exercise dialogs, downloads, clipboard,
+3. **Native services and styling.** Exercise dialogs, downloads, clipboard,
    persistence/restart, theme switching, resizing, and focus. Replace the narrow
    adapters with complete implementations only where the app needs them.
-5. **Portability and packaging.** Build on clean Linux, then macOS/Windows. Replace
+4. **Portability and packaging.** Build on clean Linux, then macOS/Windows. Replace
    Linux-only randomness/timezone access, check font/shaping and IME behavior, and
    verify relocatable libraries/assets. Measure a release build and a controlled
    workflow before claiming a performance or size improvement.
-6. **Bundled daemon, independently.** First run the unchanged daemon under Bun
+5. **Bundled daemon, independently.** First run the unchanged daemon under Bun
    in isolation. Verify PTY/native dependencies, terminal-worker subprocesses,
    provider launches, and dynamic plugins. Then compare standalone/AOT packaging
    and size. This branch neither ports the daemon nor embeds it in the UI process.
+   With Node, `Contents/Resources` needs the files `desktop/src/services/daemon_runtime.rs`
+   looks for: `daemon/bin/node`, the production dependencies of the server and the CLI in
+   `daemon/node_modules`, and `desktop/bin/paseo` as `bin/paseo`. Sign Node with
+   `allow-jit` and `disable-library-validation`, since the server loads native addons.
 
 A Rust/GPUI terminal or diff painter can share desktop implementation across the
 upstream renderer's supported OSes. Reusing it on mobile still requires mobile
@@ -357,17 +419,36 @@ not report a node's cursor, so also launch the binary with `RUST_LOG=react_nativ
 its output to a file, and pass that path as `PASEO_GPUI_TEST_APP_LOG`. The renderer prints each cursor it
 resolves there, and the scene gives a cursor to the resize handle alone. No daemon is needed.
 
+For the daemon the app manages and for SSH hosts, run `parity/managed-daemon.mjs`. It names the
+bundle it needs. It starts everything in folders of its own, sshd included.
+
+To see what a change costs, run `parity/perf.mjs`. It switches workspaces, streams, reopens a long
+chat, types, idles and more, in both apps, and prints instructions, which other work on the Mac does
+not change. It needs a daemon of its own that `parity/perf-fixture.mjs` filled once. Compare runs of
+the same daemon only.
+
+For voice mode and dictation, start `parity/daemon.mjs --voice` with a `--root` of its own. It adds a speech
+service that always hears the same sentence, and an agent that speaks its answers. `parity/launch.mjs`
+gives the app files for the microphone and the speakers, in `audio/` of its data folder: copy a recording of a voice to
+`input.wav` to speak, and find what was played in `output.wav`. The daemon keeps what it heard in
+`<root>/voice/`. See [Testing without devices](node_modules/@react-native-gpui/audio-capture/docs/audio-capture.md#testing-without-devices).
+
 For the terminal painter, bundle `terminal-regression.fixture.js` the same way and set
 `PASEO_GPUI_TEST_SCENE=terminal` for `terminal.native.test.ts`. It checks the pixels of colors,
 attributes, box drawing, wide characters, every cursor shape and a theme change, then drags a selection,
 copies it from the context menu and right-clicks a program that tracks the mouse. It writes
 screenshots to `.artifacts/gpui/terminal/`. It clicks to move focus, so it needs a driver that
-reaches an active window. No daemon is needed.
+reaches an active window. On macOS launch the app with `RN_GPUI_CONTEXT_MENU=gpui`, since the driver
+cannot read a native menu. No daemon is needed.
 
 For tab drag and drop, run the full app against an isolated daemon with a disposable workspace listed
 first in the sidebar, then set `PASEO_GPUI_TEST_SCENE=tab-drag` for `tab-drag.native.test.ts`. It
 rearranges tabs and expects a single pane to start with. Run it after upgrading the renderer: it checks
 that a drop still arrives before the dragged tab's drag end. CI does not run it.
+
+For several windows, run the full app the same way, with two agents in that workspace, and set
+`PASEO_GPUI_TEST_SCENE=multi-window` for `multi-window.native.test.ts`. It opens and closes windows,
+clears drafts and opens a browser tab. `RN_GPUI_TEST_HEADLESS=1` is enough for it on macOS.
 
 On macOS, test WebSocket cleanup against a compiled native executable:
 
@@ -380,6 +461,8 @@ This opens an isolated native window and uses a loopback peer for 128 rejected
 handshakes, 128 server closes, and 128 client closes under a 256-descriptor limit.
 It needs an active display and the GPUI npm dependencies, but no Paseo daemon.
 Without the executable path it is skipped. Its bundle and logs stay in `.artifacts/gpui/`.
+
+`audio-capture.native.test.ts` takes the same variable. On macOS it records from and plays to files, never a device.
 
 ### Runtime globals and the relay regression
 

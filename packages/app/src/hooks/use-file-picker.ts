@@ -1,8 +1,8 @@
 import { useCallback, useRef } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
-import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
-import { isWeb } from "@/constants/platform";
+import { getDesktopHost } from "@/desktop/host";
+import { hasDesktopHost, isWeb } from "@/constants/platform";
 import { getMimeTypeFromPath } from "@/attachments/file-types";
 import { createFileTooLargeError, FILE_UPLOAD_MAX_BYTES } from "@/attachments/upload-limit";
 import {
@@ -127,7 +127,7 @@ export function useFilePicker() {
     isPickingRef.current = true;
 
     try {
-      if (isWeb && isElectronRuntime()) {
+      if (hasDesktopHost()) {
         return await pickFilesWithDesktopDialog();
       }
 

@@ -26,7 +26,7 @@ export interface SplitPaneDropData {
   paneId: string;
 }
 
-interface Rect {
+export interface Rect {
   left: number;
   top: number;
   width: number;
@@ -37,6 +37,12 @@ interface Rect {
 export interface WorkspaceTabDropRects {
   activeRect: Rect;
   overRect: Rect;
+}
+
+/** A view a tab can be dropped on, and where it is. */
+export interface TabDropTarget {
+  data: object;
+  rect: Rect;
 }
 
 interface DropPreview {
@@ -88,6 +94,88 @@ function asDragOverData(data: unknown): WorkspaceTabDragData | SplitPaneDropData
   if (isWorkspaceTabDragData(data)) return data;
   if (isSplitPaneDropData(data)) return data;
   return undefined;
+}
+
+export type ArrowKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+
+function contains(rect: Rect, { x, y }: { x: number; y: number }): boolean {
+  return (
+    x >= rect.left && x <= rect.left + rect.width && y >= rect.top && y <= rect.top + rect.height
+  );
+}
+
+function centerDistance(a: Rect, b: Rect): number {
+  return Math.hypot(
+    a.left + a.width / 2 - b.left - b.width / 2,
+    a.top + a.height / 2 - b.top - b.height / 2,
+  );
+}
+
+function cornerDistance(a: Rect, b: Rect): number {
+  const left = a.left - b.left;
+  const top = a.top - b.top;
+  const right = left + a.width - b.width;
+  const bottom = top + a.height - b.height;
+  return (
+    Math.hypot(left, top) +
+    Math.hypot(right, top) +
+    Math.hypot(left, bottom) +
+    Math.hypot(right, bottom)
+  );
+}
+
+function liesBeyond(rect: Rect, from: Rect, key: ArrowKey): boolean {
+  switch (key) {
+    case "ArrowLeft":
+      return rect.left < from.left;
+    case "ArrowRight":
+      return rect.left > from.left;
+    case "ArrowUp":
+      return rect.top < from.top;
+    case "ArrowDown":
+      return rect.top > from.top;
+  }
+}
+
+/** The next target an arrow key takes a lifted tab to, chosen as dnd-kit does. */
+export function findTabKeyTarget(
+  targets: readonly TabDropTarget[],
+  key: ArrowKey,
+  { dragged, over }: { dragged: Rect; over: TabDropTarget | null },
+): TabDropTarget | null {
+  const [closest, second] = targets
+    .filter((target) => liesBeyond(target.rect, dragged, key))
+    .map((target) => ({ target, distance: cornerDistance(target.rect, dragged) }))
+    .sort((a, b) => a.distance - b.distance)
+    .map(({ target }) => target);
+  return (closest === over ? second : undefined) ?? closest ?? null;
+}
+
+/**
+ * What a tab is dragged over, for a platform that does not say: the tab under the pointer, the
+ * pane under it, or else the target closest to the dragged tab. A tab moved with the keyboard has
+ * no pointer.
+ */
+export function findTabDropTarget(
+  targets: readonly TabDropTarget[],
+  pointer: { x: number; y: number } | null,
+  dragged: Rect,
+): TabDropTarget | null {
+  const under = pointer ? targets.filter((target) => contains(target.rect, pointer)) : [];
+  const hit =
+    under.find((target) => isWorkspaceTabDragData(target.data)) ??
+    under.find((target) => isSplitPaneDropData(target.data));
+  if (hit) return hit;
+  let closest: TabDropTarget | null = null;
+  let distance = Infinity;
+  for (const target of targets) {
+    const next = centerDistance(target.rect, dragged);
+    if (next < distance) {
+      closest = target;
+      distance = next;
+    }
+  }
+  return closest;
 }
 
 type PaneIndex = Map<string, SplitPane>;

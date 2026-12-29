@@ -1,7 +1,12 @@
 import { Buffer } from "buffer";
 
-import { AudioCaptureStartError, microphonePermissionDenied } from "./audio-engine-types";
+import {
+  AudioCaptureStartError,
+  microphonePermissionDenied,
+  type AudioPlaybackSource,
+} from "./audio-engine-types";
 import type { NativeAudioEngineDeps } from "./native-audio-engine";
+import { parsePcmSampleRate } from "./pcm";
 
 type Permission = "granted" | "denied" | "undetermined";
 
@@ -13,8 +18,13 @@ interface Subscription {
 export interface AudioCaptureModule {
   getPermission(): Promise<Permission>;
   requestPermission(): Promise<Permission>;
-  start(): Promise<void>;
+  start(options: { voiceProcessing: boolean; chunkSamples: number }): Promise<void>;
   stop(): Promise<void>;
+  /** Resolves with the length in seconds once played. Without `pcmSampleRate` the audio is a file. */
+  play(
+    audio: ArrayBuffer,
+    options: { pcmSampleRate?: number; signal: AbortSignal },
+  ): Promise<number>;
   /** `data` is base64 of 16 kHz mono PCM16 little-endian. */
   onMicrophoneData(listener: (event: { data: string }) => void): Subscription;
   onInputVolumeLevelData(listener: (event: { data: number }) => void): Subscription;
@@ -23,7 +33,11 @@ export interface AudioCaptureModule {
 
 type TwoWayAudio = NativeAudioEngineDeps["native"];
 
-export const PLAYBACK_UNAVAILABLE = "Voice playback is not available in the GPUI build yet.";
+// Electron records with the browser's echo cancellation, noise suppression and gain control, in
+// buffers of 4096 samples at 48 kHz.
+const CAPTURE_OPTIONS = { voiceProcessing: true, chunkSamples: 1365 };
+
+const DEFAULT_PCM_RATE = 24000;
 
 function startFailureFor(error: unknown): AudioCaptureStartError {
   const code = (error as { code?: unknown } | null)?.code;
@@ -71,9 +85,30 @@ function deviceFor(capture: AudioCaptureModule): CaptureDevice {
   return device;
 }
 
+/** Plays through the device that records, so the echo of the clip is removed from the recording. */
+export async function playThroughAudioCapture(
+  capture: AudioCaptureModule,
+  audio: AudioPlaybackSource,
+  signal: AbortSignal,
+): Promise<number> {
+  const bytes = await audio.arrayBuffer();
+  const type = audio.type.toLowerCase();
+  const pcmSampleRate = type.startsWith("audio/pcm")
+    ? (parsePcmSampleRate(type) ?? DEFAULT_PCM_RATE)
+    : undefined;
+  if (signal.aborted) throw new Error("Playback stopped");
+  try {
+    return await capture.play(bytes, { pcmSampleRate, signal });
+  } catch (error) {
+    if (signal.aborted) throw new Error("Playback stopped", { cause: error });
+    throw error;
+  }
+}
+
 /**
  * Presents `@react-native-gpui/audio-capture` as the two-way audio module the native audio engine
- * drives, so dictation reuses the engine unchanged. Capture only: playback is not wired.
+ * drives, so voice mode and dictation reuse the engine unchanged. Capture only: clips go through
+ * {@link playThroughAudioCapture}, which needs neither the engine's session nor its 16 kHz output.
  * Each call returns the view one engine owns; views over the same module share its device.
  */
 export function createAudioCaptureTwoWayAudio(capture: AudioCaptureModule): TwoWayAudio {
@@ -114,36 +149,41 @@ export function createAudioCaptureTwoWayAudio(capture: AudioCaptureModule): TwoW
     }
   }
 
+  async function open(): Promise<boolean> {
+    try {
+      await device.run(async () => {
+        await capture.start(CAPTURE_OPTIONS);
+        device.holders.add(token);
+      });
+    } catch (error) {
+      throw startFailureFor(error);
+    }
+    return true;
+  }
+
+  async function close(): Promise<boolean> {
+    await device
+      .run(async () => {
+        if (device.holders.delete(token) && device.holders.size === 0) {
+          await capture.stop();
+        }
+      })
+      .catch(() => undefined);
+    return false;
+  }
+
+  const playbackElsewhere = () => {
+    throw new Error("Clips are played by playThroughAudioCapture.");
+  };
+
   return {
     async initialize() {
       return true;
     },
     // Every engine gives back the capture it took, so there is nothing left to free here.
     tearDown() {},
-    async startDictation() {
-      try {
-        await device.run(async () => {
-          await capture.start();
-          device.holders.add(token);
-        });
-      } catch (error) {
-        throw startFailureFor(error);
-      }
-      return true;
-    },
-    async toggleRecording(value) {
-      if (value) {
-        throw new Error("Conversation capture is not available in the GPUI build yet.");
-      }
-      await device
-        .run(async () => {
-          if (device.holders.delete(token) && device.holders.size === 0) {
-            await capture.stop();
-          }
-        })
-        .catch(() => undefined);
-      return false;
-    },
+    startDictation: open,
+    toggleRecording: (value) => (value ? open() : close()),
     releaseAudioSession() {},
     async getMicrophonePermissionsAsync() {
       return { granted: (await capture.getPermission()) === "granted" };
@@ -152,10 +192,8 @@ export function createAudioCaptureTwoWayAudio(capture: AudioCaptureModule): TwoW
       return { granted: (await capture.requestPermission()) === "granted" };
     },
     addExpoTwoWayAudioEventListener: addListener,
-    playPCMData() {
-      throw new Error(PLAYBACK_UNAVAILABLE);
-    },
-    resumePlayback() {},
-    stopPlayback() {},
+    playPCMData: playbackElsewhere,
+    resumePlayback: playbackElsewhere,
+    stopPlayback: playbackElsewhere,
   };
 }

@@ -106,4 +106,15 @@ describe("ComposerRecall", () => {
       ),
     ).toBeNull();
   });
+
+  it("claims the arrows that would leave the recalled message", () => {
+    const composer = composerWithRecall(["one\ntwo"]);
+    expect(composer.recall.claimedKeys("", 0)).toEqual([]);
+
+    composer.press("ArrowUp");
+    expect(composer.recall.claimedKeys("one\ntwo", 7)).toEqual(["ArrowDown"]);
+    expect(composer.recall.claimedKeys("one\ntwo", 0)).toEqual(["ArrowUp"]);
+
+    expect(composer.recall.claimedKeys("one\ntwo!", 8)).toEqual([]);
+  });
 });

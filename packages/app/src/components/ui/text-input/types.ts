@@ -1,5 +1,6 @@
 import type { TextInputProps } from "react-native";
 import type { NativePastedFile } from "@/composer/native-pasted-image";
+import type { PromptPillDescription } from "@/rich-text";
 
 export interface ReplaceTextOptions {
   /** Record the edit in the editor's native Undo history instead of starting a fresh one. */
@@ -23,6 +24,12 @@ export interface EditingTextInputHandle {
   getNativeRef(): unknown;
 }
 
+/** A part of the text shown as a pill, at UTF-16 offsets. */
+export interface InputToken extends PromptPillDescription {
+  start: number;
+  end: number;
+}
+
 export interface EditingTextInputProps extends Omit<
   TextInputProps,
   "defaultValue" | "onChangeText" | "value"
@@ -35,6 +42,15 @@ export interface EditingTextInputProps extends Omit<
   placeholderTone?: "muted" | "extraMuted";
   onChangeText?: (text: string) => void;
   onPasteImages?: (files: readonly NativePastedFile[]) => void;
+  /**
+   * Rich text was pasted into a GPUI input: returns the text to insert, or null for none.
+   * Elsewhere the platform inserts the plain text itself.
+   */
+  onPasteText?: (paste: { text: string; html: string }) => string | null;
   onPasteError?: (message: string) => void;
+  /** Reads the parts of the text that a GPUI input shows as pills. Elsewhere none are shown. */
+  tokenize?: (text: string) => readonly InputToken[];
+  /** Keeps the text clear of the scroll bar in a GPUI input, as the CSS property does on web. */
+  scrollbarGutter?: "stable";
   variant?: "default" | "bottom-sheet";
 }

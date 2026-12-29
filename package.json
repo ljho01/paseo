@@ -131,6 +131,7 @@
     "gpui:install": "node scripts/gpui.mjs install",
     "gpui:bundle": "node scripts/gpui.mjs bundle",
     "build:gpui": "node scripts/gpui.mjs build",
+    "gpui:package-macos": "node scripts/gpui.mjs package-macos",
     "dev:gpui": "node scripts/gpui.mjs run"
   },
   "devDependencies": {

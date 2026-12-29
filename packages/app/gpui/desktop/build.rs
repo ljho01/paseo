@@ -18,15 +18,17 @@ fn main() {
     // App-local Rust TurboModules: list one entry per `src/Native*.ts` spec,
     // for example `&["src/NativeGreeting.ts"]`. Their glue is generated into
     // this crate's OUT_DIR, and main.rs registers the modules.
-    rn_gpui_module_build::generate(&["src/NativePaseoDesktop.ts"]);
+    rn_gpui_module_build::generate(&[
+        "src/NativePaseoCompression.ts",
+        "src/NativePaseoDesktop.ts",
+        "src/NativePaseoReplicaDatabase.ts",
+    ]);
 
     let desktop_root = std::path::PathBuf::from(
         std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set"),
     );
-    // `app.json` names the app; `desktop/desktop.json` carries the identifier
-    // and everything else the packaging step needs. The loader the CLI uses is
-    // JavaScript, so this reads the same file directly and applies the two
-    // defaults it would apply.
+    // `app.json` names the app; `desktop/release.json` carries the identifier
+    // and the addresses and keys of its updates.
     let project_root = desktop_root
         .parent()
         .expect("desktop folder has a React Native project root");
@@ -48,23 +50,23 @@ fn main() {
         panic!("move `app.json` desktop.* into `desktop/desktop.json` (see the README)");
     }
 
-    let desktop_json_path = project_root.join("desktop/desktop.json");
-    println!("cargo:rerun-if-changed={}", desktop_json_path.display());
-    let desktop_json: serde_json::Value = std::fs::read(&desktop_json_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or(serde_json::Value::Null);
-    let app_id = match desktop_json["identifier"].as_str() {
-        Some(identifier) if !identifier.is_empty() => identifier.to_string(),
-        _ => format!(
-            "com.example.{}",
-            app_name
-                .to_lowercase()
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                .collect::<String>()
-        ),
-    };
+    println!("cargo:rerun-if-env-changed=PASEO_GPUI_RELEASE_CONFIG");
+    let release_path = std::env::var_os("PASEO_GPUI_RELEASE_CONFIG")
+        .map_or_else(|| desktop_root.join("release.json"), Into::into);
+    println!("cargo:rerun-if-changed={}", release_path.display());
+    println!(
+        "cargo:rustc-env=PASEO_GPUI_RELEASE_CONFIG={}",
+        release_path.display()
+    );
+    let release: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&release_path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", release_path.display())),
+    )
+    .unwrap_or_else(|error| panic!("parse {}: {error}", release_path.display()));
+    let app_id = release["identifier"]
+        .as_str()
+        .filter(|identifier| !identifier.is_empty())
+        .expect("release.json must define a nonempty identifier");
     println!("cargo:rustc-env=RN_GPUI_APP_NAME={app_name}");
     println!("cargo:rustc-env=RN_GPUI_APP_ID={app_id}");
     // Only a debug build names the bundle it was developed against. A release

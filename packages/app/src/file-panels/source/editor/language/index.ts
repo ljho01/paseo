@@ -241,6 +241,15 @@ const registry = createLanguageRegistry<LanguageName>({
 
 const built = new Map<LanguageName, Language>();
 
+/**
+ * `configure` copies a Lezer parser in a way that leaves V8 with a dictionary, and every step of a
+ * parse then looks its tables up by name. V8 gives an object plain fields again once it serves as
+ * a prototype. Parsing takes three quarters of the time.
+ */
+function keepFieldsFast(parser: Parser): void {
+  Object.create(parser);
+}
+
 /** The extensions the editor has a language for. */
 export function getEditorExtensions(): string[] {
   return registry.extensions();
@@ -253,6 +262,7 @@ export function getLanguageForFile(filename: string): Language | null {
   let language = built.get(name);
   if (!language) {
     language = LANGUAGES[name]();
+    keepFieldsFast(language.parser);
     built.set(name, language);
   }
   return language;

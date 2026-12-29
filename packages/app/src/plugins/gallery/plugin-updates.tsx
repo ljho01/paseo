@@ -19,6 +19,7 @@ import { createCardRowGeometry } from "@/components/ui/control-geometry";
 import { ExternalLink } from "@/components/ui/external-link";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { formatPluginDate } from "./listing";
 
@@ -158,7 +159,7 @@ const styles = StyleSheet.create((theme) => ({
   metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[3] },
   label: {
     color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.medium,
   },
@@ -173,7 +174,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   kindText: {
     color: theme.colors.foregroundMuted,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
   },
   currentBadge: {

@@ -1,0 +1,18 @@
+[package]
+name = "ratex-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+description = "LaTeX parser for RaTeX"
+
+[dependencies]
+ratex-font  = { workspace = true }
+ratex-lexer = { workspace = true }
+serde = { workspace = true }
+smol_str = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

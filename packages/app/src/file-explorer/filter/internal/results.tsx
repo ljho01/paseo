@@ -103,6 +103,7 @@ export function FileFilterResults({
           onContentSizeChange={scrollbar.onContentSizeChange}
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={!scrollbar.enabled}
+          persistentScrollbar={scrollbar.persistent}
         />
         {scrollbar.overlay}
       </View>

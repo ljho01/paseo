@@ -19,8 +19,8 @@ import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { isFdroidBuild } from "@/constants/build-profile";
-import { isWeb, isNative } from "@/constants/platform";
-import { isElectronRuntime } from "@/desktop/host";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 interface WelcomeAction {
   key: "scan-qr" | "direct-connection" | "remote-ssh" | "paste-pairing-link";
@@ -193,7 +193,7 @@ export function WelcomeScreen() {
   const handleScanQr = useAddHost({ method: "scan", onAdded: finishOnboarding });
 
   const actions: WelcomeAction[] =
-    isWeb || isFdroidBuild
+    usesDesktopPresentation || isFdroidBuild
       ? [
           {
             key: "direct-connection",
@@ -239,7 +239,7 @@ export function WelcomeScreen() {
           },
         ];
 
-  if (isElectronRuntime()) {
+  if (hasDesktopHost()) {
     actions.splice(1, 0, {
       key: "remote-ssh",
       label: t("pairing.connectionMethods.remoteSsh.title"),
@@ -268,7 +268,7 @@ export function WelcomeScreen() {
           <View style={styles.copyBlock}>
             <Text style={styles.title}>{t("onboarding.title")}</Text>
             <Text style={styles.subtitle}>{t("onboarding.subtitle")}</Text>
-            {isNative ? (
+            {!usesDesktopPresentation ? (
               <Pressable style={styles.setupLink} onPress={handleOpenPaseoSite}>
                 <Text style={styles.setupLinkText}>paseo.sh</Text>
                 <ExternalLink size={14} color={theme.colors.accent} />

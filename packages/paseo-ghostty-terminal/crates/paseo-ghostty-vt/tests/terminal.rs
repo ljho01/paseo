@@ -2,7 +2,7 @@ mod support;
 
 use paseo_ghostty_vt::{
     CellWidth, CharacterWidths, InputModes, MouseFormat, MouseTracking, Rgb, Terminal,
-    WorkingDirectory,
+    TerminalOptions, WorkingDirectory,
 };
 use support::{cursor_column, options, screen, terminal, write_lines};
 
@@ -286,4 +286,146 @@ fn title_and_working_directory_follow_the_shell() {
         path: "/home".to_owned(),
     };
     assert_eq!(terminal.working_directory(), Some(remote));
+}
+
+/// Row, column, text and hyperlink.
+type Placed = (i64, u16, String, Option<String>);
+
+/// The line's text, and what is in its cells.
+fn line(terminal: &Terminal, row: u16) -> (String, Vec<Placed>) {
+    let line = terminal.line(row);
+    let mut start = 0;
+    let cells = line
+        .cells
+        .iter()
+        .map(|cell| {
+            let text = line.text[start..cell.text_end].to_owned();
+            start = cell.text_end;
+            let link = cell.hyperlink.map(|link| line.hyperlinks[link].clone());
+            (cell.row, cell.column, text, link)
+        })
+        .collect();
+    (line.text, cells)
+}
+
+#[test]
+fn a_line_is_read_whole_across_the_rows_it_wraps_over() {
+    let mut terminal = terminal(4, 3);
+    terminal.write("top\r\nab 漢c \r\nlast\r\n".as_bytes());
+
+    // The wide character did not fit on the first row, and the row above is out
+    // of view.
+    let (text, cells) = line(&terminal, 0);
+    assert_eq!(text, "ab 漢c");
+    let places: Vec<_> = cells
+        .iter()
+        .map(|cell| (cell.0, cell.1, &*cell.2))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (-1, 0, "a"),
+            (-1, 1, "b"),
+            (-1, 2, " "),
+            (0, 0, "漢"),
+            (0, 2, "c")
+        ]
+    );
+    assert_eq!(line(&terminal, 1).0, "last");
+    assert_eq!(line(&terminal, 2).0, "");
+}
+
+#[test]
+fn a_line_says_where_its_hyperlinks_lead() {
+    let mut terminal = terminal(20, 3);
+    terminal.write(b"a\x1b]8;;https://a.test/\x1b\\b c\x1b]8;;file:///d\x1b\\d\x1b]8;;\x1b\\e");
+
+    let links: Vec<_> = line(&terminal, 0)
+        .1
+        .into_iter()
+        .map(|cell| cell.3)
+        .collect();
+    let [first, second] = ["https://a.test/", "file:///d"].map(|uri| Some(uri.to_owned()));
+    assert_eq!(
+        links,
+        [None, first.clone(), first.clone(), first, second, None]
+    );
+}
+
+#[test]
+fn a_program_can_write_the_clipboard() {
+    let mut terminal = terminal(20, 3);
+    assert_eq!(terminal.take_clipboard_write(), None);
+
+    terminal.write(b"\x1b]52;c;aGVs");
+    assert_eq!(terminal.take_clipboard_write(), None);
+    terminal.write("bG8g7ZWc\x07".as_bytes());
+    assert_eq!(terminal.take_clipboard_write().as_deref(), Some("hello 한"));
+    assert_eq!(terminal.take_clipboard_write(), None);
+
+    // Neither a query nor another clipboard is a write.
+    terminal.write(b"\x1b]52;c;?\x07\x1b]52;p;aGVsbG8=\x07");
+    assert_eq!(terminal.take_clipboard_write(), None);
+    assert_eq!(screen(&mut terminal), ["", "", ""]);
+}
+
+#[test]
+fn the_scrollback_limit_can_change() {
+    let mut terminal = Terminal::new(TerminalOptions {
+        scrollback_lines: 0,
+        ..options(20, 3)
+    })
+    .unwrap();
+    write_lines(&mut terminal, 100);
+    assert_eq!(terminal.scrollbar().total, 3);
+
+    terminal.set_scrollback_lines(10_000).unwrap();
+    write_lines(&mut terminal, 5_000);
+    let total = terminal.scrollbar().total;
+    assert!(total > 4_000, "{total}");
+
+    terminal.set_scrollback_lines(100).unwrap();
+    write_lines(&mut terminal, 5_000);
+    assert!(terminal.scrollbar().total < total);
+}
+
+#[test]
+fn the_viewport_scrolls_to_a_row() {
+    let mut terminal = terminal(20, 3);
+    write_lines(&mut terminal, 100);
+
+    terminal.scroll_to(40);
+    assert_eq!(terminal.scrollbar().offset, 40);
+    assert_eq!(screen(&mut terminal)[0], "line 40");
+    terminal.scroll_to(1_000);
+    assert!(terminal.is_at_bottom());
+}
+
+#[test]
+fn output_can_leave_the_viewport_where_it_is() {
+    let mut terminal = terminal(20, 3);
+    write_lines(&mut terminal, 10);
+
+    // Without a new line there is nothing to stay behind of.
+    terminal.in_place(|it| it.write(b"!"));
+    assert!(terminal.is_at_bottom());
+    terminal.in_place(|it| it.write(b"\r\nnext\r\nnext"));
+    assert_eq!(screen(&mut terminal), ["line 7", "line 8", "line 9!"]);
+    terminal.in_place(|it| it.write(b"\r\nnext"));
+    assert_eq!(screen(&mut terminal)[0], "line 7");
+
+    // The rows it was on can be gone from the history.
+    terminal.scroll_to_bottom();
+    terminal.set_scrollback_lines(100).unwrap();
+    terminal.in_place(|it| it.write("more\r\n".repeat(20_000).as_bytes()));
+    assert_eq!(terminal.scrollbar().offset, 0);
+}
+
+#[test]
+fn characters_are_counted_by_their_first_column() {
+    let mut terminal = terminal(20, 2);
+    terminal.write("a한글 b".as_bytes());
+    assert_eq!(terminal.count_characters(0, 0..7), 5);
+    assert_eq!(terminal.count_characters(0, 2..4), 1);
+    assert_eq!(terminal.count_characters(0, 6..20), 14);
 }

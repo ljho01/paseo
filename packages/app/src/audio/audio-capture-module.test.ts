@@ -35,6 +35,7 @@ function fakeAudioCapture({
     error: new Set<Listener<{ code: string; message: string }>>(),
   };
   const log: string[] = [];
+  const clips: Array<{ bytes: number[]; pcmSampleRate?: number; finish: () => void }> = [];
   let capturing = false;
   // Each held start or stop waits on its own gate; the test opens them in the order it chooses.
   const pendingStarts: Array<() => void> = [];
@@ -84,6 +85,15 @@ function fakeAudioCapture({
       capturing = false;
       log.push("stop");
     },
+    play(audio, { pcmSampleRate, signal }) {
+      return new Promise((resolve, reject) => {
+        const finish = () => resolve(audio.byteLength / 2 / (pcmSampleRate ?? 1));
+        clips.push({ bytes: Array.from(new Uint8Array(audio)), pcmSampleRate, finish });
+        signal.addEventListener("abort", () =>
+          reject(new CaptureError("E_AUDIO_PLAYBACK_STOPPED", "playback stopped")),
+        );
+      });
+    },
     onMicrophoneData: (listener) => subscribe(listeners.data, listener),
     onInputVolumeLevelData: (listener) => subscribe(listeners.volume, listener),
     onCaptureError: (listener) => subscribe(listeners.error, listener),
@@ -92,6 +102,7 @@ function fakeAudioCapture({
   return {
     module,
     log,
+    clips,
     isCapturing: () => capturing,
     listenerCount: () => listeners.data.size + listeners.volume.size + listeners.error.size,
     /** Settles when the module next begins opening the device. */
@@ -242,17 +253,90 @@ test("destroying while the device is still opening closes it once it has opened"
   expect(capture.log.at(-1)).toBe("stop");
 });
 
-test("voice mode stays unavailable without touching the capture module", async () => {
+function voiceEngine(
+  capture: ReturnType<typeof fakeAudioCapture>,
+  callbacks: Partial<AudioEngineCallbacks> = {},
+) {
+  return createGpuiAudioEngine(() => capture.module, {
+    onCaptureData() {},
+    onVolumeLevel() {},
+    ...callbacks,
+  });
+}
+
+function clip(bytes: number[], type: string) {
+  const data = Uint8Array.from(bytes);
+  return { type, size: data.length, arrayBuffer: async () => data.buffer };
+}
+
+test("the voice engine leaves the capture module alone until it is used", async () => {
+  let loads = 0;
   const engine = createGpuiAudioEngine(
     () => {
-      throw new Error("voice mode must not load the capture module");
+      loads += 1;
+      return fakeAudioCapture().module;
     },
     { onCaptureData() {}, onVolumeLevel() {} },
   );
 
-  await expect(engine.initialize()).rejects.toThrow("Voice mode is not available");
-  await expect(engine.startCapture()).rejects.toThrow("Voice mode is not available");
+  expect(engine.isMuted()).toBe(false);
+  await engine.stopCapture();
+  await engine.destroy();
+  expect(loads).toBe(0);
+  await expect(engine.initialize()).rejects.toThrow("Audio engine destroyed");
+});
+
+test("voice captures, mutes and stops", async () => {
+  const capture = fakeAudioCapture();
+  const chunks: Uint8Array[] = [];
+  const engine = voiceEngine(capture, { onCaptureData: (pcm) => chunks.push(pcm) });
+  await engine.initialize();
+  await engine.startCapture();
+  expect(capture.isCapturing()).toBe(true);
+
+  capture.emitChunk(new Uint8Array(4));
+  expect(engine.toggleMute()).toBe(true);
+  capture.emitChunk(new Uint8Array(4));
+  expect(chunks).toHaveLength(1);
+
+  await engine.stopCapture();
+  expect(capture.isCapturing()).toBe(false);
+  expect(engine.isMuted()).toBe(false);
+});
+
+test("clips play in turn at their own rate, without opening the microphone", async () => {
+  const capture = fakeAudioCapture();
+  const engine = voiceEngine(capture);
+
+  const pcm = engine.play(clip([1, 2, 3, 4], "audio/pcm;rate=16000"));
+  const plain = engine.play(clip([5, 6], "audio/pcm"));
+  const file = engine.play(clip([7, 8], "audio/mpeg"));
+  await untilIdle();
+  expect(capture.clips).toMatchObject([{ bytes: [1, 2, 3, 4], pcmSampleRate: 16000 }]);
+  expect(engine.isPlaying()).toBe(true);
+
+  capture.clips[0].finish();
+  await expect(pcm).resolves.toBe(2 / 16000);
+  await untilIdle();
+  expect(capture.clips[1]).toMatchObject({ bytes: [5, 6], pcmSampleRate: 24000 });
+  capture.clips[1].finish();
+  await plain;
+  await untilIdle();
+  expect(capture.clips[2]).toMatchObject({ bytes: [7, 8], pcmSampleRate: undefined });
+  capture.clips[2].finish();
+  await file;
+
   expect(engine.isPlaying()).toBe(false);
+  expect(capture.log).toEqual([]);
+});
+
+test("stopping silences the clip that plays and rejects it as every engine does", async () => {
+  const capture = fakeAudioCapture();
+  const engine = voiceEngine(capture);
+  const playing = engine.play(clip([1, 2], "audio/pcm"));
+  await untilIdle();
+  engine.stop();
+  await expect(playing).rejects.toThrow("Playback stopped");
 });
 
 test("destroying an idle engine keeps the microphone open for another engine", async () => {

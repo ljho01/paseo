@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   View,
+  type BlurEvent,
+  type FocusEvent,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
   type PointerEvent,
@@ -71,6 +73,19 @@ export function ZoomableViewport({
   } = useDesktopViewport({ contentSize, fit, maxScale, minScale });
 
   const [isDragging, setIsDragging] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocusWithin, setIsFocusWithin] = useState(false);
+  const handlePointerEnter = useCallback(() => setIsHovered(true), []);
+  const handlePointerLeave = useCallback(() => setIsHovered(false), []);
+  const focusedRef = useRef<FocusEvent["target"] | null>(null);
+  const handleFocus = useCallback((event: FocusEvent) => {
+    focusedRef.current = event.target;
+    setIsFocusWithin(true);
+  }, []);
+  // A view can hear that it lost the focus after the next one heard that it has it.
+  const handleBlur = useCallback((event: BlurEvent) => {
+    if (focusedRef.current === event.target) setIsFocusWithin(false);
+  }, []);
   const dragRef = useRef<ActiveDrag | null>(null);
   const lastClickRef = useRef<TimedClick | null>(null);
 
@@ -190,10 +205,18 @@ export function ZoomableViewport({
   );
 
   return (
-    <View onLayout={handleLayout} style={[styles.root, style]} testID={testID}>
+    <View
+      onBlur={handleBlur}
+      onFocus={handleFocus}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      style={[styles.root, style]}
+      testID={testID}
+    >
       <View
         accessibilityLabel={accessibilityLabel}
         accessibilityRole={accessibilityLabel ? "image" : undefined}
+        onLayout={handleLayout}
         onPointerCancel={handlePointerCancel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -217,7 +240,7 @@ export function ZoomableViewport({
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
         scale={transform.scale}
-        visible
+        visible={isHovered || isFocusWithin}
       />
     </View>
   );
@@ -226,7 +249,8 @@ export function ZoomableViewport({
 const styles = StyleSheet.create(() => ({
   root: { flex: 1, minHeight: 0, overflow: "hidden", position: "relative" },
   canvas: {
-    flex: 1,
+    position: "absolute",
+    inset: 0,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",

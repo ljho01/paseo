@@ -10,10 +10,12 @@ export type {
   PromptLocalFile,
   PromptPaste,
   PromptPastedFile,
+  PromptPillDescription,
   PromptReplaceOptions,
   PromptSelection,
   PromptSnapshot,
   PromptToken,
   PromptTokenizer,
   PromptTokenKind,
+  PromptTokenPill,
 } from "./prompt/types";

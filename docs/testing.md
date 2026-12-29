@@ -138,7 +138,7 @@ The packaged smoke catches it after merge. PRs need the fast dependency-closure 
 
 The same file requires `@pierre/highlights` to be the only dependency of `@getpaseo/highlight`, and follows real imports from its entry points: `./rules` and `./themes` reach no package, so mobile can import them.
 
-The web editor's grammars live in `packages/app/src/file-panels/source/editor/language/`, which only `.web` files import. That keeps Lezer and CodeMirror out of the daemon, CLI, and mobile bundles. When adding an editor language, prefer a `@lezer/*` grammar. When a language only ships inside an editor extension, vendor the parser into `grammars/<lang>/` under that directory — see `svelte/`, `nix/`, and `csharp/`.
+The web editor's grammars live in `packages/app/src/file-panels/source/editor/language/`, which only `.web` and `.gpui` files import. That keeps Lezer and CodeMirror out of the daemon, CLI, and mobile bundles. When adding an editor language, prefer a `@lezer/*` grammar. When a language only ships inside an editor extension, vendor the parser into `grammars/<lang>/` under that directory — see `svelte/`, `nix/`, and `csharp/`.
 
 ### Desktop browser regression
 

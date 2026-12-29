@@ -1,4 +1,3 @@
-import { isWeb } from "@/constants/platform";
 import { useDesktopBrowserNewTabRequests } from "@/desktop/browser/new-tab-requests";
 import { useActiveRefusalHost } from "@/hosts/host-refusal-sheet-state";
 import type { WorkspaceTerminals } from "@/screens/workspace/terminals/use-workspace-terminals";
@@ -35,6 +34,7 @@ import {
   useReconcileWorkspaceTabs,
   useSeedSetupTab,
 } from "./tab-sync";
+import { HAS_WINDOW_TITLE } from "./window-title";
 
 export interface WorkspaceSyncProps {
   isFocused: boolean;
@@ -115,7 +115,7 @@ export function WorkspaceSync({
     activeTabId: focusedPane.activeTabId,
   });
 
-  if (!isFocused || !isWeb || !isContentMounted || !activeTab) {
+  if (!isFocused || !HAS_WINDOW_TITLE || !isContentMounted || !activeTab) {
     return null;
   }
   return <TabDocumentTitle tab={activeTab} workspace={workspace} />;

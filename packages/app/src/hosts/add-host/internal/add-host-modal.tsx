@@ -24,7 +24,8 @@ import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-moda
 import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import {
   canRecoverWithPassword,
   resolveHostRefusal,
@@ -318,8 +319,8 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
             rejection,
             hostName: hostName(link),
             t,
-            canUpdateApp: getIsElectron(),
-            canScanQr: !isWeb,
+            canUpdateApp: hasDesktopHost(),
+            canScanQr: !usesDesktopPresentation,
           }),
         );
         // URI mode has no Password field, so a password refusal asks for it here.

@@ -22,9 +22,11 @@ import Animated, {
 import { runOnUISync } from "react-native-worklets";
 import { NavigationContainerRefContext } from "expo-router/react-navigation";
 import { StyleSheet } from "react-native-unistyles";
+import { RetainedPanelActivity } from "@/components/retained-panel";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { isNative, isWeb } from "@/constants/platform";
+import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { getFocusedWorkspaceSelection } from "@/navigation/workspace-route-navigation";
 import {
   navigateToWorkspace,
@@ -230,7 +232,7 @@ export function useWorkspaceSwitchCommand(): WorkspaceSwitchCommand {
 
   const [command] = useState<WorkspaceSwitchCommand>(() =>
     createWorkspaceSwitchCommand({
-      isCompactNative: () => isNative && stateRef.current.isCompact,
+      isCompactNative: () => !usesDesktopPresentation && stateRef.current.isCompact,
       getController: () => stateRef.current.runtime?.controller ?? null,
       getFocusedWorkspace: getFocusedWorkspaceSelection,
       getSettledPanel: () => stateRef.current.settled.getState(),
@@ -449,6 +451,15 @@ export function WorkspaceSwitchDeck({ children }: { children: ReactNode }) {
   return <SwitchDeck runtime={runtime}>{children}</SwitchDeck>;
 }
 
+/** Stays mounted at all times, and only runs its animation during a switch. */
+function SwitchIndicator() {
+  return (
+    <RetainedPanelActivity active={useIsWorkspaceSwitchActive()}>
+      <LoadingState testID="workspace-switch-indicator" />
+    </RetainedPanelActivity>
+  );
+}
+
 function SwitchDeck({
   runtime: { covering, spinnerOpacity },
   children,
@@ -525,7 +536,7 @@ function SwitchDeck({
         style={[rnStyles.overlay, indicatorStyle]}
         collapsable={false}
       >
-        <LoadingState testID="workspace-switch-indicator" />
+        <SwitchIndicator />
       </Animated.View>
     </View>
   );

@@ -11,6 +11,8 @@ export interface LocalDaemonTransportEvent {
   kind: "open" | "message" | "close" | "error";
   text?: string | null;
   binaryBase64?: string | null;
+  /** The bytes themselves, from a shell that can pass them. */
+  binary?: Uint8Array | null;
   code?: number | null;
   reason?: string | null;
   error?: string | null;
@@ -20,6 +22,8 @@ export interface LocalDaemonTransportRpc {
   openSession(input: OpenLocalTransportSessionInput): Promise<void>;
   listenToEvents(handler: (event: LocalDaemonTransportEvent) => void): Promise<() => void>;
   sendMessage(input: { sessionId: string; text?: string; binaryBase64?: string }): Promise<void>;
+  /** Sends bytes as they are. Without it they go through `sendMessage` as Base64. */
+  sendBinary?(input: { sessionId: string; data: Uint8Array | ArrayBuffer }): Promise<void>;
   closeSession(sessionId: string): Promise<void>;
 }
 

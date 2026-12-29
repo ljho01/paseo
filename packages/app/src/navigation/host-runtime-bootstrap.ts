@@ -11,6 +11,7 @@ import {
   buildHostWorkspaceRoute,
   buildNewWorkspaceRoute,
 } from "@/utils/host-routes";
+import { getIsAppVisible } from "@/utils/app-visibility";
 
 export interface HostRuntimeBootstrapStore {
   boot: () => Promise<void>;
@@ -259,8 +260,8 @@ export function bindHostRuntimeAppState(
   appState: Pick<typeof AppState, "currentState" | "addEventListener">,
 ): () => void {
   const subscription = appState.addEventListener("change", (state) => {
-    store.setAppVisible(state === "active");
+    store.setAppVisible(getIsAppVisible(state));
   });
-  store.setAppVisible(appState.currentState === "active");
+  store.setAppVisible(getIsAppVisible(appState.currentState));
   return () => subscription.remove();
 }

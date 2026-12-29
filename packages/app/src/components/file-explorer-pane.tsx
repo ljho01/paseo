@@ -34,6 +34,7 @@ import { EditingTextInput as TextInput } from "@/components/ui/text-input";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import Eye from "lucide-react-native/icons/eye";
 import EyeOff from "lucide-react-native/icons/eye-off";
@@ -314,7 +315,7 @@ function TreeRowItem({
   const hideNameHover = useCallback(() => setIsHovered(false), []);
   const isDirectory = entry.kind === "directory";
   const isMatch = parentDirectory !== undefined;
-  const dragSourceRef = useWorkspaceFileDragSource({
+  const dragSourceProps = useWorkspaceFileDragSource({
     enabled: !isDirectory,
     serverId,
     workspaceId,
@@ -413,7 +414,7 @@ function TreeRowItem({
         testID={testID}
       >
         <TreeIndentGuides depth={depth} />
-        <View ref={dragSourceRef} style={styles.entryInfo}>
+        <View {...dragSourceProps} style={styles.entryInfo}>
           <View style={styles.entryIcon}>
             <EntryIcon entry={entry} loading={loading} isExpanded={isExpanded} isMatch={isMatch} />
           </View>
@@ -429,7 +430,11 @@ function TreeRowItem({
             {entry.name}
           </Text>
           {parentDirectory ? (
-            <Text style={styles.matchDirectory} numberOfLines={1} ellipsizeMode="head">
+            <Text
+              style={styles.matchDirectory}
+              numberOfLines={1}
+              ellipsizeMode={usesDesktopPresentation ? "tail" : "head"}
+            >
               {parentDirectory}
             </Text>
           ) : null}
@@ -1466,6 +1471,7 @@ function FileExplorerPaneContent(props: FileExplorerPaneContentProps) {
                 onContentSizeChange={scrollbar.onContentSizeChange}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={!scrollbar.enabled}
+                persistentScrollbar={scrollbar.persistent}
                 initialNumToRender={24}
                 maxToRenderPerBatch={40}
                 windowSize={12}

@@ -46,11 +46,13 @@ export interface HorizontalViewportRange {
 
 export function useHorizontalScrollBoundary(options?: {
   onViewportChange?: (range: HorizontalViewportRange) => void;
+  onContentWidthChange?: (width: number) => void;
 }) {
   const offset = useSharedValue(0);
   const viewportWidth = useSharedValue(0);
   const contentWidth = useSharedValue(0);
   const onViewportChange = options?.onViewportChange;
+  const onContentWidthChange = options?.onContentWidthChange;
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const width = event.nativeEvent.layout.width;
@@ -64,8 +66,9 @@ export function useHorizontalScrollBoundary(options?: {
   const onContentSizeChange = useCallback(
     (width: number) => {
       contentWidth.value = width;
+      onContentWidthChange?.(width);
     },
-    [contentWidth],
+    [contentWidth, onContentWidthChange],
   );
   const onScroll = useAnimatedScrollHandler(
     (event) => {

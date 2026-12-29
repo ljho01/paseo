@@ -47,11 +47,8 @@ import {
   type TerminalVirtualKeyboardControl,
 } from "@/terminal/runtime/terminal-virtual-keyboard";
 import { encodeTerminalPaste, pasteTerminalClipboard } from "@/terminal/runtime/terminal-paste";
-import {
-  TerminalFilePasteQueue,
-  terminalFileFromBase64,
-  type TerminalFile,
-} from "@/terminal/file-paste";
+import { TerminalFilePasteQueue, type TerminalFile } from "@/terminal/file-paste";
+import { readClipboardImage } from "@/terminal/file-paste/clipboard-image";
 import { useToast } from "@/contexts/toast-context";
 import type { DismissToast } from "@/components/toast-host";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
@@ -143,18 +140,6 @@ type PendingTerminalInput =
       type: "key";
       input: TerminalKeyInput;
     };
-
-async function readNativeClipboardImage(): Promise<TerminalFile | null> {
-  const image = await Clipboard.getImageAsync({ format: "png" });
-  if (!image) {
-    return null;
-  }
-  return terminalFileFromBase64({
-    fileName: "clipboard.png",
-    mimeType: "image/png",
-    data: image.data.slice(image.data.indexOf(",") + 1),
-  });
-}
 
 /** Receives files dropped on the pane's FileDropZone; the pane routes them by host locality. */
 function TerminalFileDropSink({ onFiles }: { onFiles: (items: DroppedItem[]) => void }) {
@@ -1067,7 +1052,7 @@ export function TerminalPane({
       terminal: { paste: (text) => emulatorRef.current?.paste(text) },
     })
       .catch(() => false)
-      .then((pastedText) => (pastedText ? null : readNativeClipboardImage()));
+      .then((pastedText) => (pastedText ? null : readClipboardImage()));
     handleFilePaste(image);
     void image.catch(() => null).then(() => refreshClipboardAvailability());
   }, [handleFilePaste, requestTerminalReflow, refreshClipboardAvailability]);

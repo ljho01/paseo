@@ -1,12 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   computePosition,
   fitSurfaceWidth,
   getTransformOrigin,
   holdSurfaceEdge,
+  placedLayoutSize,
   surfaceFrameStyles,
   type Rect,
 } from "./anchor";
+
+const platform = vi.hoisted(() => ({ isWeb: true }));
+vi.mock("@/constants/platform", () => platform);
+const presentation = vi.hoisted(() => ({ usesDesktopPresentation: true }));
+vi.mock("@/constants/presentation", () => presentation);
+
+afterEach(() => {
+  platform.isWeb = true;
+  presentation.usesDesktopPresentation = true;
+});
 
 const DISPLAY: Rect = { x: 0, y: 0, width: 1000, height: 800 };
 const TRIGGER: Rect = { x: 100, y: 100, width: 40, height: 20 };
@@ -34,6 +45,14 @@ describe("computePosition", () => {
     expect(position({ alignment: "center" }).x).toBe(20);
     // 100 + 40 - 200 = -60, pulled back to the edge padding.
     expect(position({ alignment: "end" }).x).toBe(8);
+  });
+
+  it("starts a centered surface on a whole pixel off the web, where layout rounds its edges", () => {
+    const centered = () =>
+      position({ alignment: "center", contentSize: { width: 40.5, height: 100 } }).x;
+    expect(centered()).toBe(99.75);
+    platform.isWeb = false;
+    expect(centered()).toBe(100);
   });
 
   it("flips above the trigger when it does not fit below and there is more room above", () => {
@@ -165,5 +184,29 @@ describe("fitSurfaceWidth", () => {
       minWidth: 134,
       maxWidth: 134,
     });
+  });
+});
+
+describe("placedLayoutSize", () => {
+  const event = {
+    currentTarget: { getBoundingClientRect: () => ({ width: 129.36, height: 28.34 }) },
+    nativeEvent: { layout: { width: 129.5, height: 28.5 } },
+  };
+
+  it("counts in whole points of the exact size on the desktop, as the web does", () => {
+    platform.isWeb = false;
+    expect(placedLayoutSize(event)).toEqual({ width: 129, height: 28 });
+  });
+
+  it("takes the layout's size where an element does not tell the exact one", () => {
+    platform.isWeb = false;
+    const layout = { width: 204, height: 164 };
+    expect(placedLayoutSize({ nativeEvent: { layout } })).toEqual(layout);
+  });
+
+  it("keeps the layout's size on phones", () => {
+    platform.isWeb = false;
+    presentation.usesDesktopPresentation = false;
+    expect(placedLayoutSize(event)).toEqual(event.nativeEvent.layout);
   });
 });

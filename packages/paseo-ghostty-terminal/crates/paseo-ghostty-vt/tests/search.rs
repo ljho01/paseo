@@ -1,6 +1,6 @@
 mod support;
 
-use paseo_ghostty_vt::{MatchSpan, SearchResults, Terminal};
+use paseo_ghostty_vt::{Direction, MatchSpan, SearchResults, Terminal};
 use support::{screen, terminal, write_lines};
 
 fn span(row: u16, start_column: u16, end_column: u16, selected: bool) -> MatchSpan {
@@ -122,4 +122,70 @@ fn reset_drops_the_matches_and_keeps_the_query() {
 
     terminal.write(b"needle again");
     assert_eq!(results(&mut terminal).total, 1);
+}
+
+/// Finds `query` and returns where the selected match starts, as (index from
+/// the newest, selected text).
+fn go(terminal: &mut Terminal, query: &str, direction: Option<Direction>) -> (usize, String) {
+    terminal.search().find(query, direction).unwrap();
+    let selected = terminal.search().results().selected.unwrap();
+    (selected, terminal.selection().text().unwrap())
+}
+
+#[test]
+fn finding_selects_the_text_of_a_match() {
+    let mut terminal = terminal(20, 4);
+    terminal.write(b"one\r\none two\r\nONE");
+
+    // From the newest output up, and around.
+    assert_eq!(go(&mut terminal, "one", None), (0, "ONE".to_string()));
+    let mut walk = |direction| go(&mut terminal, "one", Some(direction)).0;
+    assert_eq!(
+        [Direction::Older, Direction::Older, Direction::Older].map(&mut walk),
+        [1, 2, 0]
+    );
+    assert_eq!(
+        [Direction::Newer, Direction::Newer, Direction::Newer].map(&mut walk),
+        [2, 1, 0]
+    );
+
+    // A query that stops matching leaves nothing selected.
+    terminal.search().find("onex", None).unwrap();
+    assert_eq!(terminal.search().results().selected, None);
+    assert_eq!(terminal.selection().text(), None);
+}
+
+#[test]
+fn a_query_being_typed_stays_where_it_got_to() {
+    let mut terminal = terminal(20, 4);
+    terminal.write(b"pane pants\r\npan\r\npancake");
+    assert_eq!(go(&mut terminal, "pa", None).0, 0);
+    assert_eq!(go(&mut terminal, "pa", Some(Direction::Older)).0, 1);
+
+    // What is selected grows,
+    assert_eq!(go(&mut terminal, "pan", None).0, 1);
+    // moves up to the first match that can,
+    assert_eq!(go(&mut terminal, "pane", None), (0, "pane".to_string()));
+    // or along its own line.
+    assert_eq!(go(&mut terminal, "pant", None), (0, "pant".to_string()));
+}
+
+#[test]
+fn a_match_out_of_view_is_found_in_the_middle() {
+    let mut terminal = terminal(20, 10);
+    write_lines(&mut terminal, 50);
+    terminal.write(b"\r\nneedle\r\n");
+    write_lines(&mut terminal, 50);
+    let output_top = terminal.scrollbar().offset;
+
+    terminal.search().find("needle", None).unwrap();
+    assert_eq!(results(&mut terminal).viewport, [span(5, 0, 5, true)]);
+    assert_eq!(terminal.search().rows(), [50]);
+
+    // One that is in view does not move it.
+    terminal.scroll_to(42);
+    terminal.search().find("needle", None).unwrap();
+    assert_eq!(terminal.scrollbar().offset, 42);
+    terminal.scroll_to(u64::MAX >> 1);
+    assert_eq!(terminal.scrollbar().offset, output_top);
 }

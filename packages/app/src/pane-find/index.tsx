@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/icon-button-chrome";
 import { paneContentToolbarIconSize, ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { isImeComposingKeyboardEvent } from "@/utils/keyboard-ime";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { isFindShortcut, type FindShortcutPlatform } from "./find-shortcut";
@@ -221,10 +221,11 @@ export const PaneFind = forwardRef<PaneFindHandle, PaneFindProps>(function PaneF
     <View
       style={styles.widget}
       accessibilityLabel={t("paneFind.title")}
-      {...(isWeb
+      {...(usesDesktopPresentation
         ? {
             onKeyDown: (event: KeyboardEvent) => {
-              if (event.key === "Escape" && !isImeComposingKeyboardEvent(event.nativeEvent)) {
+              const { nativeEvent } = event;
+              if (nativeEvent.key === "Escape" && !isImeComposingKeyboardEvent(nativeEvent)) {
                 event.preventDefault();
                 event.stopPropagation();
                 onClose();

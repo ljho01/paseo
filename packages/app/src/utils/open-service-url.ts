@@ -1,4 +1,5 @@
-import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
+import { getDesktopHost } from "@/desktop/host";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import { shouldRouteWorkspaceUrlToProxiedBrowser } from "@/desktop/browser/proxy";
 import {
   loadAppSettingsFromStorage,
@@ -15,7 +16,7 @@ export interface OpenServiceUrlOptions {
 
 export async function openServiceUrl(url: string, options?: OpenServiceUrlOptions): Promise<void> {
   const openInApp = options?.openInApp;
-  if (!openInApp || !isElectronRuntime()) {
+  if (!openInApp || !hasBrowserTabs()) {
     await openExternalUrl(url);
     return;
   }

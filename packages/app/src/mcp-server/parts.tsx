@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/form-field";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
 import { useToast } from "@/contexts/toast-context";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import { copyToClipboard } from "@/utils/copy-to-clipboard";
 
 export const DEFAULT_PRESET: McpServerPermissionPreset = "read";
@@ -121,12 +122,12 @@ const styles = StyleSheet.create((theme) => ({
   },
   mono: {
     color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
   },
   large: {
     color: theme.colors.foreground,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.xl,
     letterSpacing: 1,
     textAlign: "center",

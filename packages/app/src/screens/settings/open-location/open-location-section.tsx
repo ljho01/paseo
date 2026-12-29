@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsSection, SettingsCard, SettingsSelect } from "@/components/settings";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import {
   useAppSettings,
   type OpenInSidePanePreferences,
@@ -83,7 +84,10 @@ function ServiceUrlRow() {
   );
 }
 
-/** Where things open: files, diffs, subagents, pull requests, and script URLs. Desktop only. */
+/**
+ * Where things open: files, diffs, subagents, pull requests, and script URLs. Desktop only. Script
+ * URLs have a choice only with the built-in browser.
+ */
 export function OpenLocationSection() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useAppSettings();
@@ -116,7 +120,7 @@ export function OpenLocationSection() {
           allowExplorer
           onDestinationChange={handleDestinationChange}
         />
-        <ServiceUrlRow />
+        {hasBrowserTabs() ? <ServiceUrlRow /> : null}
       </SettingsCard>
     </SettingsSection>
   );

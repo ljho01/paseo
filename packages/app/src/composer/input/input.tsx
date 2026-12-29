@@ -1,7 +1,10 @@
 import {
+  getTopOverlayLayer,
+  hasFocusManagingOverlay,
   supportsConfigurableComposerSendKeys,
   useHardwareKeyboardPresent,
   useKeyboardFocusSurface,
+  useKeyboardFocusSurfaceWithin,
   useShortcutKeys,
 } from "@/keyboard";
 import type { SendShortcut } from "@/hooks/use-settings";
@@ -27,6 +30,8 @@ import {
 } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
+import { useCurrentOverlayLayer } from "@/lib/overlay-root";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import type { Theme } from "@/styles/theme";
 import {
   controlSizingForLayout,
@@ -71,6 +76,7 @@ import { isRasterImageFile } from "@/attachments/file-types";
 import type { ComposerAttachment } from "@/attachments/types";
 import type { ImageAttachment, MessagePayload, TextReplacement } from "@/composer/types";
 import { focusWithRetries } from "@/utils/web-focus";
+import { hasFocusedView } from "@/keyboard/native-focus";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Shortcut } from "@/components/ui/shortcut";
 import {
@@ -83,7 +89,7 @@ import { useIosHardwareKeyboardSubmit } from "@/hooks/use-ios-hardware-keyboard-
 import { formatShortcut, type ShortcutKey } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { getIsElectron, isWeb } from "@/constants/platform";
-import { composerMinInputHeight } from "@/constants/presentation";
+import { composerMinInputHeight, usesDesktopPresentation } from "@/constants/presentation";
 import { supportsTouchHaptics } from "@/constants/touch-timing";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
@@ -102,7 +108,7 @@ import {
   type PromptSelection,
   type PromptTokenizer,
 } from "@/rich-text";
-import { renderPromptToken } from "@/composer/token-pill";
+import { promptTokenPill, renderPromptToken } from "@/composer/token-pill";
 import { composerLineHeight } from "@/composer/line-height";
 import {
   resolveSendTooltipLabel,
@@ -532,13 +538,17 @@ function useComposerPaste(args: ComposerPasteArgs): (paste: PromptPaste) => stri
     [disabled, isConnected, isDictating, isRealtimeVoiceForCurrentAgent, onAddImages],
   );
 
+  const isInputBlocked = disabled || isDictating || isRealtimeVoiceForCurrentAgent;
+  // A phone reads local files itself, so they arrive whatever the composer's state. On a
+  // desktop they follow the rules for images.
+  const takesLocalFiles = !usesDesktopPresentation || (isConnected && !isInputBlocked);
+
   return useCallback(
     (paste: PromptPaste): string | null => {
       const { blobs, localFiles } = splitPastedFiles(paste.files);
-      // The platform reads local files itself, so they arrive whatever the composer's state.
-      if (localFiles.length > 0) onPasteImages?.(localFiles);
+      if (localFiles.length > 0 && takesLocalFiles) onPasteImages?.(localFiles);
 
-      if (disabled || isDictating || isRealtimeVoiceForCurrentAgent) return paste.text;
+      if (isInputBlocked) return paste.text;
 
       const imageFiles = collectImageFiles(blobs);
       const otherFiles = blobs.filter((file) => !isRasterImageFile(file));
@@ -568,27 +578,36 @@ function useComposerPaste(args: ComposerPasteArgs): (paste: PromptPaste) => stri
       return didPasteFiles ? null : paste.text || null;
     },
     [
-      disabled,
       isConnected,
-      isDictating,
-      isRealtimeVoiceForCurrentAgent,
+      isInputBlocked,
       isSubmitLoading,
       onAddImages,
       onPasteFiles,
       onPasteImages,
+      takesLocalFiles,
     ],
   );
 }
 
-function useAutoFocusOnWebEffect(
+/** Whether no control has focus, so taking it takes it from nothing. */
+function isFocusUnclaimed(): boolean {
+  return isWeb ? document.activeElement === document.body : !hasFocusedView();
+}
+
+function useAutoFocusOnDesktopEffect(
   textInputRef: React.MutableRefObject<PromptEditorHandle | null>,
   autoFocus: boolean,
   autoFocusKey: string | undefined,
 ): void {
+  const overlayLayer = useCurrentOverlayLayer();
   useEffect(() => {
-    if (!isWeb || !autoFocus) return;
+    if (!usesDesktopPresentation || !autoFocus) return;
     return focusWithRetries({
-      focus: () => textInputRef.current?.focus(),
+      focus: () => {
+        // A dialog over the composer keeps focus. A browser gives it back to the dialog at once.
+        const isCovered = hasFocusManagingOverlay() && getTopOverlayLayer() > overlayLayer;
+        if (isWeb || !isCovered) textInputRef.current?.focus();
+      },
       isFocused: () => textInputRef.current?.isFocused() ?? false,
       deferInitialAttempt: true,
     });
@@ -606,7 +625,7 @@ function MessageInputAutoFocus({
   textInputRef: React.MutableRefObject<PromptEditorHandle | null>;
 }) {
   const { isPaneFocused } = useComposerKeyboardScope();
-  useAutoFocusOnWebEffect(textInputRef, enabled && isPaneFocused, autoFocusKey);
+  useAutoFocusOnDesktopEffect(textInputRef, enabled && isPaneFocused, autoFocusKey);
   return null;
 }
 
@@ -681,11 +700,13 @@ function MessageInputOverlay({
   return null;
 }
 
-const uiPromptAppearance = (theme: Theme): { appearance: PromptEditorAppearance } => ({
+const uiPromptAppearance = (theme: Theme) => ({
   appearance: promptAppearance(theme, theme.fontFamily.ui),
+  tokenPill: promptTokenPill(theme),
 });
-const monoPromptAppearance = (theme: Theme): { appearance: PromptEditorAppearance } => ({
-  appearance: promptAppearance(theme, theme.fontFamily.mono),
+const monoPromptAppearance = (theme: Theme) => ({
+  appearance: promptAppearance(theme, unmarkedMonoFont(theme)),
+  tokenPill: promptTokenPill(theme),
 });
 
 function promptAppearance(theme: Theme, fontFamily: string): PromptEditorAppearance {
@@ -1069,9 +1090,10 @@ function sendMessageImpl(ctx: SendMessageContext): void {
   }
   ctx.exitFullscreen();
   ctx.onSubmit({
-    text: trimmed,
+    text: ctx.value,
     attachments: ctx.attachments,
     cwd: ctx.cwd,
+    manual: true,
     forceSend: ctx.isAgentRunning || undefined,
   });
 }
@@ -1081,7 +1103,6 @@ interface QueueMessageContext {
   attachments: ComposerAttachment[];
   cwd: string;
   onQueue: ((payload: MessagePayload) => void) | undefined;
-  replaceText: (text: string) => void;
   exitFullscreen: () => void;
 }
 
@@ -1090,8 +1111,8 @@ function queueMessageImpl(ctx: QueueMessageContext): void {
   const trimmed = ctx.value.trim();
   if (!trimmed && ctx.attachments.length === 0) return;
   ctx.exitFullscreen();
-  ctx.onQueue({ text: trimmed, attachments: ctx.attachments, cwd: ctx.cwd });
-  ctx.replaceText("");
+  // As for Send, the submit path owns clearing and restoring the draft.
+  ctx.onQueue({ text: ctx.value, attachments: ctx.attachments, cwd: ctx.cwd, manual: true });
 }
 
 function computeIsRealtimeVoiceForAgent(
@@ -1355,6 +1376,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
     const [hasLiveText, setHasLiveText] = useState(initialHasLiveText);
     const hasLiveTextRef = useRef(initialHasLiveText);
     const rootRef = useRef<View | null>(null);
+    useKeyboardFocusSurfaceWithin("message-input", rootRef);
     const inputWrapperRef = useRef<View | null>(null);
     const textInputRef = useRef<PromptEditorHandle | null>(null);
     const isInputFocusedRef = useRef(false);
@@ -1670,9 +1692,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
     useLayoutEffect(() => {
       if (showDictationOverlay || !paneFocusedRef.current || !focusIntentRef.current) return;
-      if (!isWeb || !hasFinePointer()) return;
-      // Hiding the editor can leave focus on the document. Respect any new focus target.
-      if (document.activeElement === document.body) {
+      if (!usesDesktopPresentation || !hasFinePointer()) return;
+      // Hiding the editor can leave focus nowhere. Respect any new focus target.
+      if (isFocusUnclaimed()) {
         textInputRef.current?.focus();
       } else if (!isInputFocusedRef.current) {
         focusIntentRef.current = false;
@@ -1831,10 +1853,9 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
           attachments,
           cwd,
           onQueue,
-          replaceText,
           exitFullscreen,
         }),
-      [attachments, cwd, onQueue, replaceText, exitFullscreen],
+      [attachments, cwd, onQueue, exitFullscreen],
     );
 
     const handleDefaultSendAction = useCallback(() => {
@@ -2457,7 +2478,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     paddingTop: COMPOSER_PADDING_TOP,
     paddingBottom: COMPOSER_PADDING_BOTTOM,
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
-    ...(isWeb
+    ...(usesDesktopPresentation
       ? {
           transitionProperty: "border-color",
           transitionDuration: "200ms",
@@ -2502,11 +2523,11 @@ const styles = StyleSheet.create((theme: Theme) => ({
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.content,
     fontWeight: theme.fontWeight.normal,
-    // Native leaves the font's own line box, as the editor does.
-    lineHeight: isWeb ? composerLineHeight(theme) : undefined,
+    // iOS and Android leave the font's own line box, as the editor does.
+    lineHeight: usesDesktopPresentation ? composerLineHeight(theme) : undefined,
   },
   readOnlyTextMonospace: {
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
   },
   hiddenToolbar: { display: "none" },
   // The row keeps a full touch target's height; its disc-sized controls centre in it.

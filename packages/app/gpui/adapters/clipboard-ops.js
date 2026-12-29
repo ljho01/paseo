@@ -6,6 +6,11 @@ export function createClipboard(clipboard) {
     return true;
   }
 
+  async function setRichAsync(plain, html) {
+    await clipboard.setRich(plain, html);
+    return true;
+  }
+
   async function hasStringAsync() {
     return (await getStringAsync()).length > 0;
   }
@@ -33,6 +38,7 @@ export function createClipboard(clipboard) {
   return {
     getStringAsync,
     setStringAsync,
+    setRichAsync,
     hasStringAsync,
     hasImageAsync,
     getImageAsync,

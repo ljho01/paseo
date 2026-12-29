@@ -16,6 +16,7 @@ import {
   buildPaseoToolDetailSections,
   type PaseoToolDetailSection,
 } from "@getpaseo/protocol/paseo-tool-presentation/index";
+import { withoutFinalLineBreak } from "@/utils/final-line-break";
 import { buildLineDiff, parseUnifiedDiff, type DiffLine } from "@/utils/tool-call-parsers";
 import { useHighlightedDiffLines } from "@/utils/diff-highlight";
 import { hasMeaningfulToolCallDetail } from "@/utils/tool-call-detail-state";
@@ -198,7 +199,7 @@ function ShellDetailSection({ command, output, ds }: ShellDetailProps) {
               <Text selectable style={styles.scrollText}>
                 <Text style={styles.shellPrompt}>$ </Text>
                 {normalizedCommand}
-                {hasOutput ? `\n\n${commandOutput}` : ""}
+                {hasOutput ? `\n\n${withoutFinalLineBreak(commandOutput)}` : ""}
               </Text>
             </View>
           </ScrollView>
@@ -261,7 +262,7 @@ function ScrollableTextSection({
           <HighlightedLines lines={keyedLines} startLine={startLine} />
         ) : (
           <Text selectable style={styles.scrollText} dataSet={CODE_SURFACE_DATASET}>
-            {content}
+            {withoutFinalLineBreak(content)}
           </Text>
         )}
       </ScrollView>
@@ -289,7 +290,7 @@ function FetchDetailSection({ url, result, ds }: FetchDetailProps) {
       >
         <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
           <Text selectable style={styles.scrollText} dataSet={CODE_SURFACE_DATASET}>
-            {result ? `${url}\n\n${result}` : url}
+            {result ? `${url}\n\n${withoutFinalLineBreak(result)}` : url}
           </Text>
         </ScrollView>
       </DetailSectionBody>
@@ -308,7 +309,7 @@ function ScrollablePlainTextSection({ text, ds }: { text: string; ds: DetailStyl
         showsVerticalScrollIndicator
       >
         <Text selectable style={styles.plainText}>
-          {text}
+          {withoutFinalLineBreak(text)}
         </Text>
       </DetailSectionBody>
     </View>
@@ -337,7 +338,7 @@ function buildSearchSections(detail: SearchDetail, ds: DetailStyles): ReactNode[
         >
           <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
             <Text selectable style={styles.scrollText} dataSet={CODE_SURFACE_DATASET}>
-              {detail.content}
+              {withoutFinalLineBreak(detail.content)}
             </Text>
           </ScrollView>
         </DetailSectionBody>
@@ -430,7 +431,7 @@ function buildUnknownSections(detail: UnknownDetail, ds: DetailStyles, t: TFunct
           showsHorizontalScrollIndicator={true}
         >
           <Text selectable style={styles.scrollText} dataSet={CODE_SURFACE_DATASET}>
-            {value}
+            {withoutFinalLineBreak(value)}
           </Text>
         </ScrollView>
       </View>,
@@ -550,7 +551,7 @@ function ErrorSection({ errorText, ds }: { errorText: string; ds: DetailStyles }
           style={[styles.scrollText, styles.errorText]}
           dataSet={CODE_SURFACE_DATASET}
         >
-          {errorText}
+          {withoutFinalLineBreak(errorText)}
         </Text>
       </ScrollView>
     </View>

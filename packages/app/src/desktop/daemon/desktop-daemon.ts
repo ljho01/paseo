@@ -1,6 +1,6 @@
 import { i18n } from "@/i18n/i18next";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
+import { getDesktopHost } from "@/desktop/host";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
 import type { AgentSkillSelection } from "@getpaseo/protocol/messages";
 
@@ -182,7 +182,7 @@ function parseDesktopUpdaterDiagnostics(raw: unknown): DesktopUpdaterDiagnostics
 }
 
 export function shouldUseDesktopDaemon(): boolean {
-  return isElectronRuntime();
+  return getDesktopHost() !== null;
 }
 
 export async function getDesktopDaemonStatus(): Promise<DesktopDaemonStatus> {
@@ -191,6 +191,19 @@ export async function getDesktopDaemonStatus(): Promise<DesktopDaemonStatus> {
 
 export async function startDesktopDaemon(): Promise<DesktopDaemonStatus> {
   return parseDesktopDaemonStatus(await invokeDesktopCommand("start_desktop_daemon"));
+}
+
+/**
+ * Replaces a daemon that another app launched with the one this app carries. Only the GPUI app
+ * asks: Electron replaces any daemon a desktop app launched when it starts.
+ */
+export async function replaceDesktopDaemon(confirmed: {
+  pid: number;
+  startedAt: string;
+}): Promise<DesktopDaemonStatus> {
+  return parseDesktopDaemonStatus(
+    await invokeDesktopCommand("start_desktop_daemon", { replace: confirmed }),
+  );
 }
 
 export async function stopDesktopDaemon(

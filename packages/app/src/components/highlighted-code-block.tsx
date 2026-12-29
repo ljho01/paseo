@@ -9,7 +9,7 @@ import {
   blockCopyRoom,
 } from "@/components/markdown/block-copy-button";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 import { SPACING } from "@/styles/theme";
 import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
@@ -170,7 +170,7 @@ interface SplitStyles {
 
 const CONTAINER_BASE: ViewStyle = { position: "relative" };
 const COPY_GLYPH_INSET = blockCopyGlyphInset({ spacing: SPACING });
-const WEB_SELECTABLE: TextStyle = isWeb ? ({ userSelect: "text" } as TextStyle) : {};
+const SELECTABLE: TextStyle = usesDesktopPresentation ? { userSelect: "text" } : {};
 
 function splitFenceStyle(
   inheritedStyles: TextStyle,
@@ -178,7 +178,7 @@ function splitFenceStyle(
   compact: boolean,
 ): SplitStyles {
   const { fontFamily, fontSize, color, ...box } = textStyle;
-  const textOnly: TextStyle = { ...WEB_SELECTABLE };
+  const textOnly: TextStyle = { ...SELECTABLE };
   if (fontFamily !== undefined) textOnly.fontFamily = fontFamily;
   if (fontSize !== undefined) textOnly.fontSize = fontSize;
   if (fontSize !== undefined) textOnly.lineHeight = Math.round(fontSize * 1.45);

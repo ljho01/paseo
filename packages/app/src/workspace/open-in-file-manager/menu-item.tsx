@@ -4,7 +4,6 @@ import FolderOpen from "lucide-react-native/icons/folder-open";
 import { withUnistyles } from "react-native-unistyles";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ContextMenuItem } from "@/components/ui/context-menu";
-import { getIsElectron } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import type { Theme } from "@/styles/theme";
@@ -33,7 +32,6 @@ export function OpenInFileManagerMenuItem({
 }: OpenInFileManagerMenuItemProps) {
   const { t } = useTranslation();
   const toast = useToast();
-  const isElectron = getIsElectron();
   const isLocalDaemon = useIsLocalDaemon(serverId ?? "");
   const workspacePath = path?.trim() ?? "";
   const { targets } = useDesktopOpenTargets({
@@ -52,7 +50,7 @@ export function OpenInFileManagerMenuItem({
     });
   }, [fileManagerTarget, t, toast, workspacePath]);
 
-  if (!isElectron || !fileManagerTarget || workspacePath.length === 0) {
+  if (!fileManagerTarget || workspacePath.length === 0) {
     return null;
   }
 

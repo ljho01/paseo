@@ -1,7 +1,8 @@
 import React from "react";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { isWeb } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
 import type { KeyedLine, KeyedToken } from "@/utils/highlight-cache";
@@ -19,9 +20,16 @@ interface HighlightedLinesProps {
   startLine?: number;
 }
 
+// In a browser an empty text has no height. React Native gives it a line's.
+const collapsesEmptyText = isNative && usesDesktopPresentation;
+
 function ContentLine({ line }: { line: KeyedLine }) {
+  const isCollapsed =
+    collapsesEmptyText &&
+    line.tokens.length > 0 &&
+    line.tokens.every(({ token }) => token.text === "");
   return (
-    <Text selectable style={styles.lineText}>
+    <Text selectable style={[styles.lineText, isCollapsed && styles.collapsedText]}>
       {line.tokens.length === 0
         ? ZERO_WIDTH
         : line.tokens.map(({ key, token }: KeyedToken) => (
@@ -101,4 +109,5 @@ const styles = StyleSheet.create((theme) => ({
         }
       : null),
   },
+  collapsedText: { height: 0 },
 }));

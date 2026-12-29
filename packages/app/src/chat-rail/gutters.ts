@@ -28,3 +28,18 @@ export function resolveChatColumnGutters(input: {
       : input.gutter;
   return { paddingLeft, paddingRight };
 }
+
+/** `resolveChatColumnGutters` for a renderer without CSS `clamp`, from the measured pane width. */
+export function resolveMeasuredChatColumnGutters(input: {
+  gutter: number;
+  outlineInset: number;
+  contentMaxWidth: number | undefined;
+  paneWidth: number;
+}): { paddingLeft: number; paddingRight: number } {
+  const paddingLeft = input.gutter + input.outlineInset;
+  if (input.outlineInset <= 0 || input.contentMaxWidth === undefined) {
+    return { paddingLeft, paddingRight: input.gutter };
+  }
+  const slack = input.paneWidth - paddingLeft - input.contentMaxWidth;
+  return { paddingLeft, paddingRight: Math.max(input.gutter, Math.min(slack, paddingLeft)) };
+}

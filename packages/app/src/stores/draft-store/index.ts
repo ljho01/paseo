@@ -121,6 +121,12 @@ export function flushDraftPersistStorage(): Promise<void> {
   return draftPersistStorage?.flush() ?? Promise.resolve();
 }
 
+/** Saves every draft with the text typed last, for an app that ends or loads again. */
+export function saveDraftsNow(): Promise<void> {
+  for (const publication of stagedDraftText.values()) publication.flush();
+  return flushDraftPersistStorage();
+}
+
 function createDraftRecord(input: {
   draft: DraftInput;
   lifecycle: DraftLifecycleState;

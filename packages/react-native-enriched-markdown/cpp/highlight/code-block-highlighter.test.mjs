@@ -47,6 +47,24 @@ test('turns the triplets the module answers with into named spans', async () => 
   assert.equal(await highlighter.highlightOffThread('x', 'kotlin'), null);
 });
 
+test('encodes tokens for the desktop view the way it reads them', async () => {
+  const { codeTokensKey, encodeCodeTokens } = await import('../../lib/module/codeTokens.js');
+
+  // desktop/src/layout.rs reads the same two cases.
+  assert.equal(codeTokensKey('let \u{1f600} = 12\n\ud55c\uae00'), '14:6b309b1b');
+  assert.equal(
+    encodeCodeTokens([
+      { text: 'let', role: 'keyword' },
+      { text: ' \u{1f600}', role: null },
+      { text: ' = ', role: 'unknown to the view' },
+      { text: '1', role: 'number' },
+      { text: '2', role: 'number' },
+      { text: '\n', role: null },
+    ]),
+    '3B6A2E',
+  );
+});
+
 const DRIVER = `
 #include "CodeBlockHighlighter.hpp"
 #include <cstdio>

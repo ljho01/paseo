@@ -15,14 +15,14 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { RetainedPanel } from "@/components/retained-panel";
 import { Button } from "@/components/ui/button";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useAppSettings } from "@/hooks/use-settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { formatFileSize } from "@/utils/format-file-size";
 import type { Theme } from "@/styles/theme";
 import { FilePanelLoading } from "../loading";
 import type { FileConflictAlertState } from "./conflict-alert";
-import { FileEditorModel, getFileConflictCallout } from "./editor/model";
+import { FileEditorModel, getFileConflictCallout, type FileEditorText } from "./editor/model";
 import { FileEditorView } from "./editor/view";
 import { selectSourcePresentation } from "./readonly/presentation";
 import { FileSourceView } from "./readonly/view";
@@ -39,7 +39,10 @@ const sourceAppearance = (theme: Theme) => ({
     foregroundMuted: theme.colors.foregroundMuted,
     border: theme.colors.border,
     selection: theme.colors.terminal.selectionBackground,
+    focusRing: theme.colors.ring,
+    scrollbar: theme.colors.foregroundExtraMuted,
     monoFont: theme.fontFamily.mono,
+    uiFont: theme.fontFamily.ui,
     codeFontSize: theme.fontSize.code,
     syntax: theme.colors.syntax,
   },
@@ -68,14 +71,14 @@ type TextFilePanelProps = BuiltinFilePanelProps & {
  * the panel passes one, its Preview. Both views show the one read of the file and, while editing, the one editor buffer, so switching
  * between them neither re-reads nor loses edits. Each view stays mounted once shown, so switching
  * back also returns to where it was scrolled. The exception is the HTML Preview on iOS: iOS
- * replaces the WebView of a hidden view, so the page loads again from the top. Edits files up to 1 MiB on web; shows larger files
- * and every file on native read-only, and refuses files above the display budget before reading.
+ * replaces the WebView of a hidden view, so the page loads again from the top. Edits files up to 1 MiB on web and desktop; shows larger files
+ * and every file on phones read-only, and refuses files above the display budget before reading.
  */
 export function TextFilePanel(props: TextFilePanelProps) {
   const size = props.file.size;
   const presentation = selectSourcePresentation({ size });
   if (presentation === "unsupported") return <TooLargeTextFile size={size} />;
-  if (isWeb && size <= MAX_EDITABLE_BYTES) return <EditableTextFile {...props} />;
+  if (usesDesktopPresentation && size <= MAX_EDITABLE_BYTES) return <EditableTextFile {...props} />;
   return <ReadonlyTextFile {...props} presentation={presentation} />;
 }
 
@@ -238,7 +241,7 @@ function EditableTextFile({
     <View style={styles.container}>
       <TextFileToolbar
         size={file.size}
-        lineCount={snapshot.content.split("\n").length}
+        lineCount={snapshot.text.lineCount}
         view={Preview ? view : undefined}
         onViewChange={Preview ? setView : undefined}
         editorStatus={snapshot.status}
@@ -250,7 +253,7 @@ function EditableTextFile({
         <RetainedPreview
           active={showPreview}
           preview={Preview}
-          text={snapshot.content}
+          text={snapshot.text}
           params={params}
           workspaceId={workspaceId}
           host={host}
@@ -297,10 +300,14 @@ function RetainedPreview({
   params,
   workspaceId,
   host,
-}: TextFilePreviewProps & { active: boolean; preview: ComponentType<TextFilePreviewProps> }) {
+}: Omit<TextFilePreviewProps, "text"> & {
+  active: boolean;
+  preview: ComponentType<TextFilePreviewProps>;
+  text: string | FileEditorText;
+}) {
   const [shownText, setShownText] = useState(text);
   if (active && shownText !== text) setShownText(text);
-  const previewText = active ? text : shownText;
+  const previewText = (active ? text : shownText).toString();
   const preview = useMemo(
     () => <Preview text={previewText} params={params} workspaceId={workspaceId} host={host} />,
     [Preview, previewText, params, workspaceId, host],

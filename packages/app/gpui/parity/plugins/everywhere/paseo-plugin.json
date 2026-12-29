@@ -1,0 +1,6 @@
+{
+  "id": "everywhere",
+  "name": "Everywhere",
+  "description": "Contributes to every place a plugin can reach, with every component and hook of the SDK.",
+  "requirements": { "paseo": ">=0.8.0" }
+}

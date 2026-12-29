@@ -6,6 +6,8 @@ import {
   useOverlayRegistration,
   type KeyboardInputEvent,
 } from "@/keyboard";
+import { isPressableFocused } from "@/keyboard/native-focus";
+import { backdropFocusProps } from "@/components/ui/backdrop-focus";
 import { Modal } from "@/components/ui/modal";
 import equal from "fast-deep-equal";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
@@ -79,6 +81,7 @@ import {
   type EditingTextInputHandle,
 } from "@/components/ui/text-input";
 import { Button } from "@/components/ui/button";
+import { placedLayoutSize } from "@/components/ui/anchor";
 import { getScrollOffsetToRevealItem } from "@/components/ui/scroll-reveal";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { SegmentedControl, type SegmentedControlOption } from "@/components/ui/segmented-control";
@@ -88,7 +91,7 @@ import { FloatingButton } from "@/components/ui/floating-action-button";
 import { SearchField } from "@/components/ui/search-field";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
-import { usesCompactBottomSheet } from "@/constants/presentation";
+import { usesCompactBottomSheet, usesDesktopPresentation } from "@/constants/presentation";
 import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { useProjects } from "@/hooks/use-projects";
 import { useTimeAgo } from "@/hooks/use-time-ago";
@@ -514,7 +517,10 @@ function useCommandCenterCloseFocusRestore(open: boolean) {
     if (!element) return;
     return focusWithRetries({
       focus: () => element.focus(),
-      isFocused: () => typeof document !== "undefined" && document.activeElement === element,
+      isFocused: () =>
+        "isFocused" in element
+          ? element.isFocused()
+          : typeof document !== "undefined" && document.activeElement === element,
       onTimeout: () => actionRegistry.dispatch("paseo/message-input.focus"),
     });
   }, [actionRegistry, open]);
@@ -1160,7 +1166,7 @@ function PlainResultRow({ result, height, onSelect }: ResultRowProps) {
       accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityState}
       aria-pressed={isWeb ? choice?.selected : undefined}
-      tabIndex={isWeb ? -1 : undefined}
+      tabIndex={usesDesktopPresentation ? -1 : undefined}
       testID={testID}
     >
       {(state) => {
@@ -1237,7 +1243,7 @@ function ArchivedRowFrame({
         loading={unarchiving}
         onPress={onUnarchive}
         accessibilityLabel={unarchiveAriaLabel}
-        tabIndex={isWeb ? -1 : undefined}
+        tabIndex={usesDesktopPresentation ? -1 : undefined}
         style={styles.unarchiveButton}
         testID={unarchiveTestID}
       >
@@ -1257,7 +1263,7 @@ function ArchivedRowFrame({
       onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      tabIndex={isWeb ? -1 : undefined}
+      tabIndex={usesDesktopPresentation ? -1 : undefined}
       testID={rowTestID}
       contentStyle={styles.pressRowMain}
       actions={unarchiveButton}
@@ -1927,7 +1933,7 @@ function CommandCenterOpen({
 
   const handleListLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      interaction.layout(event.nativeEvent.layout.height);
+      interaction.layout(placedLayoutSize(event).height);
     },
     [interaction],
   );
@@ -2024,7 +2030,7 @@ function CommandCenterOpen({
     onEndReachedThreshold: 0.5,
     onScrollBeginDrag: interaction.beginManualScroll,
     onTouchStart: interaction.beginManualScroll,
-    ...(isWeb
+    ...(usesDesktopPresentation
       ? {
           onWheel: interaction.beginManualScroll,
           onMouseDown: interaction.beginManualScroll,
@@ -2037,6 +2043,7 @@ function CommandCenterOpen({
     (event: KeyboardInputEvent) => {
       // Only let the sub-list Back button handle Enter natively when reached via Tab; result rows
       // also use role="button", and Enter must always confirm the highlighted activeId row.
+      if (event.key === "Enter" && isPressableFocused()) return false;
       if (
         isWeb &&
         event.key === "Enter" &&
@@ -2173,13 +2180,13 @@ function CommandCenterOpen({
       >
         <ActionScope activation={overlayHandle.actionScope}>
           <View style={styles.overlay}>
-            <Pressable style={styles.backdrop} onPress={state.close} />
+            <Pressable {...backdropFocusProps} style={styles.backdrop} onPress={state.close} />
             <View
               ref={overlayHandle.ref}
               testID="command-center-panel"
-              tabIndex={isWeb ? -1 : undefined}
+              tabIndex={usesDesktopPresentation ? -1 : undefined}
               style={styles.panel}
-              onPointerMove={isWeb ? interaction.pointerMoved : undefined}
+              onPointerMove={usesDesktopPresentation ? interaction.pointerMoved : undefined}
             >
               <CommandCenterSearchHeader
                 inputRef={inputRef}

@@ -5,6 +5,7 @@ import {
 } from "@/components/markdown/occurrence-context";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { Theme } from "@/styles/theme";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -99,7 +100,11 @@ function PlanCardContent({
       </Pressable>
       {expanded ? (
         <View style={styles.body}>
-          {description ? <Text style={styles.description}>{description}</Text> : null}
+          {description ? (
+            <Text selectable={usesDesktopPresentation} style={styles.description}>
+              {description}
+            </Text>
+          ) : null}
           <MarkdownOccurrenceContext.Provider value={occurrenceValue}>
             <MarkdownRenderer text={text} />
           </MarkdownOccurrenceContext.Provider>

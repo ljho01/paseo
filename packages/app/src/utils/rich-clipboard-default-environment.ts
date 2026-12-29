@@ -24,7 +24,12 @@ function getWebRichClipboardWriter(): RichClipboardWriter | null {
     supportsHtml: () =>
       typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("text/html"),
     write: async (data) => {
-      await navigator.clipboard.write([new ClipboardItem(data)]);
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([data["text/plain"]], { type: "text/plain" }),
+          "text/html": new Blob([data["text/html"]], { type: "text/html" }),
+        }),
+      ]);
     },
   };
 }

@@ -32,6 +32,9 @@ public class EnrichedMarkdownTextManagerDelegate<T extends View, U extends BaseV
       case "markdownStyle":
         mViewManager.setMarkdownStyle(view, (ReadableMap) value);
         break;
+      case "desktop":
+        mViewManager.setDesktop(view, value == null ? null : (String) value);
+        break;
       case "enableImagePress":
         mViewManager.setEnableImagePress(view, value == null ? false : (boolean) value);
         break;

@@ -3608,6 +3608,7 @@ class EnrichedMarkdownProps final : public ViewProps {
 
   std::string markdown{};
   EnrichedMarkdownMarkdownStyleStruct markdownStyle{};
+  std::string desktop{};
   bool enableImagePress{false};
   bool enableTaskListItemToggle{true};
   bool enableCodeBlockPress{false};
@@ -8208,6 +8209,7 @@ class EnrichedMarkdownTextProps final : public ViewProps {
 
   std::string markdown{};
   EnrichedMarkdownTextMarkdownStyleStruct markdownStyle{};
+  std::string desktop{};
   bool enableImagePress{false};
   bool enableTaskListItemToggle{true};
   bool enableCodeBlockPress{false};

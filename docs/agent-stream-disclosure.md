@@ -60,6 +60,24 @@ scroll offset it was taken at, because the browser clamps `scrollTop` when a col
 content past the offset, before the reconcile reads it. Restoring from the clamped offset would
 apply the shrink twice.
 
+## GPUI
+
+The GPUI desktop client uses the same LegendList and the same hold as [native](#native), in a list of
+its own (`strategy-gpui.tsx`), because a pointer scrolls it: there is no drag to detach at and no
+gesture end to resume at. It behaves as the web list does. Any scroll up detaches, by wheel,
+trackpad, scrollbar or key, and arriving within 1 px of the end resumes.
+
+The scroll view owns that decision, not JavaScript. Its `repinToEnd` prop releases and takes the end
+pin in the event that moves it, so a fast reply cannot pull the reader back in the time an event
+needs to reach JavaScript. `follow-output.ts` mirrors the pin from scroll events and must never be
+the only thing that ends or resumes following.
+
+A row outside the draw distance has only an estimated height, so a jump to a message
+(`use-scroll-to-message.gpui.ts`) scrolls to the estimate, waits for the row to mount, and corrects
+until its measured top holds still.
+
+Rows that change size above keep the row being read in place, as on web, not the first row in view.
+
 ## Native
 
 On compact layouts, tool calls and tool-call groups open a sheet instead of expanding, so they do

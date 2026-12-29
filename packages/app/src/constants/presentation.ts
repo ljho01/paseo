@@ -2,6 +2,11 @@ import { FONT_SIZE } from "@/styles/theme";
 import { isNative, isWeb } from "./platform";
 
 export interface PresentationCapabilities {
+  /**
+   * Mouse-and-keyboard presentation: popovers instead of sheets, focus on open, hover, dense rows.
+   * Use this where `isWeb` would only mean "not a phone", and a named capability below when one fits.
+   */
+  usesDesktopPresentation: boolean;
   /** Wide sidebar rows rename in place instead of opening a rename modal. */
   allowsInlineWorkspaceRename: boolean;
   /** Compact screens present bottom sheets (`SheetFlatList` / Gorhom modal) instead of dialogs. */
@@ -29,6 +34,7 @@ export function resolvePresentationCapabilities(input: {
   isWeb: boolean;
 }): PresentationCapabilities {
   return {
+    usesDesktopPresentation: input.isWeb,
     allowsInlineWorkspaceRename: input.isWeb,
     usesCompactBottomSheet: input.isNative,
     usesDesktopPopoverSpacing: input.isWeb,
@@ -44,6 +50,7 @@ export function resolvePresentationCapabilities(input: {
 
 const CAPABILITIES = resolvePresentationCapabilities({ isNative, isWeb });
 
+export const usesDesktopPresentation = CAPABILITIES.usesDesktopPresentation;
 export const allowsInlineWorkspaceRename = CAPABILITIES.allowsInlineWorkspaceRename;
 export const usesCompactBottomSheet = CAPABILITIES.usesCompactBottomSheet;
 export const usesDesktopPopoverSpacing = CAPABILITIES.usesDesktopPopoverSpacing;

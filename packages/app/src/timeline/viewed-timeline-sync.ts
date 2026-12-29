@@ -35,6 +35,7 @@ import {
 } from "./session-stream-reducers";
 import { isTimelineResumeSnapshotAuthoritative } from "./timeline-sync-plan";
 import type { AfterPaintScheduler } from "@/utils/after-paint-scheduler";
+import { onMemoryWarning } from "@/utils/memory-warning";
 import { flushHeadToTail, replaceWithCanonicalStream } from "@/types/stream";
 import type { TurnLivenessTransition } from "./turn-liveness";
 
@@ -613,6 +614,8 @@ export interface ViewedTimelineMembership extends ViewedTimelineSync {
   shownAgentIds(): string[];
   /** Re-reads `isArchived` for the opened chats, after the active list changed. */
   archiveChanged(): void;
+  /** Ends the residency of every hidden chat that nothing is using. */
+  releaseHidden(): void;
 }
 
 export type ViewedTimelineOwnerPorts = Omit<
@@ -690,6 +693,7 @@ export function createViewedTimelineOwner(input: {
   replaceDemandedAgentIds: (agentIds: string[]) => void;
   applyTurnLiveness: (agentId: string, transitions: readonly TurnLivenessTransition[]) => void;
   ports: ViewedTimelineOwnerPorts;
+  onMemoryWarning?: typeof onMemoryWarning;
 }): ViewedTimelineOwner {
   const forcedTailReplacements = new Set<string>();
   const isArchived = (agentId: string) =>
@@ -775,6 +779,12 @@ export function createViewedTimelineOwner(input: {
     observedSession = session;
     if (changed) sync.archiveChanged();
   });
+  // Hidden workspaces unmount on the same warning, and a mounted chat is still in use.
+  let releaseHiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopObservingMemory = (input.onMemoryWarning ?? onMemoryWarning)(() => {
+    clearTimeout(releaseHiddenTimer);
+    releaseHiddenTimer = setTimeout(() => sync.releaseHidden(), 1000);
+  });
   return {
     ...sync,
     applyTimelineResponse(receivedPayload, options) {
@@ -824,6 +834,8 @@ export function createViewedTimelineOwner(input: {
       // The next owner over this session, as after a connection switch, releases in this order.
       useSessionStore.getState().rememberShownAgentTimelines(input.serverId, sync.shownAgentIds());
       stopObservingArchive();
+      stopObservingMemory();
+      clearTimeout(releaseHiddenTimer);
       streamQueue.dispose({ flush: true });
       sync.dispose();
     },
@@ -1023,14 +1035,14 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     withoutHistory.delete(agentId);
   };
 
-  const endHiddenResidencies = (visible: string[]) => {
+  const endHiddenResidencies = (visible: string[], limit: number) => {
     for (const agentId of shownOrder) {
       if (!visible.includes(agentId) && ports.isArchived(agentId)) endResidency(agentId);
     }
     const hidden = [...shownOrder].filter(
       (agentId) => !visible.includes(agentId) && !ports.isInUse(agentId),
     );
-    const excess = Math.max(0, hidden.length - ports.hiddenTimelineLimit);
+    const excess = Math.max(0, hidden.length - limit);
     for (const agentId of hidden.slice(0, excess)) {
       endResidency(agentId);
       evicted.add(agentId);
@@ -1540,9 +1552,9 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   const isResident = (agentId: string) =>
     isVisible(agentId) || (!evicted.has(agentId) && !ports.isArchived(agentId));
 
-  const publishVisibleMembership = () => {
+  const publishVisibleMembership = (hiddenLimit = ports.hiddenTimelineLimit) => {
     const visible = visibleAgentIds();
-    endHiddenResidencies(visible);
+    endHiddenResidencies(visible, hiddenLimit);
     openedAgentIds = openedAgentIds.filter(isResident);
     commitDesiredMembership(normalizeAgentIds([...openedAgentIds, ...visible]));
     ports.onMembershipPublished();
@@ -1553,6 +1565,9 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     shownAgentIds: () => [...shownOrder],
     archiveChanged() {
       publishVisibleMembership();
+    },
+    releaseHidden() {
+      publishVisibleMembership(0);
     },
     subscribe(listener) {
       listeners.add(listener);

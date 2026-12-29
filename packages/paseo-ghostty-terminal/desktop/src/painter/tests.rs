@@ -1,9 +1,9 @@
 use gpui::{TestAppContext, VisualTestContext};
-use paseo_ghostty_vt::{CursorPosition, CursorStyle, Palette, Terminal, Underline};
+use paseo_ghostty_vt::{CellSize, CursorPosition, CursorStyle, Palette, Terminal, Underline};
 
 use super::row::{DecorationKind, Fill, RowLayout};
-use super::sprites::Shape;
 use super::*;
+use crate::screen::Viewport;
 use crate::session::tests::options;
 
 /// A terminal and the painter showing it.
@@ -31,10 +31,13 @@ impl<'a> Fixture<'a> {
     }
 
     fn painted(&mut self, highlight: Highlight) -> Prepared {
-        let has_selection = self.terminal.selection().is_active();
+        let viewport = Viewport {
+            highlight,
+            ..Viewport::default()
+        };
         let mut frame = self.terminal.frame().unwrap();
         let previous = self.screen.as_ref();
-        let screen = Screen::capture(&mut frame, previous, highlight, has_selection);
+        let screen = Screen::capture(&mut frame, previous, viewport);
         self.screen = Some(screen.clone());
         let painter = &mut self.painter;
         self.cx.update(|window, _| painter.prepare(&screen, window))
@@ -168,13 +171,12 @@ fn box_and_block_characters_are_not_shaped(cx: &mut TestAppContext) {
 
     let row = fixture.first_row("a│█b");
 
-    let sprites: Vec<(u16, Shape)> = row
+    let sprites: Vec<(u16, char)> = row
         .sprites
         .iter()
-        .map(|sprite| (sprite.column, sprite.shape))
+        .map(|sprite| (sprite.column, sprite.glyph))
         .collect();
-    let shape = |glyph| Shape::of(glyph).unwrap();
-    assert_eq!(sprites, [(1, shape('│')), (2, shape('█'))]);
+    assert_eq!(sprites, [(1, '│'), (2, '█')]);
     assert_eq!(runs(&row), [(0, "a"), (3, "b")]);
 }
 
@@ -302,6 +304,7 @@ fn a_selection_is_painted_without_shaping_its_rows_again(cx: &mut TestAppContext
     let highlight = Highlight {
         background: 0x3300_0000,
         foreground: Some(ink),
+        ..Highlight::default()
     };
     fixture
         .terminal
@@ -309,7 +312,7 @@ fn a_selection_is_painted_without_shaping_its_rows_again(cx: &mut TestAppContext
     let unselected = fixture.painted(highlight).rows;
     let rows: Vec<Rc<RowLayout>> = unselected.into_iter().map(|row| row.layout).collect();
 
-    fixture.terminal.selection().select_all();
+    fixture.terminal.selection().select_cells((0, 0), (1, 3));
     let selected = fixture.painted(highlight);
 
     assert_eq!(
@@ -323,17 +326,77 @@ fn a_selection_is_painted_without_shaping_its_rows_again(cx: &mut TestAppContext
     let recolored = selected.rows[0].selected.as_ref().unwrap();
     assert_eq!(runs(recolored), runs(&rows[0]));
     assert_eq!(recolored.sprites[0].column, rows[0].sprites[0].column);
-    assert_eq!(recolored.sprites[0].color, ink);
     assert_eq!(recolored.decorations[0].color, ink);
 
     // Selecting again finds the layouts already made.
     fixture.terminal.selection().clear();
     let cleared = fixture.painted(highlight);
     assert_eq!(cleared.selection_quads().count(), 0);
-    fixture.terminal.selection().select_all();
+    fixture.terminal.selection().select_cells((0, 0), (1, 3));
     let again = fixture.painted(highlight);
     assert!(Rc::ptr_eq(
         again.rows[0].selected.as_ref().unwrap(),
         recolored
     ));
+}
+
+#[gpui::test]
+fn a_selected_cell_keeps_half_of_its_own_fill(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(cx);
+    let ink = Rgb { r: 1, g: 2, b: 3 };
+    let selection = Rgb { r: 100, g: 0, b: 0 };
+    let mixed = Rgb {
+        r: 150,
+        g: 50,
+        b: 0,
+    };
+    let highlight = Highlight {
+        background: 0xff64_0000,
+        foreground: Some(ink),
+        ..Highlight::default()
+    };
+    // A fill, the same in inverse, and lines of its own, a default and an inverse color.
+    fixture.terminal.write(
+        "a\x1b[48;2;200;100;0mb\x1b[0;7;38;2;200;100;0mc\x1b[0;2;38;2;200;100;0m│\x1b[0;7m│"
+            .as_bytes(),
+    );
+    fixture.terminal.selection().select_all();
+    let painted = fixture.painted(highlight);
+    let row = painted.rows[0].selected.as_ref().unwrap();
+
+    assert_eq!(
+        row.backgrounds[0],
+        Fill {
+            columns: 1..3,
+            color: mixed
+        }
+    );
+    assert_eq!(row.backgrounds[1].columns, 4..5);
+    let lines: Vec<Rgb> = row.sprites.iter().map(|sprite| sprite.color).collect();
+    assert_eq!(lines, [mixed, selection]);
+}
+
+#[gpui::test]
+fn a_picture_is_dropped_once_no_image_shows_it(cx: &mut TestAppContext) {
+    let mut fixture = Fixture::new(cx);
+    let cell = CellSize {
+        width: 8.,
+        height: 16.,
+        scale: 1.,
+    };
+    fixture.terminal.set_cell_size(cell).unwrap();
+    let mut unused = |output: &str| {
+        fixture.prepare(output);
+        let screen = fixture.screen.as_ref().unwrap();
+        let unused = fixture.painter.take_unused_pictures(screen.pictures());
+        (screen.pictures().count(), unused.len())
+    };
+
+    assert_eq!(unused("\x1b_Ga=T,i=1,f=24,s=1,v=1;AAAA\x1b\\"), (1, 0));
+    assert_eq!(unused("\x1b_Ga=p,i=1,p=2\x1b\\"), (2, 0));
+    assert_eq!(unused("\x1b_Ga=T,i=2,f=24,s=1,v=1;AAAA\x1b\\"), (3, 0));
+    assert_eq!(unused("\x1b_Ga=d,d=I,i=1\x1b\\"), (1, 1));
+    assert_eq!(unused("text"), (1, 0));
+    assert_eq!(unused("\x1b[H\x1bPq~\x1b\\"), (2, 0));
+    assert_eq!(unused("over"), (1, 1));
 }

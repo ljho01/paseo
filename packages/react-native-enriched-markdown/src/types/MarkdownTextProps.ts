@@ -6,12 +6,72 @@ import type {
   LinkPressEvent,
   LinkLongPressEvent,
   LinkContextMenuEvent,
+  HoveredLink,
+  HoveredBlock,
   ImagePressEvent,
   TaskListItemPressEvent,
   CopyPressEvent,
   LatexErrorEvent,
   CodeBlockPressEvent,
 } from './events';
+
+export interface DesktopOptions {
+  /** Room code blocks and quotes keep free for a control in their corner. */
+  controlRoom?: { top?: number; right?: number };
+  /** Wraps code instead of scrolling it sideways. */
+  wrapCode?: boolean;
+  /**
+   * Tokens for code the app highlighted itself, from `encodeCodeTokens`, by
+   * `codeTokensKey` of the code without its last line break. When set, the
+   * bundled grammars do not run and code without an entry stays plain.
+   */
+  codeTokens?: Record<string, string>;
+  /** URLs whose links are painted but do nothing. */
+  inertLinks?: readonly string[];
+  /** Reports every code block and quote to `onBlockHover`, hovered or not. */
+  allBlocks?: boolean;
+  /** Width and height of remote images, by URL. */
+  imageSizes?: Record<string, readonly [number, number]>;
+  /** ARGB of the thumb of a table or formula that scrolls sideways. */
+  scrollbarColor?: number;
+  /**
+   * What the Markdown named as the source of an image that is shown from
+   * elsewhere, by the URL it is shown from. Copying writes the source.
+   */
+  imageSources?: Record<string, string>;
+  /**
+   * Names the document this Markdown is a part of. A selection that starts and
+   * ends in one document copies as its Markdown, any other as the text it shows.
+   */
+  copyGroup?: string;
+  /**
+   * More of the same document is in a view below. The last block then keeps the
+   * margins of what is in it, and only its own is left to the gap between the views.
+   */
+  isFollowed?: boolean;
+  /**
+   * The control the app draws in the corner of code blocks and quotes. With this
+   * the view makes it a stop for Tab and tells assistive technology about it, so
+   * the drawn one should be hidden from both. `onBlockHover` also has the block
+   * whose control has the focus, and `onBlockPress` a press on it.
+   */
+  blockControls?: {
+    codeLabel: string;
+    quoteLabel: string;
+    size: number;
+    /** How far it is from the top and the right edge of its block. */
+    inset: number;
+    radius: number;
+    /** The space between it and its focus ring. */
+    ringOffset: number;
+  };
+  /**
+   * Code blocks the app draws something else over: those in `language`, in the
+   * order of the document. One with a height is empty room that high, one without
+   * shows its code. `onBlockHover` always has their boxes.
+   */
+  embeds?: { language: string; heights: ReadonlyArray<number | null> };
+}
 
 /** Patterns for `linkRecognition`. An omitted key is off. */
 export interface LinkRecognition {
@@ -197,6 +257,31 @@ export interface EnrichedMarkdownTextProps extends Omit<ViewProps, 'style'> {
    * @platform gpui
    */
   onLinkContextMenu?: (event: LinkContextMenuEvent) => void;
+  /**
+   * Callback fired with the link the pointer or the keyboard focus moved onto, or
+   * `null` when it left.
+   * @platform gpui
+   */
+  onLinkHover?: (link: HoveredLink | null) => void;
+  /**
+   * Callback fired with the code blocks and quotes under the pointer, outermost
+   * first, whenever they change. With `desktop.allBlocks` it lists every one in
+   * the view.
+   * @platform gpui
+   */
+  onBlockHover?: (blocks: ReadonlyArray<HoveredBlock>) => void;
+  /**
+   * Callback fired with the block whose control was pressed with the keyboard or
+   * by assistive technology.
+   * @platform gpui
+   */
+  onBlockPress?: (block: HoveredBlock) => void;
+  /**
+   * Options of the desktop renderer. It paints the look of the web build, whose
+   * custom renderers these stand in for.
+   * @platform gpui
+   */
+  desktop?: DesktopOptions;
   /**
    * Callback fired when a rendered image is tapped or clicked.
    *

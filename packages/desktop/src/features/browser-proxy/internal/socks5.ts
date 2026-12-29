@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import type { Duplex } from "node:stream";
 import { NetworkTunnelCloseReason } from "@getpaseo/protocol/network-tunnel";
 

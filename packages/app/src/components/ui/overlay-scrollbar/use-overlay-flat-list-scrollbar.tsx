@@ -8,6 +8,8 @@ import type {
 
 export interface OverlayFlatListScrollbar {
   enabled: boolean;
+  /** The list's own scrollbar looks like the overlay one once it is always shown. */
+  persistent: boolean;
   onContentSizeChange: (width: number, height: number) => void;
   onLayout: (event: LayoutChangeEvent) => void;
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -24,6 +26,7 @@ export function useOverlayFlatListScrollbar<ItemT>(
 ): OverlayFlatListScrollbar {
   return {
     enabled: false,
+    persistent: false,
     onContentSizeChange: ignoreContentSize,
     onLayout: ignoreLayout,
     onScroll: ignoreScroll,

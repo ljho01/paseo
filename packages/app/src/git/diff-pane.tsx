@@ -94,7 +94,7 @@ import { FOCUSED_PANE_PLACEMENT, useWorkspaceLayoutStore } from "@/stores/worksp
 import type { WorkspaceTabPlacement } from "@/stores/workspace-layout-actions";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
-import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-working-diff";
 import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { DiffTooLargeState } from "@/git/diff-too-large-state";
@@ -1692,7 +1692,7 @@ export function ChangesSurface({
   const isActive = resolveSurfaceActive(useRetainedPanelActive(), enabled);
   const { t } = useTranslation();
   const isMobile = useIsCompactFormFactor();
-  const canUseSplitLayout = isWeb && !isMobile;
+  const canUseSplitLayout = usesDesktopPresentation && !isMobile;
   const instanceState = changesState ?? defaultChangesState;
   const updateState = onStateChange ?? noopStateChange;
   const wrapLines = preferences.wrapLines;

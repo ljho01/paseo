@@ -26,6 +26,15 @@ pub struct Pointer {
     pub y: f32,
 }
 
+impl Pointer {
+    pub(crate) fn moved_right(self, cells: f32, geometry: &SurfaceGeometry) -> Pointer {
+        Pointer {
+            x: self.x + cells * geometry.cell_width.get() as f32,
+            ..self
+        }
+    }
+}
+
 impl SurfaceGeometry {
     /// The viewport cell under the pointer, or the nearest one.
     pub(crate) fn cell(

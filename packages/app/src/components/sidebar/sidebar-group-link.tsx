@@ -5,6 +5,7 @@ import { Text, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { PressHighlight as Pressable } from "@/components/ui/press-highlight";
 
+import { NO_FOCUS_RING } from "@/components/ui/control-geometry";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { isWeb } from "@/constants/platform";
 
@@ -93,6 +94,7 @@ const styles = StyleSheet.create((theme) => {
       paddingRight: SIDEBAR_CONTENT_END_INSET,
       borderRadius: theme.borderRadius.lg,
       userSelect: "none",
+      ...NO_FOCUS_RING,
     },
     linkHovered: {
       backgroundColor: theme.colors.surfaceSidebarHover,

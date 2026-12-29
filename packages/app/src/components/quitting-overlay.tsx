@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { getIsElectronRuntime } from "@/constants/layout";
+import { hasDesktopHost } from "@/constants/platform";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 
 export function QuittingOverlay() {
@@ -12,7 +12,7 @@ export function QuittingOverlay() {
   const [quitting, setQuitting] = useState(false);
 
   useEffect(() => {
-    if (!getIsElectronRuntime()) return;
+    if (!hasDesktopHost()) return;
 
     let cancelled = false;
     let unlisten: (() => void) | null = null;

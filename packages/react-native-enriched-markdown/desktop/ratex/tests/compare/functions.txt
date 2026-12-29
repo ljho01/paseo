@@ -1,0 +1,408 @@
+## KaTeX's functions, environments and macros, one or more formulas for each. The symbols are
+## at the end. Lines with a `##` are headings.
+## Accents
+\acute{a}\grave{a}\ddot{a}\tilde{a}\bar{a}\breve{a}\check{a}\hat{a}\vec{a}\dot{a}\mathring{a}
+\acute{F}\grave{F}\ddot{F}\tilde{F}\bar{F}\breve{F}\check{F}\hat{F}\vec{F}\dot{F}\mathring{F}
+\hat{ab}\bar{xyz}\vec{AB}\dot{\alpha}\hat{\imath}\vec{\jmath}
+\hat{x}^2\hat{x}_i\hat{x}_i^2\bar{\hat{x}}\hat{\mathbf{x}}\vec{\mathbf{F}}\tilde{\mathcal{A}}
+\widehat{a}\widehat{ab}\widehat{abc}\widehat{abcde}\widehat{abcdefgh}
+\widetilde{a}\widetilde{ab}\widetilde{abc}\widetilde{abcde}\widetilde{abcdefgh}
+\widecheck{a}\widecheck{ab}\widecheck{abc}\widecheck{abcde}\widecheck{abcdefgh}
+\widehat{ab}^2+\widetilde{F}_i
+\overrightarrow{AB}+\overleftarrow{AB}+\overleftrightarrow{AB}+\Overrightarrow{AB}
+\overgroup{AB}+\overlinesegment{AB}+\overleftharpoon{AB}+\overrightharpoon{AB}
+\underrightarrow{AB}+\underleftarrow{AB}+\underleftrightarrow{AB}+\undergroup{AB}+\underlinesegment{AB}+\utilde{AB}
+\overrightarrow{x}\underleftarrow{abcdefghijklmnop}
+\text{\'{a}\`{a}\^{a}\~{a}\={a}\u{a}\.{a}\"{a}\c{c}\r{a}\H{a}\v{a}\textcircled{a}}
+\text{\'E\`E\^E\~N\"O\c C \aa\AA\ae\AE\oe\OE\o\O\ss\i\j}
+\'a+\textcircled{b}
+\text{áàâãäåçéèêëíìîïñóòôõöúùûüýÿ}
+áàâãäå
+\dddot{x}\ddddot{x}
+\text{Ångström \k{a}}
+x̂ + \text{e̋ã}
+\hat{\oiint}
+\hat{\vcenter{\frac{a}{b}}}
+## Over and under
+\overline{AB}\underline{AB}\overline{\overline{x}}\underline{\underline{x}}\overline{\frac{a}{b}}
+\overline{x}^2\underline{x}_2\overline{x+y}+z
+\overbrace{a+b+c}^{\text{note}}\underbrace{a+b+c}_{\text{note}}
+\overbrace{x}\underbrace{y}\overbrace{x}_{n}\underbrace{y}^{n}
+\overbracket{a+b+c}^{\text{note}}\underbracket{a+b+c}_{\text{note}}
+\overbrace{abcdefghijklmnopqrstuvwxyz}^{n}
+\stackrel{!}{=}\overset{!}{=}\underset{!}{=}\overset{a}{X}\underset{b}{X}\overset{a}{\underset{b}{X}}
+\atop{a}{b}
+a\atop b
+\substack{a\\b\\c}\sum_{\substack{0<i<m\\0<j<n}}
+\mathop{\sum\sum}_{a}^{b}\mathop{abc}\limits^d
+\underbrace{a}_b^c
+## Arrows
+A\xleftarrow{abc}B\xrightarrow{abc}C\xleftarrow[under]{over}D\xrightarrow[under]{over}E
+A\xLeftarrow{abc}B\xRightarrow{abc}C\xleftrightarrow{abc}D\xLeftrightarrow{abc}E
+A\xhookleftarrow{abc}B\xhookrightarrow{abc}C\xtwoheadleftarrow{abc}D\xtwoheadrightarrow{abc}E
+A\xleftharpoonup{abc}B\xrightharpoonup{abc}C\xleftharpoondown{abc}D\xrightharpoondown{abc}E
+A\xleftrightharpoons{abc}B\xrightleftharpoons{abc}C\xtofrom{abc}D\xmapsto{abc}E\xlongequal{abc}F
+A\xrightleftarrows{abc}B\xrightequilibrium{abc}C\xleftequilibrium{abc}D
+A\xrightarrow{}B\xrightarrow{x}C\xrightarrow[\text{a long label}]{}D
+## Fractions and binomials
+\frac{a}{b}\dfrac{a}{b}\tfrac{a}{b}\cfrac{a}{1+\cfrac{1}{b}}
+{a \over b}{a \above{2pt} b+1}{a \choose b}{a \brace b}{a \brack b}
+\binom{n}{k}\dbinom{n}{k}\tbinom{n}{k}
+\genfrac ( ] {2pt}{1}{a}{a+1}\genfrac{[}{)}{0pt}{0}{a}{b}\genfrac{}{}{}{2}{a}{b}
+\frac12\frac{\frac{a}{b}}{\frac{c}{d}}x^{\frac{a}{b}}x_{\frac{\frac{a}{b}}{c}}
+\frac{\displaystyle\sum_i x}{\textstyle\sum_i x}
+## Roots
+\sqrt{x}\sqrt{y}\sqrt{x^2}\sqrt{\frac{a}{b}}\sqrt{\sqrt{\sqrt{x}}}
+\sqrt[3]{x}\sqrt[n+1]{\frac{a}{b}}\sqrt[\leftroot{2}n]{x}
+\sqrt{\frac{\frac{a}{b}}{\frac{c}{d}}}\sqrt{\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}}
+x^{\sqrt{x}}x_{\sqrt[3]{\sqrt{x}}}\sqrt{}
+## Delimiters
+\left(\frac{a}{b}\right)\left[\frac{a}{b}\right]\left\{\frac{a}{b}\right\}\left|\frac{a}{b}\right|\left\|\frac{a}{b}\right\|
+\left\langle\frac{a}{b}\right\rangle\left\lfloor\frac{a}{b}\right\rfloor\left\lceil\frac{a}{b}\right\rceil
+\left\lgroup\frac{a}{b}\right\rgroup\left\lmoustache\frac{a}{b}\right\rmoustache
+\left/\frac{a}{b}\right\backslash\left<\frac{a}{b}\right>\left.\frac{a}{b}\right|
+\left\uparrow\frac{a}{b}\right\downarrow\left\updownarrow\frac{a}{b}\right\Updownarrow\left\Uparrow\frac{a}{b}\right\Downarrow
+\left(\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right]\left\{\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right|
+\left\|\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right\rgroup\left\lmoustache\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right\rmoustache
+\left\lceil\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right\rfloor\left\updownarrow\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right\Updownarrow
+\left\langle\begin{matrix}a\\b\\c\\d\\e\\f\\g\end{matrix}\right/
+\left(x\middle|\frac{a}{b}\middle\|y\right)\left\{x\middle/\frac{a}{b}\right\}
+\big(\Big(\bigg(\Bigg(\bigl[\Bigl[\biggl[\Biggl[\bigr]\Bigr]\biggr]\Biggr]\bigm|\Bigm|\biggm|\Biggm|
+\big\{\Big\}\bigg\langle\Bigg\rangle\big/\Big\backslash\bigg|\Bigg\|\big\uparrow\Big\Downarrow\bigg\updownarrow\Bigg\Updownarrow
+\Bigg\lfloor\Bigg\rceil\bigg\lgroup\bigg\rmoustache\big.
+x^{\left(\frac{a}{b}\right)}x^{\big(}x_{\Big]}
+\left(a\right)^2\left(\frac{a}{b}\right)^{2}_{n}
+## Big operators
+\sum\prod\coprod\bigcap\bigcup\bigvee\bigwedge\bigodot\bigoplus\bigotimes\biguplus\bigsqcup\int\iint\iiint\oint\oiint\oiiint\smallint\intop
+\sum_a^b\prod_a^b\coprod_a^b\bigcap_a^b\bigcup_a^b\bigvee_a^b\bigwedge_a^b\bigodot_a^b
+\bigoplus_a^b\bigotimes_a^b\biguplus_a^b\bigsqcup_a^b\intop_a^b
+\int_a^b\iint_a^b\iiint_a^b\oint_a^b\oiint_a^b\oiiint_a^b\smallint_a^b
+\int\limits_a^b\sum\nolimits_a^b\oint\limits_C\oiint\limits_S\oiiint\limits_V
+\sum\limits_{i=1}^n\sum_{i=1,j=2}^{n}x_i\sum^{a very long limit}y
+\iiiint\idotsint
+x^{\sum_i^n}x_{\int_a^b}
+\lim_{x\to0}\max_x\min_x\sup_x\inf_x\det_x\gcd_x\Pr_x\limsup_x\liminf_x\injlim_x\projlim_x
+\varinjlim_x\varprojlim_x\varliminf_x\varlimsup_x\argmax_x\argmin_x\plim_x
+\sin x\cos(x)\tan^2 x\log_2 n\ln x\exp\left(x\right)\arg z\deg\dim\hom\ker\lg\cot\csc\sec\sinh\cosh\tanh\coth
+\arcsin\arccos\arctan\arctg\arcctg\ch\cosec\cotg\ctg\cth\sh\tg\th
+\operatorname{sin}x\operatorname*{lim}_{x}y\operatornamewithlimits{sin}_{x}y\operatorname{a-b*c}
+\operatorname*{argmax}\limits_x\operatorname*{argmax}\nolimits_x
+\underset{x}{\operatorname{arg\,max}}
+## Classes and spacing
+a\mathord{+}b\mathbin{x}c\mathrel{x}d\mathopen{x}e\mathclose{x}f\mathpunct{x}g\mathinner{x}h
+a\!b\,c\:d\>e\;f\ g~h\quad i\qquad j\enspace k\thinspace l\medspace m\thickspace n
+a\negthinspace b\negmedspace c\negthickspace d\space e\nobreakspace f\nobreak g\allowbreak h
+a\hspace{1em}b\hspace*{2pt}c\kern1emd\mkern18mue\hskip.5emf\mskip9mug
+a\kern1pt b\kern1mm c\kern1cm d\kern1in e\kern1bp f\kern1pc g\kern1dd h\kern1cc i\kern1nd j\kern1nc k\kern1000sp l\kern1ex m\kern1px n
+a\kern-1em b^{c\kern1em d\kern1ex e\kern18mu f\kern10pt g}
+a+b-c\times d=e<f\to g,h;i:j!k?
+-a+(-b)=-1\cdot(-2)
+a{+}b{=}c\left(+\right)
+\phantom{abc}d\hphantom{abc}d\vphantom{\frac{a}{b}}d\smash{\frac{a}{b}}d\smash[t]{y}\smash[b]{y}
+\mathllap{abc}d\mathrlap{abc}d\mathclap{abc}d\llap{abc}d\rlap{abc}d\clap{abc}d
+\sum_{\mathclap{1\le i\le j\le n}}x_{ij}
+\mathstrut a\strut b
+\left.a\right.b
+a\bmod b\pmod n\mod n\pod n
+\raisebox{1em}{a}b\raisebox{-0.5em}{$\frac{a}{b}$}c\vcenter{\frac{a}{b}}
+\rule{1em}{2em}\rule[-1em]{1em}{2em}\rule[1ex]{2pt}{3pt}
+\mathchoice{D}{T}{S}{SS}x^{\mathchoice{D}{T}{S}{SS}}
+a\kern-1em b
+\smash{x\llap{y}}
+## Fonts
+\mathrm{Ab0}\mathbf{Ab0}\mathit{Ab0}\mathnormal{Ab0}\mathsf{Ab0}\mathtt{Ab0}\mathbb{ABk}\Bbb{ABC}\mathcal{AB0}\mathscr{AB}\mathfrak{Ab0}\frak{Ab}\mathsfit{Ab0}
+\boldsymbol{Ab0\alpha+\Gamma}\bm{x}\bold{x}\pmb{x+\alpha}
+{\rm Ab0}{\bf Ab0}{\it Ab0}{\sf Ab0}{\tt Ab0}{\cal AB0}
+\mathrm{\alpha\Gamma\text{x}}\mathbf{\alpha\Gamma}\mathit{\alpha\Gamma}\mathsf{\alpha\Gamma}\mathtt{\alpha\Gamma}
+\mathbf{x}^2\mathrm{d}x\mathbb{R}^n\mathcal{O}(n)\mathfrak{g}_i
+\text{Ab0 text}\textrm{Ab0}\textsf{Ab0}\texttt{Ab0}\textnormal{Ab0}\textbf{Ab0}\textit{Ab0}\textmd{Ab0}\textup{Ab0}\emph{Ab0}
+\textbf{a \textit{b \textup{c} \textmd{d}} \textrm{e}}\textsf{a \textbf{b} \textit{c}}\texttt{a \textit{b}}
+\texttt{\textbf{a}}
+\textsf{\textbf{\textit{a}}}
+\text{a $x^2$ b \(y\) c}\text{a {b} c}\text{-- --- `` '' ' `}
+\text{\textdollar\textunderscore\textbraceleft\textbraceright\textless\textgreater\textbar\textbardbl\textasciitilde\textasciicircum\textbackslash}
+\text{\textendash\textemdash\textellipsis\textquoteleft\textquoteright\textquotedblleft\textquotedblright\textdegree\pounds\S\P\dag\ddag\copyright\textregistered}
+\text{\{\}\$\&\#\%\_}
+\emph{a \emph{b} c}\text{\emph{a}}
+\mathnormal{\text{a}}\mathrm{sin}\operatorname{\mathbf{a}}
+𝐀𝐚𝐴𝑎𝑨𝒂𝒜𝔄𝔞𝔸𝕜𝕬𝖆𝖠𝖺𝗔𝗮𝘈𝘢𝙰𝚊𝟎𝟢𝟬𝟶
+\text{𝐀𝐚𝐴𝑎𝑨𝒂𝒜𝔄𝔞𝔸𝕜𝕬𝖆𝖠𝖺𝗔𝗮𝘈𝘢𝙰𝚊𝟎𝟢𝟬𝟶}
+𝓐
+𝚤
+𝑎𝑏
+## Sizes and styles
+{\tiny x}{\sixptsize x}{\scriptsize x}{\footnotesize x}{\small x}{\normalsize x}{\large x}{\Large x}{\LARGE x}{\huge x}{\Huge x}
+{\Huge\frac{a}{b}\sqrt{x}\sum_i^n}{\tiny\frac{a}{b}\sqrt{x}\sum_i^n x^{y^z}}
+\displaystyle\sum_i^n\textstyle\sum_i^n\scriptstyle\sum_i^n\scriptscriptstyle\sum_i^n
+\text{\large a \small b}
+## Colors and boxes
+\textcolor{red}{a+b}c\color{blue}d+e\textcolor{#0f0}{f}
+\textcolor{#ff000080}{x}\textcolor{228B22}{y}
+{\color{red}a}b\color{green}\left(\frac{a}{b}\right)
+\textcolor{red}{\frac{a}{b}\sqrt{x}\overline{y}\widehat{abc}\left(\frac{a}{b}\right)\boxed{z}}
+\red{a}\blue{a}\green{a}\pink{a}\orange{a}\gray{a}\purple{a}\blueA{a}\tealE{a}\goldD{a}\maroonB{a}\mintC{a}\grayH{a}\kaBlue{a}
+\colorbox{yellow}{abc}\fcolorbox{red}{yellow}{abc}\colorbox{aqua}{$x^2$}\fbox{abc}\boxed{x^2+y^2}
+\boxed{\frac{a}{b}}\fbox{$\frac{a}{b}$}\colorbox{yellow}{$\displaystyle\frac{a}{b}$}
+x^{\boxed{a}}x_{\colorbox{red}{a}}\boxed{}
+\cancel{abc}\bcancel{abc}\xcancel{abc}\cancel{x}\cancel{\frac{a}{b}}\sout{abc}\sout{x^2}
+\phase{-78^\circ}\angl{n}a_{\angl n}\angln
+\not=\not<\not\in\not a\not{abc}\neq\ne\notin\notni
+\boxed{a\kern-2em}
+## Environments
+\begin{matrix}a&b\\c&d\end{matrix}\begin{pmatrix}a&b\\c&d\end{pmatrix}\begin{bmatrix}a&b\\c&d\end{bmatrix}
+\begin{Bmatrix}a&b\\c&d\end{Bmatrix}\begin{vmatrix}a&b\\c&d\end{vmatrix}\begin{Vmatrix}a&b\\c&d\end{Vmatrix}
+\begin{pmatrix*}[r]a&-b\\-c&d\end{pmatrix*}\begin{matrix*}[l]aaa\\b\end{matrix*}\begin{bmatrix*}a&b\end{bmatrix*}
+\begin{smallmatrix}a&b\\c&d\end{smallmatrix}\left(\begin{smallmatrix}a&b\\c&d\end{smallmatrix}\right)
+\begin{array}{cc}a&b\\c&d\end{array}\begin{darray}{lr}\sum_i&b\\c&\frac{a}{b}\end{darray}
+\begin{array}{|c|c|}\hline a&b\\\hline c&d\\\hline\end{array}
+\begin{array}{l:r|c||c}a&b&c&d\\\hdashline aaa&bbb&ccc&ddd\\\hline\hline e&f&g&h\end{array}
+\begin{array}{c}a\\[1em]b\\[-0.5em]c\\ [x]\end{array}
+\begin{array}{c|}\\\end{array}\begin{array}{ccc}a\\b&c\\d&e&f\end{array}
+\begin{array}{|l}a\end{array}\begin{array}{ll}\end{array}
+\def\arraystretch{1.5}\begin{array}{c:c:c}a&b&c\\\hline d&e&f\\\hdashline g&h&i\end{array}
+\begin{cases}a&\text{if }b\\c&\text{if }d\end{cases}\begin{rcases}a&b\\c&d\end{rcases}\Rightarrow
+\begin{dcases}\sum_i&b\\\frac{a}{b}&d\end{dcases}\begin{drcases}\sum_i&b\\\frac{a}{b}&d\end{drcases}
+\begin{aligned}a&=b+c\\d+e&=f\end{aligned}\begin{gathered}a=b\\e=b+c\end{gathered}\begin{alignedat}{2}10&x+&3&y=2\\3&x+&13&y=4\end{alignedat}
+\begin{aligned}a&=b&c&=d\\e&=f&g&=h\end{aligned}
+\begin{align}a&=b+c\\d+e&=f\end{align}
+\begin{align*}a&=b+c\\d+e&=f\end{align*}
+\begin{align}a&=b\nonumber\\c&=d\tag{x}\\e&=f\end{align}
+\begin{gather}a=b\\e=b+c\end{gather}
+\begin{gather*}a=b\\e=b+c\end{gather*}
+\begin{alignat}{2}10&x+&3&y=2\\3&x+&13&y=4\end{alignat}
+\begin{alignat*}{2}10&x+&3&y=2\\3&x+&13&y=4\end{alignat*}
+\begin{equation}a=b+c\end{equation}
+\begin{equation*}a=b+c\end{equation*}
+\begin{equation}\begin{split}a&=b+c\\&=e+f\end{split}\end{equation}
+\begin{CD}A@>a>>B\\@VbVV@AAcA\\C@=D\end{CD}
+\begin{CD}A@>a>b>B@<<<C\\@|@.@VVV\\D@>>>E@>{\text{long label}}>>F\end{CD}
+x_{\begin{subarray}{l}a\\bbb\end{subarray}}
+x^{\begin{matrix}a&b\\c&d\end{matrix}}
+\begin{matrix}\frac{a}{b}&\sum_i\\x^2&\int_a^b\end{matrix}
+\begin{array}{c}\begin{array}{|c|}\hline a\\\hline\end{array}\\b\end{array}
+\begin{array}{|c|}a\\[-2em]b\end{array}
+x_{\begin{array}{|l:}\end{array}}
+\raisebox{0pt}{$\begin{array}{|c|}\end{array}$}
+\smash{\begin{CD}A\\@VaVV\\B\end{CD}}
+## Tags and lines
+x=y\tag{1}
+x=y\tag*{1}
+x=y\tag{$\ast$}
+\frac{a}{b}=c\tag{3.1c}
+x=y\tag{1}\tag{2}
+a\\b
+a\newline bcd\\[1em]\frac{a}{b}
+a+b=c+d\\\sum_i x_i
+\Large a\\[1em]b
+## Macros
+\def\foo{x^2}\foo+\foo
+\def\foo#1#2{#1^{#2}}\foo{a}{b}
+\def\foo#1.{(#1)}\foo abc.d
+\newcommand{\R}{\mathbb{R}}\R^n
+\newcommand\norm[1]{\left\lVert#1\right\rVert}\norm{\frac{a}{b}}
+\newcommand{\alpha}{x}\alpha
+\renewcommand{\alpha}{x}\alpha
+\renewcommand{\undefinedcommand}{x}
+\providecommand{\alpha}{x}\alpha
+\let\foo=\frac\foo12
+\gdef\foo#1{#1#1}{\foo{a}}
+\edef\foo{\alpha}\foo
+\global\def\foo{a}\long\def\bar#1{#1}\foo\bar b
+\futurelet\foo\bar x
+\expandafter\frac\expandafter1\expandafter2
+\def\foo{\noexpand\foo}\foo
+\def\foo{\foo}\foo
+\TextOrMath{a}{b}\text{\TextOrMath{a}{b}}
+\@ifnextchar a{b}{c}a\@ifstar{a}{b}*
+\char98\char"263a\char'101\char`x\char`\%
+\bra{\phi}\ket{\psi}\braket{\phi|\psi}\Bra{\phi}\Ket{\frac{a}{b}}\Braket{\phi|\frac{\partial^2}{\partial t^2}|\psi}
+\set{x|x<5}\Set{x|x<\frac12}\Set{\frac{a}{b}||x}
+\dots\ldots\cdots\ddots\vdots\dotsb\dotsc\dotsi\dotsm\dotso\mathellipsis
+a,\dots,b\quad a+\dots+b\quad\int\dots\int\quad(a\dots)
+a+\cdots+b,\cdots,c
+\lvert x\rvert\lVert x\rVert\lbrace x\rbrace\lbrack x\rbrack\lparen x\rparen\llbracket x\rrbracket\lBrace x\rBrace
+\KaTeX\LaTeX\TeX
+a\coloneqq b\colonequals c\eqqcolon d\Coloneqq e\dblcolon f\vcentcolon g\minuscolon h\approxcolon i\simcoloncolon j
+\ce{H2O}
+\pu{123 kJ/mol}
+\href{https://katex.org}{\KaTeX}
+\url{https://katex.org}
+\includegraphics[height=0.8em]{https://katex.org/img/khan-academy.png}
+\htmlId{bar}{x}\htmlClass{foo}{x}\htmlStyle{color:red}{x}\htmlData{foo=a}{x}
+\htmlData{foo}{x}
+\verb|a b_c|\verb*!a b!
+\text{\verb|a|}
+\verb|a
+## Commands KaTeX does not have, and formulas that it refuses
+\unknown{x}+1
+\begin{prooftree}\AxiomC{A}\UnaryInfC{B}\end{prooftree}
+\begin{unknown}x\end{unknown}
+\textsc{a}
+\textsl{a}
+\hfill
+\label{a}
+\eqref{a}
+\mbox{a}
+\fbox
+\frac{a}
+\frac{a
+a}
+\left(a
+a\right)
+\left(a\right
+x^2^3
+x_2_3
+x''^2'
+x^
+_a
+^a
+{}_a^b
+a&b
+\begin{matrix}a
+\begin{matrix}a\end{pmatrix}
+\sqrt
+\text{a^b}
+\text{a_b}
+a $b$ c
+\text{\frac{a}{b}}
+\text{\alpha}
+\kern1
+\kern{1xx}
+\textcolor{#12}{x}
+\over
+a\over b\over c
+\middle|
+\limits
+x\limits^2
+#1
+\hline
+\color
+\left x a\right)
+\big a
+\mathrm
+\
+
+## Characters
+\text{中文 日本語 한국어}
+中文 x
+\text{😀 a 👍🏽 👨‍👩‍👧}
+😀
+\text{Привет Ελλάδα}
+x′y″z‴
+x²y₁z⁻¹a₊₁b²³c₁₂
+½¾€£¥©®°§¶†‡•…–—‘’“”
+\text{½¾€£¥©®°§¶†‡•…–—‘’“”}
+αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩϑϕϖϱϵ
+ℂℍℕℙℚℝℤℎℏℑℜℓ℘ℵℶℷℸÅ
+∀∁∂∃∄∅∆∇∈∉∋∌∏∐∑−∓∔∖∗∘∙√∛∝∞∠∡∢∣∤∥∦∧∨∩∪∫∬∭∮∯∰
+≤≥≠≈≡≢≪≫⊂⊃⊆⊇⊊⊋⊄⊅⊕⊖⊗⊘⊙⊢⊣⊤⊥⊨⋀⋁⋂⋃⋄⋅⋆⋯⋮⋱
+←↑→↓↔↕↖↗↘↙⇐⇑⇒⇓⇔⇕↦↪↩⟵⟶⟷⟸⟹⟺⟼
+⟨x⟩⌊x⌋⌈x⌉⟦x⟧⟮x⟯⎰x⎱⦃x⦄
+┌┐└┘▲△▷▼▽◁◊○●★☆♠♡♢♣♭♮♯✓✠
+ÀÉÎÕÜ
+\text{ÀÉÎÕÜßæœøłđħŋ}
+\text{통과 ✓}
+\text{✓ 한 ★}
+\texttt{Привет ✓}
+\text{Ａ ➤}|
+## Math symbols
+\ {}x\#{}x\${}x\%{}x\&{}x\@cdots{}x\@gvertneqq{}x\@imath{}
+\@jmath{}x\@llcorner{}x\@lrcorner{}x\@lvertneqq{}x\@ngeqq{}x\@ngeqslant{}x\@nleqq{}x\@nleqslant{}
+\@not{}x\@nshortmid{}x\@nshortparallel{}x\@nsubseteqq{}x\@nsupseteqq{}x\@ulcorner{}x\@urcorner{}x\@varsubsetneq{}
+\@varsubsetneqq{}x\@varsupsetneq{}x\@varsupsetneqq{}x\And{}x\Box{}x\Bumpeq{}x\Cap{}x\Cup{}
+\Delta{}x\Diamond{}x\Doteq{}x\Downarrow{}x\Finv{}x\Game{}x\Gamma{}x\Im{}
+\Join{}x\Lambda{}x\Leftarrow{}x\Leftrightarrow{}x\Lleftarrow{}x\Longleftarrow{}x\Longleftrightarrow{}x\Longrightarrow{}
+\Lsh{}x\Omega{}x\P{}x\Phi{}x\Pi{}x\Psi{}x\Re{}x\Rightarrow{}
+\Rrightarrow{}x\Rsh{}x\S{}x\Sigma{}x\Subset{}x\Supset{}x\Theta{}x\Uparrow{}
+\Updownarrow{}x\Upsilon{}x\Vdash{}x\Vert{}x\Vvdash{}x\Xi{}x\_{}x\acute{}
+\aleph{}x\allowbreak{}x\alpha{}x\amalg{}x\angle{}x\approx{}x\approxeq{}x\ast{}
+\asymp{}x\backepsilon{}x\backprime{}x\backsim{}x\backsimeq{}x\backslash{}x\bar{}x\barwedge{}
+\because{}x\beta{}x\beth{}x\between{}x\bigcap{}x\bigcirc{}x\bigcup{}x\bigodot{}
+\bigoplus{}x\bigotimes{}x\bigsqcup{}x\bigstar{}x\bigtriangledown{}x\bigtriangleup{}x\biguplus{}x\bigvee{}
+\bigwedge{}x\blacklozenge{}x\blacksquare{}x\blacktriangle{}x\blacktriangledown{}x\blacktriangleleft{}x\blacktriangleright{}x\bot{}
+\bowtie{}x\boxdot{}x\boxminus{}x\boxplus{}x\boxtimes{}x\breve{}x\bullet{}x\bumpeq{}
+\cap{}x\cdot{}x\cdotp{}x\centerdot{}x\check{}x\checkmark{}x\chi{}x\circ{}
+\circeq{}x\circlearrowleft{}x\circlearrowright{}x\circledR{}x\circledS{}x\circledast{}x\circledcirc{}x\circleddash{}
+\clubsuit{}x\complement{}x\cong{}x\coprod{}x\cup{}x\curlyeqprec{}x\curlyeqsucc{}x\curlyvee{}
+\curlywedge{}x\curvearrowleft{}x\curvearrowright{}x\dag{}x\dagger{}x\daleth{}x\dashleftarrow{}x\dashrightarrow{}
+\dashv{}x\ddag{}x\ddagger{}x\ddot{}x\ddots{}x\degree{}x\delta{}x\diagdown{}
+\diagup{}x\diamond{}x\diamondsuit{}x\digamma{}x\div{}x\divideontimes{}x\dot{}x\doteq{}
+\doteqdot{}x\dotplus{}x\doublebarwedge{}x\doublecap{}x\doublecup{}x\downarrow{}x\downdownarrows{}x\downharpoonleft{}
+\downharpoonright{}x\ell{}x\emptyset{}x\epsilon{}x\eqcirc{}x\eqsim{}x\eqslantgtr{}x\eqslantless{}
+\equiv{}x\eta{}x\eth{}x\exists{}x\fallingdotseq{}x\flat{}x\forall{}x\frown{}
+\gamma{}x\ge{}x\geq{}x\geqq{}x\geqslant{}x\gets{}x\gg{}x\ggg{}
+\gggtr{}x\gimel{}x\gnapprox{}x\gneq{}x\gneqq{}x\gnsim{}x\grave{}x\gt{}
+\gtrapprox{}x\gtrdot{}x\gtreqless{}x\gtreqqless{}x\gtrless{}x\gtrsim{}x\hat{}x\hbar{}
+\heartsuit{}x\hookleftarrow{}x\hookrightarrow{}x\hslash{}x\iiint{}x\iint{}x\imageof{}x\in{}
+\infty{}x\int{}x\intercal{}x\intop{}x\iota{}x\kappa{}x\lVert{}x\lambda{}
+\land{}x\langle{}x\lbrace{}x\lbrack{}x\lceil{}x\ldotp{}x\ldots{}x\le{}
+\leadsto{}x\leftarrow{}x\leftarrowtail{}x\leftharpoondown{}x\leftharpoonup{}x\leftleftarrows{}x\leftrightarrow{}x\leftrightarrows{}
+\leftrightharpoons{}x\leftrightsquigarrow{}x\leftthreetimes{}x\leq{}x\leqq{}x\leqslant{}x\lessapprox{}x\lessdot{}
+\lesseqgtr{}x\lesseqqgtr{}x\lessgtr{}x\lesssim{}x\lfloor{}x\lgroup{}x\lhd{}x\ll{}
+\lll{}x\llless{}x\lmoustache{}x\lnapprox{}x\lneq{}x\lneqq{}x\lnot{}x\lnsim{}
+\longleftarrow{}x\longleftrightarrow{}x\longmapsto{}x\longrightarrow{}x\looparrowleft{}x\looparrowright{}x\lor{}x\lozenge{}
+\lparen{}x\lt{}x\ltimes{}x\lvert{}x\maltese{}x\mapsto{}x\mathellipsis{}x\mathring{}
+\mathsterling{}x\measuredangle{}x\mho{}x\mid{}x\models{}x\mp{}x\mu{}x\multimap{}
+\nLeftarrow{}x\nLeftrightarrow{}x\nRightarrow{}x\nVDash{}x\nVdash{}x\nabla{}x\natural{}x\ncong{}
+\nearrow{}x\neg{}x\nexists{}x\ngeq{}x\ngtr{}x\ni{}x\nleftarrow{}x\nleftrightarrow{}
+\nleq{}x\nless{}x\nmid{}x\nobreak{}x\nobreakspace{}x\nparallel{}x\nprec{}x\npreceq{}
+\nrightarrow{}x\nsim{}x\nsubseteq{}x\nsucc{}x\nsucceq{}x\nsupseteq{}x\ntriangleleft{}x\ntrianglelefteq{}
+\ntriangleright{}x\ntrianglerighteq{}x\nu{}x\nvDash{}x\nvdash{}x\nwarrow{}x\odot{}x\oiiint{}
+\oiint{}x\oint{}x\omega{}x\omicron{}x\ominus{}x\oplus{}x\origof{}x\oslash{}
+\otimes{}x\owns{}x\parallel{}x\partial{}x\perp{}x\phi{}x\pi{}x\pitchfork{}
+\pm{}x\pounds{}x\prec{}x\precapprox{}x\preccurlyeq{}x\preceq{}x\precnapprox{}x\precneqq{}
+\precnsim{}x\precsim{}x\prime{}x\prod{}x\propto{}x\psi{}x\rVert{}x\rangle{}
+\rbrace{}x\rbrack{}x\rceil{}x\restriction{}x\rfloor{}x\rgroup{}x\rhd{}x\rho{}
+\rightarrow{}x\rightarrowtail{}x\rightharpoondown{}x\rightharpoonup{}x\rightleftarrows{}x\rightleftharpoons{}x\rightrightarrows{}x\rightsquigarrow{}
+\rightthreetimes{}x\risingdotseq{}x\rmoustache{}x\rparen{}x\rtimes{}x\rvert{}x\searrow{}x\setminus{}
+\sharp{}x\shortmid{}x\shortparallel{}x\sigma{}x\sim{}x\simeq{}x\smallfrown{}x\smallint{}
+\smallsetminus{}x\smallsmile{}x\smile{}x\space{}x\spadesuit{}x\sphericalangle{}x\sqcap{}x\sqcup{}
+\sqsubset{}x\sqsubseteq{}x\sqsupset{}x\sqsupseteq{}x\square{}x\star{}x\subset{}x\subseteq{}
+\subseteqq{}x\subsetneq{}x\subsetneqq{}x\succ{}x\succapprox{}x\succcurlyeq{}x\succeq{}x\succnapprox{}
+\succneqq{}x\succnsim{}x\succsim{}x\sum{}x\supset{}x\supseteq{}x\supseteqq{}x\supsetneq{}
+\supsetneqq{}x\surd{}x\swarrow{}x\tau{}x\therefore{}x\theta{}x\thickapprox{}x\thicksim{}
+\tilde{}x\times{}x\to{}x\top{}x\triangle{}x\triangledown{}x\triangleleft{}x\trianglelefteq{}
+\triangleq{}x\triangleright{}x\trianglerighteq{}x\twoheadleftarrow{}x\twoheadrightarrow{}x\unlhd{}x\unrhd{}x\uparrow{}
+\updownarrow{}x\upharpoonleft{}x\upharpoonright{}x\uplus{}x\upsilon{}x\upuparrows{}x\vDash{}x\varepsilon{}
+\varkappa{}x\varnothing{}x\varphi{}x\varpi{}x\varpropto{}x\varrho{}x\varsigma{}x\vartheta{}
+\vartriangle{}x\vartriangleleft{}x\vartriangleright{}x\varvdots{}x\vdash{}x\vec{}x\vee{}x\veebar{}
+\vert{}x\wedge{}x\wp{}x\wr{}x\xi{}x\yen{}x\zeta{}x\{{}
+\|{}x\}{}
+!x"x(x)x*x+x,x-x.x/x:x;x<x=x>x?
+@x[x]x`x|x£x¥x§x¬x°x±x¶x·xÐx×xÞ
+ðx÷xþxıxȷxΑxΒxΓxΔxΕxΖxΗxΘxΙxΚxΛ
+ΜxΝxΞxΟxΠxΡxΣxΤxΥxΦxΧxΨxΩxαxβxγ
+δxεxζxηxθxιxκxλxμxνxξxοxπxρxςxσ
+τxυxφxχxψxωxϑxϕxϖxϝxϱxϵx…xℂxℍxℎ
+ℏxℑxℓxℕx℘xℙxℚxℜxℝxℤxℲxℵxℶxℷxℸx⅁
+←x↑x→x↓x↔x↕x↖x↗x↘x↙x↚x↛x↞x↠x↢x↣
+↦x↩x↪x↫x↬x↭x↮x↰x↱x↶x↷x↺x↻x↼x↽x↾
+↿x⇀x⇁x⇂x⇃x⇄x⇆x⇇x⇈x⇉x⇊x⇋x⇌x⇍x⇎x⇏
+⇐x⇑x⇒x⇓x⇔x⇕x⇚x⇛x⇝x⇠x⇢x∀x∁x∂x∃x∇
+∈x∋x−x∓x∔x∖x∗x∘x∙x∝x∞x∠x∡x∢x∣x∤
+∦x∧x∨x∩x∪x∴x∵x∼x∽x≀x≁x≂x≃x≅x≆x≈
+≊x≍x≎x≏x≐x≑x≒x≓x≖x≗x≜x≡x≤x≥x≦x≧
+≨x≩x≪x≫x≬x≮x≯x≰x≱x≲x≳x≶x≷x≺x≻x≼
+≽x≾x≿x⊀x⊁x⊂x⊃x⊆x⊇x⊈x⊉x⊊x⊋x⊎x⊏x⊐
+⊑x⊒x⊓x⊔x⊕x⊖x⊗x⊘x⊙x⊚x⊛x⊝x⊞x⊟x⊠x⊡
+⊢x⊣x⊨x⊩x⊪x⊬x⊭x⊮x⊯x⊶x⊷x⊸x⊺x⊻x⊼x⋅
+⋇x⋈x⋉x⋊x⋋x⋌x⋍x⋎x⋏x⋐x⋑x⋒x⋓x⋔x⋘x⋙
+⋚x⋛x⋞x⋟x⋠x⋡x⋦x⋧x⋨x⋩x⋬x⋭x⋯x⋱x⌈x⌉
+⌊x⌋x⌢x⌣x⎰x⎱x┌x┐x└x┘x◯x♠x♡x♢x♣x♭
+♮x♯x✓x⟨x⟩x⟮x⟯x⟵x⟶x⟷x⟸x⟹x⟺x⟼x⩞x⩽
+⩾x⪅x⪆x⪇x⪈x⪉x⪊x⪋x⪌x⪕x⪖x⪯x⪰x⪵x⪶x⪷
+⪸x⪹x⪺x⫅x⫆x⫋x⫌
+## Text symbols
+\text{\ {}\"{}\#{}\${}\%{}\&{}\'{}\.{}}
+\text{\={}\AE{}\H{}\O{}\OE{}\P{}\S{}\^{}}
+\text{\_{}\`{}\ae{}\c{}\checkmark{}\circledR{}\dag{}\ddag{}}
+\text{\degree{}\i{}\j{}\lbrack{}\ldots{}\maltese{}\nobreakspace{}\o{}}
+\text{\oe{}\pounds{}\r{}\rbrack{}\space{}\ss{}\textasciicircum{}\textasciitilde{}}
+\text{\textbackslash{}\textbar{}\textbardbl{}\textbraceleft{}\textbraceright{}\textcircled{}\textdagger{}\textdaggerdbl{}}
+\text{\textdegree{}\textdollar{}\textellipsis{}\textemdash{}\textendash{}\textgreater{}\textless{}\textquotedblleft{}}
+\text{\textquotedblright{}\textquoteleft{}\textquoteright{}\textsterling{}\textunderscore{}\u{}\v{}\varvdots{}}
+\text{\yen{}\{{}\}{}\~{}}
+\text{!"'()*+,-./:;<=>}
+\text{?@[]`|£¥°·ÆÐØÞßæ}
+\text{ðøþıŒœȷ–—‘’“”…ℂℍ}
+\text{ℎℕℙℚℝℤ}

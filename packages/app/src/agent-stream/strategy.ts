@@ -1,5 +1,5 @@
 import type { ComponentType, ReactElement, ReactNode, RefObject } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { StyleProp, View, ViewStyle } from "react-native";
 import { getAssistantReply, type StreamItem } from "@/types/stream";
 import type { ReadingRowReplacements } from "./reading-anchor";
 import { continuesResponse } from "./turn-membership";
@@ -43,6 +43,7 @@ export interface StreamEdgeSlotProps {
  */
 export interface ScrollToMessageOccurrence {
   signal: AbortSignal;
+  /** In window coordinates on web, inside the viewport where it comes from `measureViewTop`. */
   targetTop(): number | null;
 }
 
@@ -64,6 +65,8 @@ export interface StreamViewportHandle {
    */
   holdRow: (rowId: string, apply: () => void, triggerEdge: DisclosureTriggerEdge) => void;
   scrollToMessage?: (messageId: string, occurrence?: ScrollToMessageOccurrence) => void;
+  /** Where a mounted view's top lies in the viewport, for a renderer without DOM rectangles. */
+  measureViewTop?: (view: View) => number | null;
 }
 
 export interface StreamSegmentRenderers {

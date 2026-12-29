@@ -124,6 +124,7 @@ import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { desktopWindowChromeHost } from "@/desktop/window-chrome-host";
 import { getDesktopHost } from "@/desktop/host";
 import { loadDesktopSettings } from "@/desktop/settings/desktop-settings";
+import { ForeignDaemonCalloutSource } from "@/desktop/daemon/foreign-daemon-callout-source";
 import { RosettaCalloutSource } from "@/desktop/updates/rosetta-callout-source";
 import { UpdateCalloutSource } from "@/desktop/updates/update-callout-source";
 import { useGlobalNewWorkspaceAction } from "@/hooks/use-global-new-workspace-action";
@@ -161,6 +162,7 @@ import { flushDraftPersistStorage } from "@/stores/draft-store";
 import { getNextThemePreference } from "@/styles/theme";
 import { iconStrokeWidthForLayout } from "@/components/ui/control-geometry";
 import { useSessionStore } from "@/stores/session-store";
+import { ControlStyle } from "@/styles/control-style";
 import { installWebScrollbarStyles } from "@/styles/install-web-scrollbar-styles";
 import type { HostProfile } from "@/types/host-connection";
 import {
@@ -568,6 +570,7 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
       </AppearanceStyleBoundary>
       <AppearanceStyleBoundary>
         <DownloadToast />
+        <ForeignDaemonCalloutSource />
         <RosettaCalloutSource />
         <UpdateCalloutSource />
         <LegacyAgentSkillsMigration />
@@ -999,6 +1002,7 @@ function RootAppTree() {
         </IconStrokeProvider>
       </View>
       <LaunchScreen />
+      <ControlStyle />
     </GestureHandlerRootView>
   );
 }

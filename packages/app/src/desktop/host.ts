@@ -54,6 +54,8 @@ export interface DesktopDialogBridge {
     options: DesktopDialogAskWithCheckboxOptions,
   ) => Promise<DesktopDialogAskWithCheckboxResult>;
   open?: (options?: DesktopDialogOpenOptions) => Promise<string | string[] | null>;
+  /** Asks where to save a file. Electron has none: Chromium asks when the page downloads one. */
+  save?: (options: { defaultName: string }) => Promise<string | null>;
 }
 
 export interface DesktopNotificationBridge {

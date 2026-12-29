@@ -7,6 +7,7 @@ function createApp() {
   const state = {
     overlayOpen: false,
     editorFocused: false,
+    controlFocused: false,
     focusRequests: 0,
     focusTerminal: () => {
       state.focusRequests += 1;
@@ -26,6 +27,7 @@ function createApp() {
   const requestTerminalAutofocus = createTerminalAutofocus({
     hasFocusManagingOverlay: () => state.overlayOpen,
     isEditorFocused: () => state.editorFocused,
+    isControlFocused: () => state.controlFocused,
     subscribeOverlays: (changed) => {
       listeners.add(changed);
       return () => listeners.delete(changed);
@@ -94,6 +96,20 @@ describe("GPUI terminal autofocus", () => {
     app.changeOverlays();
     app.runFrame();
     expect(app.focusRequests).toBe(0);
+  });
+
+  it("leaves focus on the button that a closed menu gave it back to", () => {
+    const app = createApp();
+    app.overlayOpen = true;
+    app.requestTerminalAutofocus(app.focusTerminal);
+
+    app.overlayOpen = false;
+    app.controlFocused = true;
+    app.changeOverlays();
+    app.runFrame();
+
+    expect(app.focusRequests).toBe(0);
+    expect(app.watchers).toBe(0);
   });
 
   it("keeps waiting while a focus-managing overlay stays open", () => {

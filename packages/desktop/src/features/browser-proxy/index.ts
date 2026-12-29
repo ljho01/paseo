@@ -7,6 +7,7 @@ import {
   type BrowserProxyStatus,
   type BrowserProxyStatusSnapshot,
 } from "./internal/proxy-manager.js";
+import { createOsSocketOwnerVerifier } from "./internal/socket-owner.js";
 import { parseBrowserProxyTarget } from "./internal/target.js";
 
 export {
@@ -92,6 +93,11 @@ export function createElectronBrowserProxyController(): {
   const manager = createBrowserProxyManager({
     requestTicket: requestTicketFromRenderer,
     getSessionForPartition: (partition) => electronSession.fromPartition(partition),
+    verifySocketOwner: createOsSocketOwnerVerifier(),
+    openTunnelWire: async (input) => {
+      const { openTunnelWireConnection } = await import("./internal/tunnel-transport.js");
+      return openTunnelWireConnection(input);
+    },
     onStatusChange: broadcastStatus,
     log: {
       info: (message, details) => log.info(message, details),

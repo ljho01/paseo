@@ -84,30 +84,21 @@ export function HostIconGlyph({
   const uniProps = densitySize
     ? DENSITY_HOST_ICON_MAPPINGS[densitySize][color]
     : HOST_ICON_MAPPINGS[color];
-  const resolvedSize = densitySize ? undefined : size;
+  // Left out, not undefined: a prop replaces what `uniProps` gives, whatever its value.
+  const sizeProps = densitySize ? null : { size };
   switch (icon) {
     case "laptop":
       return (
-        <ThemedLaptop
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedLaptop {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
     case "desktop":
       return (
-        <ThemedMonitor
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedMonitor {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
     case "mini":
       return (
         <ThemedComputer
-          size={resolvedSize}
+          {...sizeProps}
           strokeWidth={strokeWidth}
           style={style}
           uniProps={uniProps}
@@ -115,26 +106,16 @@ export function HostIconGlyph({
       );
     case "workstation":
       return (
-        <ThemedPcCase
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedPcCase {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
     case "cloud":
       return (
-        <ThemedCloud
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedCloud {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
     case "container":
       return (
         <ThemedContainer
-          size={resolvedSize}
+          {...sizeProps}
           strokeWidth={strokeWidth}
           style={style}
           uniProps={uniProps}
@@ -142,17 +123,12 @@ export function HostIconGlyph({
       );
     case "board":
       return (
-        <ThemedCpu
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedCpu {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
     case "terminal":
       return (
         <ThemedTerminal
-          size={resolvedSize}
+          {...sizeProps}
           strokeWidth={strokeWidth}
           style={style}
           uniProps={uniProps}
@@ -160,12 +136,7 @@ export function HostIconGlyph({
       );
     case "server":
       return (
-        <ThemedServer
-          size={resolvedSize}
-          strokeWidth={strokeWidth}
-          style={style}
-          uniProps={uniProps}
-        />
+        <ThemedServer {...sizeProps} strokeWidth={strokeWidth} style={style} uniProps={uniProps} />
       );
   }
 }

@@ -323,6 +323,9 @@ const styles = StyleSheet.create((theme) => ({
   splitButtonText: {
     fontSize: theme.fontSize.base,
     lineHeight: theme.fontSize.base * 1.5,
+    // React Native cuts a text to the height around it, which a large interface font exceeds. The
+    // text would then start at the button's top instead of being centered on it.
+    minHeight: theme.fontSize.base * 1.5,
     color: theme.colors.foreground,
     fontWeight: theme.fontWeight.normal,
   },

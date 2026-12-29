@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   Platform,
   StyleSheet as NativeStyleSheet,
@@ -38,12 +37,12 @@ import { CONTROL_HEIGHTS, mapLayout } from "@/components/ui/control-geometry";
 import { useTranslation } from "react-i18next";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useCommittedKeyGuard } from "@/hooks/use-committed-key-guard";
-import { isWeb } from "@/constants/platform";
+import { TopLayer } from "@/components/ui/top-layer";
 import AlertTriangle from "lucide-react-native/icons/triangle-alert";
 import CheckCircle2 from "lucide-react-native/icons/circle-check";
 import Info from "lucide-react-native/icons/info";
 import { useViewportSnapshot } from "@/shell-layout/viewport-context";
-import { getOverlayRoot, OVERLAY_Z } from "@/lib/overlay-root";
+import { OVERLAY_Z } from "@/lib/overlay-root";
 import {
   HEADER_INNER_HEIGHT,
   compactHeaderInnerHeight,
@@ -492,11 +491,11 @@ export function ToastViewport({
     />
   );
 
-  if (placement === "app-shell" && isWeb && typeof document !== "undefined") {
-    return createPortal(content, getOverlayRoot());
-  }
-
-  return placement === "panel" ? <FloatingHeaderOverlay>{content}</FloatingHeaderOverlay> : content;
+  return placement === "panel" ? (
+    <FloatingHeaderOverlay>{content}</FloatingHeaderOverlay>
+  ) : (
+    <TopLayer>{content}</TopLayer>
+  );
 }
 
 /**

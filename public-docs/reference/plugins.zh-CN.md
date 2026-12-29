@@ -233,7 +233,7 @@ Paseo 为客户端代码提供以下模块：
 
 ### 跨平台规则 {#cross-platform-rules}
 
-客户端代码通过 React Native Web 在 iOS、Android 和浏览器中运行。在浏览器中正常、在手机上崩溃的组件是最常见的插件 bug。规则如下：
+客户端代码在 iOS 和 Android 上运行，通过 React Native Web 在浏览器和 Electron 中运行，也在没有浏览器和 DOM 的原生桌面应用中运行。在浏览器中正常、在手机上崩溃的组件是最常见的插件 bug。规则如下：
 
 | 应该                                                                                                                                 | 不应该                                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
@@ -244,6 +244,28 @@ Paseo 为客户端代码提供以下模块：
 
 脚手架的 `tsconfig.json` 省略了 DOM 库。请让跨平台组件远离 DOM 全局对象；不要添加 `/// <reference lib="dom" />`，也不要在 `lib` 中加入 `"DOM"`。`layout.platform` 携带与 React Native 的 `Platform.OS` 相同的值，用于渲染决策。
 
+#### 平台取值 {#platform-values}
+
+| Paseo 运行的位置       | `Platform.OS` 与 `layout.platform`     | `Platform.select` 的选择顺序   | DOM |
+| ---------------------- | -------------------------------------- | ------------------------------ | --- |
+| 浏览器和 Electron 应用 | `web`                                  | `web`、`default`               | 有  |
+| 原生桌面应用（GPUI）   | `macos`（以后还有 `windows`、`linux`） | `macos`、`native`、`default`   | 无  |
+| iPhone 和 iPad         | `ios`                                  | `ios`、`native`、`default`     | 无  |
+| Android                | `android`                              | `android`、`native`、`default` | 无  |
+
+`web` 表示可以使用浏览器 API，而不表示窗口很大。因此两个问题需要两种判断：
+
+- **能否使用浏览器 API？** 用 `Platform.OS === "web"`。其他平台都走原生分支，所以已经为手机准备了原生分支的插件也能在原生桌面应用中运行。
+- **这是桌面还是手机？** 用 `layout.compact`；工作区浏览器用 `navigation?.openBrowser`。不要把 `Platform.OS !== "web"` 当作“手机”。
+
+请为 `Platform.select` 提供 `native` 或 `default` 条目，并为以平台名为键的映射提供回退值：只列出 `ios`、`android` 和 `web` 的插件不认识原生桌面应用的名称。
+
+与手机上一样，以下内容在原生桌面应用中不可用：`document`、`window` 事件、`localStorage`、`navigator`、`className`、CSS 字符串和 `calc()` 等仅限 CSS 的样式值、当作 DOM 节点使用的 ref，以及需要 DOM 的库，例如 CodeMirror、Monaco 或绘制到元素中的图表库。请把这类内容放进 [`HtmlFrame`](#htmlframe)。React Native 的按压、悬停（`onHoverIn`、`({ hovered }) => style`）、焦点、键盘和滚动事件都可以使用。
+
+#### 插件代码能访问什么 {#what-plugin-code-can-reach}
+
+只有用户在该设备上允许后，Paseo 才会运行插件代码；插件只得到上表中的模块，得不到应用的其他部分。在原生桌面应用中，与 Electron 一样，插件无法由此访问文件、进程或应用自己的原生模块：`react-native` 只有文档中的跨平台导出，`NativeModules` 为空，`TurboModuleRegistry` 不存在，`fetch` 拒绝 `file:` URL，`Linking` 在打开其他应用前会询问用户。与手机上一样，那里的 `fetch` 不受 CORS 限制。读取文件请使用 `file`、插件的服务端或其 RPC。
+
 ### 未捕获的错误 {#uncaught-errors}
 
 在 iOS 和 Android 上，React Native 把从按压处理函数、定时器、动画帧或微任务中抛出的错误视为致命错误：release 版应用会直接退出。当错误的调用栈中有插件代码的帧时，Paseo 会捕获这个错误。应用记录 `[Plugins] Uncaught error in <host>/<plugin>` 并继续运行。渲染和 effect 中的错误仍由插件的错误边界处理。
@@ -252,7 +274,7 @@ Paseo 通过源 URL `paseo-plugin://<host>/<plugin>/index.client.js` 识别插�
 
 ### 播放音频 {#play-audio}
 
-调用 `client.playAudio({ base64, mimeType }): Promise<void>` 在当前客户端（浏览器、Electron、iOS 或 Android）上播放音频文件。传入插件 RPC 返回的 base64 文件即可；不需要浏览器全局对象或平台检查。
+调用 `client.playAudio({ base64, mimeType }): Promise<void>` 在当前客户端（浏览器、桌面应用、iOS 或 Android）上播放音频文件。传入插件 RPC 返回的 base64 文件即可；不需要浏览器全局对象或平台检查。
 
 ```ts
 const audio = await client.rpc(renderSpeech, { text: "Your agent needs you" });
@@ -290,7 +312,7 @@ export async function openDocumentation() {
 
 | 平台          | 外部链接                                                      | `navigation.openBrowser`             |
 | ------------- | ------------------------------------------------------------- | ------------------------------------ |
-| Electron      | HTTP(S) 打开系统浏览器；自定义应用协议经过确认弹窗            | 可用；创建一个本地工作区浏览器标签页 |
+| 桌面应用      | HTTP(S) 打开系统浏览器；自定义应用协议经过确认弹窗            | 可用；创建一个本地工作区浏览器标签页 |
 | 浏览器 Web    | 带 `noopener,noreferrer` 的新标签页；浏览器处理自定义应用协议 | `undefined`                          |
 | iOS / Android | HTTP(S) 交给系统处理；自定义应用协议经过应用内确认弹窗        | `undefined`                          |
 
@@ -2019,14 +2041,14 @@ export default function contribute(client: PluginClientContext) {
 
 `PluginScreenProps` 包含：
 
-| 字段         | 含义                                                                                                                                                                                                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`      | 当前 Paseo 主题的带类型 `PluginTheme` 颜色和字体大小令牌。                                                                                                                                                                                                                             |
-| `host`       | 所选主机的 `id` 和显示用的 `label`。                                                                                                                                                                                                                                                   |
-| `layout`     | `compact` 以及 `ios`、`android` 或 `web` 平台。                                                                                                                                                                                                                                        |
-| `params`     | 打开界面时传入的参数，键和值都是字符串。没有参数时为 `{}`。                                                                                                                                                                                                                            |
-| `openScreen` | 在该界面所属主机上打开此插件的某个界面：`{ screenId, params? }`。未知的界面 ID 会抛出错误。需要高于 0.19.1 的 Paseo 应用；请在 [`requirements.app`](#requirements) 中声明应用版本要求，或在旧版应用上先检查 `typeof openScreen === "function"`。                                       |
-| `navigation` | 可选的客户端导航。`openAgent({ agentId, serverId? })` 和 `openWorkspace({ workspaceId, serverId? })` 在 `serverId` 上打开目标，省略时在所选主机上打开。`openBrowser({ url, workspaceId, serverId? })` 仅在 Electron 上可用；见[链接和浏览器](#external-links-and-workspace-browsers)。 |
+| 字段         | 含义                                                                                                                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `theme`      | 当前 Paseo 主题的带类型 `PluginTheme` 颜色和字体大小令牌。                                                                                                                                                                                                                           |
+| `host`       | 所选主机的 `id` 和显示用的 `label`。                                                                                                                                                                                                                                                 |
+| `layout`     | `compact` 以及 `platform`。见[平台取值](#platform-values)。                                                                                                                                                                                                                          |
+| `params`     | 打开界面时传入的参数，键和值都是字符串。没有参数时为 `{}`。                                                                                                                                                                                                                          |
+| `openScreen` | 在该界面所属主机上打开此插件的某个界面：`{ screenId, params? }`。未知的界面 ID 会抛出错误。需要高于 0.19.1 的 Paseo 应用；请在 [`requirements.app`](#requirements) 中声明应用版本要求，或在旧版应用上先检查 `typeof openScreen === "function"`。                                     |
+| `navigation` | 可选的客户端导航。`openAgent({ agentId, serverId? })` 和 `openWorkspace({ workspaceId, serverId? })` 在 `serverId` 上打开目标，省略时在所选主机上打开。`openBrowser({ url, workspaceId, serverId? })` 仅在桌面应用中可用；见[链接和浏览器](#external-links-and-workspace-browsers)。 |
 
 路由、标题栏、关闭操作、主机选择器、错误边界和 query client 由 Paseo 负责。界面主体由插件负责。
 
@@ -2740,7 +2762,7 @@ daemon 会根据发起调用的插件会话写入 `pluginId`，并拒绝来自�
 | `theme.fontSize?.content`       | 阅读正文           | 随“内容”字号设置缩放            |
 | `theme.fontSize?.code`          | 等宽代码块         | 随“代码”字号设置缩放            |
 | `layout.compact`                | 内边距和堆叠       | 在移动端和较窄的窗口中为 `true` |
-| `layout.platform`               | 特定于平台的行为   | `ios`、`android` 或 `web`       |
+| `layout.platform`               | 特定于平台的行为   | 见[平台取值](#platform-values)  |
 
 不要写死 `#000`、`#fff` 或 React Native 的默认文字颜色。主要文字使用 `foreground`。标签使用 `foregroundMuted`。当 `layout.compact` 为 true 时，收紧内边距。
 
@@ -3330,16 +3352,16 @@ export default function contribute(client: PluginClientContext) {
 
 Paseo 在知道文件存在及其大小后就会挂载你的面板，不会先读取文件。`file` 对象保持不变，它的 stat 字段保存 Paseo 已知的最新版本。请在渲染时读取这些字段；它们变化时不会重新渲染你的面板。面板要通过 `watch` 监听器，或 `useFileText`、`useFileBytes`、`useFileUrl` 引起的重新渲染，得知它们已变化：
 
-| 成员                             | 含义                                                                          |
-| -------------------------------- | ----------------------------------------------------------------------------- |
-| `path`、`name`、`extension`      | 主机上的绝对路径、basename，以及不带点的小写扩展名（没有时为 `""`）。         |
-| `size`、`modifiedAt`、`mimeType` | 以字节计的大小、修改时间戳，以及主机报告的 MIME 类型。                        |
-| `readText()`                     | 以 UTF-8 读取文件。字节顺序标记（BOM）会被去掉，并由 `writeText` 写回。       |
-| `readBytes()`                    | 读取文件的字节。                                                              |
-| `url()`                          | 当前字节的本地 `blob:`（Web）或 `file:`（原生）URL，供 `DocumentFrame` 使用。 |
-| `writeText(text, options?)`      | 如果文件在磁盘上自该句柄上次读取或写入后没有变化，则以 UTF-8 写入文本。       |
-| `writeBytes(bytes, options?)`    | 与上面相同，但写入字节。                                                      |
-| `watch(listener)`                | 用 `PluginFileEvent` 调用 `listener(event)`；返回取消订阅函数。               |
+| 成员                             | 含义                                                                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`、`name`、`extension`      | 主机上的绝对路径、basename，以及不带点的小写扩展名（没有时为 `""`）。                                                                                          |
+| `size`、`modifiedAt`、`mimeType` | 以字节计的大小、修改时间戳，以及主机报告的 MIME 类型。                                                                                                         |
+| `readText()`                     | 以 UTF-8 读取文件。字节顺序标记（BOM）会被去掉，并由 `writeText` 写回。                                                                                        |
+| `readBytes()`                    | 读取文件的字节。                                                                                                                                               |
+| `url()`                          | 当前字节的本地 `blob:`（Web）或 `file:`（原生）URL，供 `DocumentFrame` 和 `Image` 使用。要读取字节请调用 `readBytes`；在原生桌面应用中 `fetch` 该 URL 会失败。 |
+| `writeText(text, options?)`      | 如果文件在磁盘上自该句柄上次读取或写入后没有变化，则以 UTF-8 写入文本。                                                                                        |
+| `writeBytes(bytes, options?)`    | 与上面相同，但写入字节。                                                                                                                                       |
+| `watch(listener)`                | 用 `PluginFileEvent` 调用 `listener(event)`；返回取消订阅函数。                                                                                                |
 
 `PluginFileEvent` 是 `{ type: "changed" }` 或 `{ type: "deleted" }`。请根据 `type` 分支处理；以后的版本可能会增加字段。文件被删除时，你的面板保持挂载。`watch` 会在一次读取确认文件已不存在后报告 `{ type: "deleted" }`，因此某个程序删除文件后又写回时，只会报告 `{ type: "changed" }`。被删除的文件重新出现时，会报告 `{ type: "changed" }`。
 
@@ -3404,7 +3426,7 @@ hook 的重新读取会采用磁盘上的版本，因此下一次写入会覆盖
 | `url`    | 是   | 本地文件 URL；Web 上为 `blob:`，原生上为 `file:`。其他协议会被拒绝。 |
 | `testID` | 否   | 该框架的测试标识。                                                   |
 
-在 Web 上，挂载 iframe 之前会先检查本地 URL 的媒体类型。PDF 使用浏览器的 PDF 查看器，不加沙箱；其他所有类型，包括 HTML 和未知类型，都保持完整沙箱，不允许脚本或同源访问。原生平台使用禁用了 JavaScript、存储和后续导航的 WebView。在平台无法内联显示文档的地方，例如 Android 上的 PDF，`DocumentFrame` 会改为显示一条说明文件类型的消息，因此请在所有平台上渲染它。
+在 Web 上，挂载 iframe 之前会先检查本地 URL 的媒体类型。PDF 使用浏览器的 PDF 查看器，不加沙箱；其他所有类型，包括 HTML 和未知类型，都保持完整沙箱，不允许脚本或同源访问。原生平台使用禁用了 JavaScript、存储和后续导航的 WebView；原生桌面应用使用系统的网页视图及其 PDF 查看器，限制相同。在平台无法内联显示文档的地方，例如 Android 上的 PDF，`DocumentFrame` 会改为显示一条说明文件类型的消息，因此请在所有平台上渲染它。
 
 内联 PDF 渲染需要 Paseo 0.13.0 或更高版本的 daemon；更早的 daemon 会把 PDF 报告为 `application/octet-stream`。
 
@@ -3449,7 +3471,7 @@ const ref = useRef<HtmlFrameHandle>(null);
 
 `ref.postMessage(value)` 会把 JSON 值作为 `message` 事件交给页面，事件的 `source` 是 `window.parent`。两个方向每条消息上限都是 4 MB。页面加载完成之前发送的消息会先保留，待加载完成后再投递；但页面可能更晚才注册监听器，所以应让页面先发一条消息表明自己已就绪。
 
-页面不能使用存储、Cookie、弹窗、表单、下载或导航，除 `csp` 中的来源外也没有网络。页面可以读取 `document.documentElement.dataset.paseoPlatform`，其值为 `"ios"`、`"android"` 或 `"web"`。只接受 `https` 和 `wss` 来源；仅通配符、仅协议、`http`、IP 地址和带引号的条目都会被丢弃，并通过 `onError`（`type: "csp"`）报告。浏览器无法在请求发出前阻止页面导航自身：在 Web 上，框架会被替换为空白页、清空待发消息并通过 `onError` 报告 `type: "navigation"`；在原生平台上，该导航会被拒绝。页面在框架内能读取到的任何内容，都可以发送到 `connectDomains` 中的来源，所以只列出用户已批准的来源。
+页面不能使用存储、Cookie、弹窗、表单、下载或导航，除 `csp` 中的来源外也没有网络。页面可以读取 `document.documentElement.dataset.paseoPlatform`，其值为 `"ios"`、`"android"` 或 `"web"`；桌面应用无论是否原生，这里都是 `"web"`，因为页面的行为与在浏览器中相同。只接受 `https` 和 `wss` 来源；仅通配符、仅协议、`http`、IP 地址和带引号的条目都会被丢弃，并通过 `onError`（`type: "csp"`）报告。浏览器无法在请求发出前阻止页面导航自身：在 Web 上，框架会被替换为空白页、清空待发消息并通过 `onError` 报告 `type: "navigation"`；在原生平台（包括原生桌面应用）上，该导航会被拒绝。页面在框架内能读取到的任何内容，都可以发送到 `connectDomains` 中的来源，所以只列出用户已批准的来源。
 
 **版本要求：** 早于引入 `HtmlFrame` 版本的旧版应用不会导出它（`HtmlFrame` 为 `undefined`）。可在运行时通过 `if (HtmlFrame)` 在旧版应用中回退，或在该版本发布后在 `paseo-plugin.json` 中设置 `requirements.app`（或 `requirements.paseo`）。
 

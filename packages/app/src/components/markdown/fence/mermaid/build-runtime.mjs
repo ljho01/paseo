@@ -8,6 +8,41 @@ const appRoot = path.resolve(__dirname, "../../../../..");
 const repoRoot = path.resolve(appRoot, "../..");
 const entry = path.join(__dirname, "runtime/entry.ts");
 const output = path.join(__dirname, "runtime/html.gen.ts");
+const isolateEntry = path.join(__dirname, "runtime/isolate-entry.ts");
+const isolateOutput = path.join(repoRoot, "packages/paseo-mermaid/desktop/src/runtime.gen.js");
+
+const pageStyle = `
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        height: 100%;
+      }
+      /* The host sizes this frame to the diagram, so the diagram fills the frame. */
+      #diagram {
+        height: 100%;
+      }
+      #diagram svg {
+        display: block;
+      }
+      /* Keep Mermaid's temporary render container unscaled when the host mounts this frame
+         at 0x0 or 240x240 before the diagram's own dimensions are known. */
+      #staging-clip {
+        position: fixed;
+        width: 0;
+        height: 0;
+        overflow: hidden;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #staging {
+        width: 16384px;
+        height: 16384px;
+      }
+    `;
+const pageBody = `<div id="diagram"></div>
+    <div id="staging-clip" aria-hidden="true"><div id="staging"></div></div>`;
 
 const result = await esbuild.build({
   entryPoints: [entry],
@@ -48,40 +83,10 @@ const html = `<!doctype html>
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <style>
-      html,
-      body {
-        margin: 0;
-        padding: 0;
-        background: transparent;
-        height: 100%;
-      }
-      /* The host sizes this frame to the diagram, so the diagram fills the frame. */
-      #diagram {
-        height: 100%;
-      }
-      #diagram svg {
-        display: block;
-      }
-      /* Keep Mermaid's temporary render container unscaled when the host mounts this frame
-         at 0x0 or 240x240 before the diagram's own dimensions are known. */
-      #staging-clip {
-        position: fixed;
-        width: 0;
-        height: 0;
-        overflow: hidden;
-        visibility: hidden;
-        pointer-events: none;
-      }
-      #staging {
-        width: 16384px;
-        height: 16384px;
-      }
-    </style>
+    <style>${pageStyle}</style>
   </head>
   <body>
-    <div id="diagram"></div>
-    <div id="staging-clip" aria-hidden="true"><div id="staging"></div></div>
+    ${pageBody}
     <script>${js}</script>
   </body>
 </html>`;
@@ -94,3 +99,21 @@ export const mermaidRuntimeHtml = ${JSON.stringify(html)};
 
 await fs.writeFile(output, contents);
 console.log(`Wrote ${path.relative(repoRoot, output)} (${html.length} bytes)`);
+
+// The same runtime with a page of its own, for the GPUI build, which has no browser.
+const isolate = await esbuild.build({
+  entryPoints: [isolateEntry],
+  bundle: true,
+  outfile: isolateOutput,
+  format: "iife",
+  platform: "browser",
+  target: "esnext",
+  minify: true,
+  charset: "ascii",
+  legalComments: "none",
+  define: { PAGE_STYLE: JSON.stringify(pageStyle), PAGE_BODY: JSON.stringify(pageBody) },
+  metafile: true,
+  logLevel: "info",
+});
+const [{ bytes }] = Object.values(isolate.metafile.outputs);
+console.log(`Wrote ${path.relative(repoRoot, isolateOutput)} (${bytes} bytes)`);

@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import type { AgentSkillSelection } from "@getpaseo/protocol/messages";
-import { getDesktopDaemonStatus, shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
+import { hasDesktopHost } from "@/constants/platform";
 import {
   deleteLegacySkillSelection,
+  getDesktopDaemonStatus,
   readLegacySkillSelection,
 } from "@/desktop/daemon/desktop-daemon";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
@@ -34,7 +35,7 @@ export function LegacyAgentSkillsMigration() {
       .join(","),
   );
   useEffect(() => {
-    if (!shouldUseDesktopDaemon() || !connectedManagedHosts) return;
+    if (!hasDesktopHost() || !connectedManagedHosts) return;
     async function migrate(): Promise<void> {
       const status = await getDesktopDaemonStatus();
       if (status.status !== "running" || !status.desktopManaged) return;

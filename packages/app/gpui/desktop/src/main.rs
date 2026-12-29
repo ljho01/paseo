@@ -3,7 +3,30 @@ rn_gpui_module::include_specs!();
 mod services;
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    {
+        if services::login_shell::print_if_asked() {
+            return;
+        }
+        services::paths::fix_app_folder();
+        services::locale::set_icu_default();
+        services::logs::record_panics();
+        services::launch::run_cli_if_asked();
+        services::recovery::install();
+        services::windows::install();
+        services::migration::import_once();
+    }
+    #[cfg(not(target_os = "macos"))]
+    react_native_gpui::register_menu_action("file:new-window", |cx| {
+        let _ = react_native_gpui::open_app_window(cx, Default::default());
+    });
     react_native_gpui::register_module(native_paseo_desktop_module::<services::PaseoDesktop>());
+    react_native_gpui::register_module(native_paseo_replica_database_module::<
+        services::replica_database::PaseoReplicaDatabase,
+    >());
+    react_native_gpui::register_module(native_paseo_compression_module::<
+        services::compression::PaseoCompression,
+    >());
     rn_gpui_autolink::ensure_linked();
     // A debug build knows where its own bundle is; a release build does not, and
     // must not: the path would name the machine that built it. A packaged release
@@ -20,7 +43,18 @@ fn main() {
     // On macOS, disable GPUI canvas glyph dilation (matching Electron's
     // `-webkit-font-smoothing: antialiased`) without modifying `AppleFontSmoothing`
     // or thinning native AppKit menus; no-op on other platforms.
-    .font_smoothing(false);
+    .font_smoothing(false)
+    .browser_scrolling(true)
+    .group_arrow_keys(false)
+    // The Electron app has one layout for every language of the system.
+    .supports_rtl(false)
+    // As a macOS app does, Paseo stays open without a window. The Dock icon opens
+    // one again.
+    .quit_on_last_window_closed(!cfg!(target_os = "macos"))
+    .multiple_windows(true)
+    .url_schemes(&["paseo"])
+    // The variable is the Electron app's, for running a second copy on the same data.
+    .single_instance(std::env::var("PASEO_DISABLE_SINGLE_INSTANCE_LOCK").as_deref() != Ok("1"));
     let app_id = config.app_id.clone();
     let config = config.configure_window(move |options| {
         // GPUI window options are public: titlebar, resizability, display,
@@ -31,6 +65,12 @@ fn main() {
         {
             options.icon = linux_window_icon();
         }
+    });
+
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(|| {
+        services::daemon::prepare();
+        services::updates::prepare();
     });
 
     react_native_gpui::run_with(config);

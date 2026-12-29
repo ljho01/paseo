@@ -196,6 +196,7 @@ export function SelectField<TValue>({
   const anchorRef = useRef<View>(null);
   const [open, setOpen] = useState(false);
   const [triggerFocused, setTriggerFocused] = useState(false);
+  const hasChosenRef = useRef(false);
   const visibleOptions = useVisibleSelectOptions(options, loading);
   const selectedOptionId = useMemo(
     () => getSelectedOptionId(visibleOptions, value, getValueKey),
@@ -222,6 +223,7 @@ export function SelectField<TValue>({
       if (!option) {
         return;
       }
+      hasChosenRef.current = true;
       onChange(option.value, { label: option.label, description: option.description });
       setOpen(false);
     },
@@ -232,10 +234,15 @@ export function SelectField<TValue>({
     if (disabled) {
       return;
     }
+    hasChosenRef.current = false;
     setOpen((current) => !current);
   }, [disabled]);
-  const handleTriggerFocus = useCallback((_event: NativeSyntheticEvent<TargetedEvent>) => {
-    setTriggerFocused(true);
+  const handleTriggerFocus = useCallback((event: NativeSyntheticEvent<TargetedEvent>) => {
+    // In a browser focus goes on after a choice. Only the desktop's own renderer, which says
+    // whether focus came from the keyboard, gives it back to the trigger.
+    const { focusVisible } = event.nativeEvent as { focusVisible?: boolean };
+    setTriggerFocused(!(hasChosenRef.current && focusVisible === false));
+    hasChosenRef.current = false;
   }, []);
   const handleTriggerBlur = useCallback((_event: NativeSyntheticEvent<TargetedEvent>) => {
     setTriggerFocused(false);
@@ -374,13 +381,19 @@ const styles = StyleSheet.create((theme) => {
     controlDisabled: {
       ...geometry.controlDisabled,
     },
+    // A trigger outside a field is as wide as its content. Yoga leaves an item with a basis of zero
+    // out of that width, CSS does not.
     triggerText: {
-      flex: 1,
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: "auto",
       minWidth: 0,
       color: theme.colors.foreground,
     },
     placeholderText: {
-      flex: 1,
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: "auto",
       minWidth: 0,
       color: theme.colors.foregroundMuted,
     },

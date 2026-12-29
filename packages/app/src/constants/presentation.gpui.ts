@@ -1,5 +1,6 @@
 import { FONT_SIZE } from "@/styles/theme";
 
+export const usesDesktopPresentation = true;
 export const allowsInlineWorkspaceRename = true;
 export const usesCompactBottomSheet = false;
 export const usesDesktopPopoverSpacing = true;

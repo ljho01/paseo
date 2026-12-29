@@ -1,6 +1,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import type { ReplicaRowStore } from "./row-store";
 import { REPLICA_ROW_STORE_SCHEMA_VERSION } from "./row-store-schema";
+import type { SharedDirectory } from "./shared-directory";
 import {
   createSqliteReplicaRowStore,
   type ReplicaSqliteConnection,
@@ -84,6 +85,10 @@ const expoSqliteDriver: ReplicaSqliteDriver = {
   },
 };
 
-export function createReplicaRowStore(): ReplicaRowStore {
-  return createSqliteReplicaRowStore(expoSqliteDriver, REPLICA_ROW_STORE_SCHEMA_VERSION);
+export function createReplicaRowStore(sharedDirectory?: SharedDirectory): ReplicaRowStore {
+  return createSqliteReplicaRowStore(
+    expoSqliteDriver,
+    REPLICA_ROW_STORE_SCHEMA_VERSION,
+    sharedDirectory,
+  );
 }

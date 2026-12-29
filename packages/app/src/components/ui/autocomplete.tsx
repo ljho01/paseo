@@ -20,6 +20,7 @@ import SquarePen from "lucide-react-native/icons/square-pen";
 import SquareSlash from "lucide-react-native/icons/square-slash";
 import type { MatchRange } from "@getpaseo/protocol/search/text-match";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { unmarkedMonoFont } from "@/styles/code-surface";
 import type { Theme } from "@/styles/theme";
 import { Button } from "./button";
 import { HighlightedText } from "./highlighted-text";
@@ -412,7 +413,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 0,
     maxWidth: "30%",
     color: theme.colors.foregroundMuted,
-    fontFamily: theme.fontFamily.mono,
+    fontFamily: unmarkedMonoFont(theme),
     fontSize: theme.fontSize.sm,
   },
   itemDescription: {

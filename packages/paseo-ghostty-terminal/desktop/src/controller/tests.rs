@@ -2,24 +2,30 @@
 //! focusable `div` that calls the view's controller as the renderer does.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, point, px, size, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, KeyUpEvent, Keystroke, Modifiers, ParentElement, Pixels, Render, ScrollDelta,
-    ScrollEvent, Size, Styled, TestAppContext, VisualTestContext, Window,
+    canvas, div, point, px, size, ClipboardItem, Context, Entity, ExternalPaths, FocusHandle,
+    Image, ImageFormat, InteractiveElement, IntoElement, KeyUpEvent, Keystroke, Modifiers,
+    ParentElement, Pixels, Render, ScrollDelta, ScrollEvent, Size, Styled, TestAppContext,
+    VisualTestContext, Window,
 };
 use react_native_gpui::extensions::input::EditCommand;
 use react_native_gpui::extensions::InteractiveComponent;
 
+mod composition;
+mod find;
+mod links;
 mod pointer;
+mod scrollbar;
 
 use super::*;
 use crate::painter::FontSpec;
 use crate::session::tests::create;
 use crate::session::SessionRegistry;
-use crate::surface::{TerminalSurface, WAKE_INTERVAL};
+use crate::surface::{TerminalSurface, LINK_INTERVAL, WAKE_INTERVAL};
 use crate::view::TerminalView;
 
 struct Node {
@@ -155,7 +161,7 @@ impl Terminal<'_> {
                 writes.push(data.clone());
                 false
             }
-            Output::Resize { .. } | Output::Selection(_) => true,
+            _ => true,
         });
         writes
     }
@@ -167,9 +173,23 @@ impl Terminal<'_> {
                 resizes.push((*cols, *rows));
                 false
             }
-            Output::Input(_) | Output::Selection(_) => true,
+            _ => true,
         });
         resizes
+    }
+
+    /// What JS was told since this was last asked, but for the kinds above and
+    /// [`Self::selections`].
+    fn events(&mut self) -> Vec<Output> {
+        let mut events = Vec::new();
+        self.outputs.borrow_mut().retain(|output| match output {
+            Output::Input(_) | Output::Resize { .. } | Output::Selection(_) => true,
+            event => {
+                events.push(event.clone());
+                false
+            }
+        });
+        events
     }
 
     fn copy(&mut self) -> Option<String> {
@@ -325,6 +345,31 @@ fn an_empty_clipboard_pastes_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn files_and_images_on_the_clipboard_go_to_the_app(cx: &mut TestAppContext) {
+    let mut terminal = mount(cx);
+    let image = Image::from_bytes(ImageFormat::Png, vec![1]);
+    let paths = ["/tmp/a b.txt", "/tmp/c.png"];
+    let files = ExternalPaths(paths.map(PathBuf::from).into_iter().collect());
+    // Finder puts the paths there as text too.
+    let mut copied = ClipboardItem::new_string(paths.join("\n"));
+    copied
+        .entries
+        .insert(0, ClipboardEntry::ExternalPaths(files));
+
+    terminal.cx.write_to_clipboard(copied);
+    assert_eq!(terminal.press("ctrl-v"), "");
+    let named = Output::PasteFiles(paths.map(String::from).to_vec());
+    assert_eq!(terminal.events(), [named]);
+
+    terminal
+        .cx
+        .write_to_clipboard(ClipboardItem::new_image(&image));
+    assert!(terminal.edit(EditCommand::Paste));
+    assert_eq!(terminal.input(), "");
+    assert_eq!(terminal.events(), [Output::PasteFiles(Vec::new())]);
+}
+
+#[gpui::test]
 fn control_c_copies_a_selection_and_otherwise_interrupts(cx: &mut TestAppContext) {
     let mut terminal = mount(cx);
     terminal.program("selected");
@@ -381,6 +426,27 @@ fn the_wheel_scrolls_back_and_typing_returns(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn shift_and_a_page_key_scroll_the_history(cx: &mut TestAppContext) {
+    let mut terminal = mount(cx);
+    terminal.fill_scrollback();
+    let rows = terminal.session.read(|terminal| terminal.rows()).unwrap();
+    let line = 60 - i32::from(rows);
+    let page = i32::from(rows) - 1;
+    assert_eq!(terminal.top_line(), format!("line {line}"));
+
+    assert_eq!(terminal.tap("shift-pageup"), "");
+    assert_eq!(terminal.top_line(), format!("line {}", line - page));
+    assert_eq!(terminal.tap("shift-pagedown"), "");
+    assert_eq!(terminal.top_line(), format!("line {line}"));
+
+    // Without Shift it is the program's, as it is with the Kitty protocol.
+    assert_eq!(terminal.tap("pageup"), "\x1b[5~");
+    terminal.program("\x1b[>1u");
+    assert_eq!(terminal.tap("shift-pageup"), "\x1b[5;2~");
+    assert_eq!(terminal.top_line(), format!("line {line}"));
+}
+
+#[gpui::test]
 fn output_leaves_a_scrolled_viewport_where_it_is(cx: &mut TestAppContext) {
     let mut terminal = mount(cx);
     terminal.fill_scrollback();
@@ -397,12 +463,12 @@ fn the_wheel_moves_through_an_alternate_screen_with_arrows(cx: &mut TestAppConte
     let mut terminal = mount(cx);
     terminal.program("\x1b[?1049h");
 
-    // Each event is one write.
+    // Each event is one key press, however far it went.
     terminal.scroll(lines(3.), Modifiers::default());
-    assert_eq!(terminal.writes(), ["\x1b[A\x1b[A\x1b[A"]);
+    assert_eq!(terminal.writes(), ["\x1b[A"]);
     terminal.program("\x1b[?1h");
     terminal.scroll(lines(-2.), Modifiers::default());
-    assert_eq!(terminal.writes(), ["\x1bOB\x1bOB"]);
+    assert_eq!(terminal.writes(), ["\x1bOB"]);
     terminal.program("\x1b[?1007l");
     terminal.scroll(lines(3.), Modifiers::default());
     assert!(terminal.writes().is_empty());
@@ -417,7 +483,7 @@ fn the_wheel_is_reported_to_a_program_that_tracks_the_mouse(cx: &mut TestAppCont
 
     terminal.scroll(lines(2.), Modifiers::default());
 
-    assert_eq!(terminal.input(), "\x1b[<64;1;1M\x1b[<64;1;1M");
+    assert_eq!(terminal.input(), "\x1b[<64;1;1M");
     assert_eq!(terminal.top_line(), bottom);
 
     // Shift scrolls past the program.
@@ -432,7 +498,7 @@ fn sgr_mouse_reports_reach_past_column_95(cx: &mut TestAppContext) {
     terminal.widen();
     terminal.program("\x1b[?1000h\x1b[?1006h");
 
-    terminal.scroll_at(px(1400.), lines(1.), Modifiers::default());
+    terminal.scroll_at(px(1400.), lines(2.), Modifiers::default());
 
     let report = terminal.input();
     let column: u16 = report
@@ -450,10 +516,10 @@ fn a_legacy_mouse_report_past_column_95_is_dropped(cx: &mut TestAppContext) {
     terminal.widen();
     terminal.program("\x1b[?1000h");
 
-    terminal.scroll(lines(1.), Modifiers::default());
+    terminal.scroll(lines(2.), Modifiers::default());
     assert_eq!(terminal.input(), "\x1b[M`!!");
 
-    terminal.scroll_at(px(1400.), lines(1.), Modifiers::default());
+    terminal.scroll_at(px(1400.), lines(2.), Modifiers::default());
     assert_eq!(terminal.input(), "");
 }
 

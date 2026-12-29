@@ -35,6 +35,7 @@ import {
 import { WorkspaceSwitchProvider } from "./switch-cover";
 import { runOnUISync, scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { hasSoftwareKeyboard } from "@/keyboard";
 import {
   usePanelStore,
@@ -465,7 +466,11 @@ export function MobilePanelsProvider({ children }: { children: ReactNode }) {
   return (
     <MobilePanelsContext.Provider value={value}>
       <SettledPanelContext.Provider value={settledPanel}>
-        {isWeb ? children : <WorkspaceSwitchProvider>{children}</WorkspaceSwitchProvider>}
+        {usesDesktopPresentation ? (
+          children
+        ) : (
+          <WorkspaceSwitchProvider>{children}</WorkspaceSwitchProvider>
+        )}
       </SettledPanelContext.Provider>
     </MobilePanelsContext.Provider>
   );

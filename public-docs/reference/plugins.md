@@ -287,7 +287,8 @@ Do not import `lucide-react-native`, `react-native-svg`, or DOM libraries. Use t
 
 ### Cross-platform rules
 
-Client code runs on iOS, Android, and in browsers through React Native Web. A component that works
+Client code runs on iOS, on Android, in browsers and Electron through React Native Web, and in the
+native desktop app, which has neither a browser nor a DOM. A component that works
 in your browser and crashes on a phone is the most common plugin bug. The rules:
 
 | Do                                                                                                                          | Do not                                                                      |
@@ -300,6 +301,41 @@ in your browser and crashes on a phone is the most common plugin bug. The rules:
 The scaffold's `tsconfig.json` omits the DOM library. Keep DOM globals out of cross-platform
 components; do not add `/// <reference lib="dom" />` or `"DOM"` to `lib`.
 `layout.platform` carries the same value as React Native's `Platform.OS` for rendering decisions.
+
+#### Platform values
+
+| Where Paseo runs             | `Platform.OS` and `layout.platform` | `Platform.select` picks        | DOM |
+| ---------------------------- | ----------------------------------- | ------------------------------ | --- |
+| Browser and the Electron app | `web`                               | `web`, `default`               | Yes |
+| Native desktop app (GPUI)    | `macos` (later `windows`, `linux`)  | `macos`, `native`, `default`   | No  |
+| iPhone and iPad              | `ios`                               | `ios`, `native`, `default`     | No  |
+| Android                      | `android`                           | `android`, `native`, `default` | No  |
+
+`web` means that browser APIs are there, not that the window is large. Two questions therefore need
+two tests:
+
+- **May I use a browser API?** `Platform.OS === "web"`. Everything else takes your native branch, so a
+  plugin that has one for phones already runs in the native desktop app.
+- **Is this a desktop or a phone?** `layout.compact`, and `navigation?.openBrowser` for a workspace
+  browser. Do not read `Platform.OS !== "web"` as "a phone".
+
+Give `Platform.select` a `native` or `default` entry, and a map over platform names a fallback, because
+the native desktop app has names that a plugin written for `ios`, `android` and `web` does not list.
+
+These do not work in the native desktop app, as on phones: `document`, `window` events,
+`localStorage`, `navigator`, `className`, CSS strings and CSS-only style values such as `calc()`,
+refs used as DOM nodes, and libraries that need a DOM, such as CodeMirror, Monaco or a chart library
+that draws into an element. Put such content in an [`HtmlFrame`](#htmlframe). Press handlers, hover
+(`onHoverIn`, `({ hovered }) => style`), focus, keyboard and scroll events of React Native work.
+
+#### What plugin code can reach
+
+Paseo runs plugin code only after the user allows the plugin on that device, and it gets the modules
+of the table above and nothing else of the app. On the native desktop app, as in Electron, there is
+no way from there to files, processes or the app's own native modules: `react-native` has only its
+documented, cross-platform exports, `NativeModules` is empty, `TurboModuleRegistry` is missing, `fetch`
+refuses `file:` URLs, and `Linking` asks before it opens an app. `fetch` there is not bound by CORS, as on
+phones. Read files through `file`, your plugin's server or its RPCs.
 
 ### Uncaught errors
 
@@ -317,7 +353,7 @@ compile code that way, end the source with `//# sourceURL=paseo-plugin://<plugin
 ### Play audio
 
 Call `client.playAudio({ base64, mimeType }): Promise<void>` to play an audio file on the
-current client (browser, Electron, iOS, or Android). Pass the base64 file returned by your
+current client (browser, desktop app, iOS, or Android). Pass the base64 file returned by your
 plugin RPC; no browser globals or platform checks are needed.
 
 ```ts
@@ -364,7 +400,7 @@ Call the function directly from a user interaction so the browser permits a new 
 
 | Platform      | External links                                                     | `navigation.openBrowser`                         |
 | ------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
-| Electron      | System browser for HTTP(S); consent prompt for custom app schemes  | Available; creates a local workspace browser tab |
+| Desktop app   | System browser for HTTP(S); consent prompt for custom app schemes  | Available; creates a local workspace browser tab |
 | Browser web   | New tab with `noopener,noreferrer`; browser handles custom schemes | `undefined`                                      |
 | iOS / Android | OS URL handler for HTTP(S); consent sheet for custom app schemes   | `undefined`                                      |
 
@@ -2469,14 +2505,14 @@ export default function contribute(client: PluginClientContext) {
 
 `PluginScreenProps` contains:
 
-| Field        | Meaning                                                                                                                                                                                                                                                                                                                           |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`      | Typed `PluginTheme` color and font-size tokens for the active Paseo theme.                                                                                                                                                                                                                                                        |
-| `host`       | Selected host `id` and display `label`.                                                                                                                                                                                                                                                                                           |
-| `layout`     | `compact` and the `ios`, `android`, or `web` platform.                                                                                                                                                                                                                                                                            |
-| `params`     | The params the screen was opened with, as string keys and values. `{}` when none.                                                                                                                                                                                                                                                 |
-| `openScreen` | Opens one of this plugin's screens on the screen's host: `{ screenId, params? }`. Unknown screen IDs throw. Requires a Paseo app newer than 0.19.1; set [`requirements.app`](#requirements) or check `typeof openScreen === "function"` on older apps.                                                                            |
-| `navigation` | Optional client navigation. `openAgent({ agentId, serverId? })` and `openWorkspace({ workspaceId, serverId? })` open targets on `serverId`, or on the selected host when omitted. `openBrowser({ url, workspaceId, serverId? })` is available only on Electron; see [links and browsers](#external-links-and-workspace-browsers). |
+| Field        | Meaning                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`      | Typed `PluginTheme` color and font-size tokens for the active Paseo theme.                                                                                                                                                                                                                                                               |
+| `host`       | Selected host `id` and display `label`.                                                                                                                                                                                                                                                                                                  |
+| `layout`     | `compact` and the `platform`. See [Platform values](#platform-values).                                                                                                                                                                                                                                                                   |
+| `params`     | The params the screen was opened with, as string keys and values. `{}` when none.                                                                                                                                                                                                                                                        |
+| `openScreen` | Opens one of this plugin's screens on the screen's host: `{ screenId, params? }`. Unknown screen IDs throw. Requires a Paseo app newer than 0.19.1; set [`requirements.app`](#requirements) or check `typeof openScreen === "function"` on older apps.                                                                                   |
+| `navigation` | Optional client navigation. `openAgent({ agentId, serverId? })` and `openWorkspace({ workspaceId, serverId? })` open targets on `serverId`, or on the selected host when omitted. `openBrowser({ url, workspaceId, serverId? })` is available only in the desktop app; see [links and browsers](#external-links-and-workspace-browsers). |
 
 If `navigation?.supportsFocusHost` is true, pass `focusHost: true` to `openAgent` or `openWorkspace`.
 Paseo selects only the destination host in the workspace sidebar, clears the project and label
@@ -3309,30 +3345,30 @@ Plugin UI runs on desktop, browser, iOS, and Android, across every Paseo theme. 
 
 Recreate styles when `theme` or `layout.compact` changes. `theme.fontSize` exposes `PluginFontSizes` tokens (`sm`, `base`, `lg`, `xl`, `"2xl"`, `"3xl"`, `"4xl"`, `content`, and `code`) scaled by Settings > Appearance (Interface, Content, and Code size). Because `theme.fontSize` is optional on older Paseo apps, provide a numeric fallback such as `theme.fontSize?.base ?? 14`.
 
-| Key                             | Required for               | Use it for                          |
-| ------------------------------- | -------------------------- | ----------------------------------- |
-| `theme.colors.foreground`       | Every primary `Text`       | Titles and body copy                |
-| `theme.colors.foregroundMuted`  | Secondary `Text`           | Labels and supporting copy          |
-| `theme.colors.surface0`         | Root view                  | Panel background                    |
-| `theme.colors.surface1`         | Raised surfaces            | Cards and panels                    |
-| `theme.colors.surface2`         | Control surfaces           | Inputs and secondary controls       |
-| `theme.colors.border`           | Surface boundaries         | Borders and dividers                |
-| `theme.colors.accent`           | Primary action fills       | Buttons and selected states         |
-| `theme.colors.accentForeground` | Text on an accent fill     | Button labels                       |
-| `theme.colors.statusSuccess`    | Success feedback           | Success messages and indicators     |
-| `theme.colors.statusWarning`    | Warning feedback           | Warning messages and indicators     |
-| `theme.colors.statusDanger`     | Failure copy               | Error messages and destructive text |
-| `theme.fontSize?.sm`            | Small labels               | Captions and compact metadata       |
-| `theme.fontSize?.base`          | Body text                  | Default labels, rows, and buttons   |
-| `theme.fontSize?.lg`            | Subheadings                | Section headers                     |
-| `theme.fontSize?.xl`            | Screen titles              | Panel and screen headings           |
-| `theme.fontSize?.["2xl"]`       | Display headings           | Large section titles                |
-| `theme.fontSize?.["3xl"]`       | Prominent headings         | Oversized titles                    |
-| `theme.fontSize?.["4xl"]`       | Hero numbers               | Large KPI or hero headings          |
-| `theme.fontSize?.content`       | Reading text               | Scales with Content size setting    |
-| `theme.fontSize?.code`          | Monospace blocks           | Scales with Code size setting       |
-| `layout.compact`                | Padding and stacking       | `true` on mobile and narrow windows |
-| `layout.platform`               | Platform-specific behavior | `ios`, `android`, or `web`          |
+| Key                             | Required for               | Use it for                              |
+| ------------------------------- | -------------------------- | --------------------------------------- |
+| `theme.colors.foreground`       | Every primary `Text`       | Titles and body copy                    |
+| `theme.colors.foregroundMuted`  | Secondary `Text`           | Labels and supporting copy              |
+| `theme.colors.surface0`         | Root view                  | Panel background                        |
+| `theme.colors.surface1`         | Raised surfaces            | Cards and panels                        |
+| `theme.colors.surface2`         | Control surfaces           | Inputs and secondary controls           |
+| `theme.colors.border`           | Surface boundaries         | Borders and dividers                    |
+| `theme.colors.accent`           | Primary action fills       | Buttons and selected states             |
+| `theme.colors.accentForeground` | Text on an accent fill     | Button labels                           |
+| `theme.colors.statusSuccess`    | Success feedback           | Success messages and indicators         |
+| `theme.colors.statusWarning`    | Warning feedback           | Warning messages and indicators         |
+| `theme.colors.statusDanger`     | Failure copy               | Error messages and destructive text     |
+| `theme.fontSize?.sm`            | Small labels               | Captions and compact metadata           |
+| `theme.fontSize?.base`          | Body text                  | Default labels, rows, and buttons       |
+| `theme.fontSize?.lg`            | Subheadings                | Section headers                         |
+| `theme.fontSize?.xl`            | Screen titles              | Panel and screen headings               |
+| `theme.fontSize?.["2xl"]`       | Display headings           | Large section titles                    |
+| `theme.fontSize?.["3xl"]`       | Prominent headings         | Oversized titles                        |
+| `theme.fontSize?.["4xl"]`       | Hero numbers               | Large KPI or hero headings              |
+| `theme.fontSize?.content`       | Reading text               | Scales with Content size setting        |
+| `theme.fontSize?.code`          | Monospace blocks           | Scales with Code size setting           |
+| `layout.compact`                | Padding and stacking       | `true` on mobile and narrow windows     |
+| `layout.platform`               | Platform-specific behavior | See [Platform values](#platform-values) |
 
 Do not hardcode `#000`, `#fff`, or React Native's default text color. Primary copy uses `foreground`. Labels use `foregroundMuted`. Tighten padding when `layout.compact` is true.
 
@@ -3991,16 +4027,16 @@ Paseo mounts your panel once it knows the file exists and its size, without read
 rendering; changing them does not re-render your panel. A `watch` listener, or a re-render from
 `useFileText`, `useFileBytes`, or `useFileUrl`, is how your panel learns they changed:
 
-| Member                           | Meaning                                                                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------- |
-| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).     |
-| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                         |
-| `readText()`                     | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`.      |
-| `readBytes()`                    | Reads the file's bytes.                                                                     |
-| `url()`                          | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame`.    |
-| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote. |
-| `writeBytes(bytes, options?)`    | The same for bytes.                                                                         |
-| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.         |
+| Member                           | Meaning                                                                                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`, `name`, `extension`      | Absolute path on the host, basename, and lowercase extension without the dot (or `""`).                                                                                                  |
+| `size`, `modifiedAt`, `mimeType` | Size in bytes, modification timestamp, and host-reported MIME type.                                                                                                                      |
+| `readText()`                     | Reads the file as UTF-8. A byte order mark is dropped and written back by `writeText`.                                                                                                   |
+| `readBytes()`                    | Reads the file's bytes.                                                                                                                                                                  |
+| `url()`                          | A local `blob:` (web) or `file:` (native) URL of the current bytes, for `DocumentFrame` and `Image`. To read them, call `readBytes`; `fetch` of the URL fails in the native desktop app. |
+| `writeText(text, options?)`      | Writes UTF-8 text if the file has not changed on disk since this handle last read or wrote.                                                                                              |
+| `writeBytes(bytes, options?)`    | The same for bytes.                                                                                                                                                                      |
+| `watch(listener)`                | Calls `listener(event)` with a `PluginFileEvent`; returns the unsubscribe function.                                                                                                      |
 
 A `PluginFileEvent` is `{ type: "changed" }` or `{ type: "deleted" }`. Switch on `type`; later
 versions may add fields. Your panel stays mounted when the file is deleted. `watch` reports
@@ -4105,7 +4141,8 @@ Import `DocumentFrame` from `@getpaseo/plugin/client/ui` to display a local file
 Web inspects the local URL’s media type before mounting the iframe. PDF uses the browser’s PDF
 viewer without a sandbox; every other type, including HTML and unknown types, keeps a full sandbox
 with no scripts or same-origin access. Native uses a WebView with JavaScript, storage, and further
-navigation disabled. Where the platform cannot show the document inline, such as a PDF on Android,
+navigation disabled, and the native desktop app the system's web view with the same limits and its
+PDF viewer. Where the platform cannot show the document inline, such as a PDF on Android,
 `DocumentFrame` shows a message naming the file type instead, so render it on every platform.
 
 Inline PDF rendering needs a daemon from Paseo 0.13.0 or later; older daemons report PDFs as
@@ -4161,11 +4198,12 @@ first.
 
 The page cannot use storage, cookies, popups, forms, downloads or navigation, and has no network
 beyond the `csp` origins. It sees `document.documentElement.dataset.paseoPlatform` set to `"ios"`,
-`"android"` or `"web"`. Only `https` and `wss` origins are accepted; wildcard-only, scheme-only,
+`"android"` or `"web"`; the desktop app is `"web"` here, native or not, because the page behaves as in
+a browser. Only `https` and `wss` origins are accepted; wildcard-only, scheme-only,
 `http`, IP-address and quoted entries are dropped and reported through `onError` (`type: "csp"`). A
 page that navigates itself cannot be stopped before the request on web: on web the frame is replaced
 with an empty page, queued messages are dropped, and `onError` reports `type: "navigation"`; on
-native the navigation is refused. Anything the page can read inside the frame, it can send to an
+native, the native desktop app included, the navigation is refused. Anything the page can read inside the frame, it can send to an
 origin in `connectDomains`, so list only origins the user approved.
 
 **Version requirement:** Apps older than the release that introduces `HtmlFrame` do not export it

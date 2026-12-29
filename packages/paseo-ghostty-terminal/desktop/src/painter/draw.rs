@@ -1,18 +1,22 @@
 //! Draws a prepared frame. Every edge of a fill is snapped to a device pixel
 //! from the same column or line number, so neighbors share it exactly.
 
+use std::f32::consts::TAU;
 use std::ops::Range;
 
 use gpui::{
-    fill, point, px, rgba, size, App, Bounds, ContentMask, Hsla, PathBuilder, Pixels, Point,
-    ShapedLine, TextAlign, UnderlineStyle, Window,
+    fill, point, px, rgba, size, App, Bounds, ContentMask, Hsla, Pixels, Point, ShapedLine,
+    TextAlign, TransformationMatrix, Window,
 };
-use paseo_ghostty_vt::{CursorStyle, Underline};
+use paseo_ghostty_vt::{CursorStyle, ImageLayer, Underline};
 
-use super::metrics::{baseline, Metrics};
-use super::row::{color, Content, Decoration, DecorationKind, RowLayout, RowShaper};
-use super::sprites::{Corner, Rect, Shape, Sprite};
-use super::{CursorMark, Prepared};
+use super::metrics::{baseline, Metrics, PARTING};
+use super::row::{color, Content, Decoration, DecorationKind, Parting, RowLayout, RowShaper, Text};
+use super::sprites::{Dither, Rect, Sprite, Sprites};
+use super::{row, CursorMark, Prepared};
+
+/// How far a curly underline starts above the bottom of the cell, in device pixels.
+const CURL_RISE: i32 = 3;
 
 impl Prepared {
     pub fn paint(
@@ -28,6 +32,7 @@ impl Prepared {
         };
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             window.paint_quad(fill(bounds, color(self.screen.background)));
+            self.paint_images(&grid, ImageLayer::BelowBackground, window);
             // All fills first, so none covers a glyph overhanging from above.
             for (line, row) in self.rows.iter().enumerate() {
                 for background in &row.layout.backgrounds {
@@ -35,9 +40,22 @@ impl Prepared {
                     window.paint_quad(fill(grid.bounds(rect), color(background.color)));
                 }
             }
-            let highlight = argb(self.screen.highlight.background);
+            self.paint_images(&grid, ImageLayer::BelowText, window);
+            let highlight = argb(self.screen.viewport.highlight.background);
             for (columns, line) in self.selection_quads() {
-                window.paint_quad(fill(grid.bounds(grid.cells(columns, line)), highlight));
+                let area = grid.cells(columns.clone(), line);
+                window.paint_quad(fill(grid.bounds(area), highlight));
+                let Some(selected) = &self.rows[line].selected else {
+                    continue;
+                };
+                for background in &selected.backgrounds {
+                    let start = background.columns.start.max(columns.start);
+                    let end = background.columns.end.min(columns.end);
+                    if start < end {
+                        let area = grid.cells(start..end, line);
+                        window.paint_quad(fill(grid.bounds(area), color(background.color)));
+                    }
+                }
             }
             for (line, row) in self.rows.iter().enumerate() {
                 match (&self.screen.selected[line], &row.selected) {
@@ -54,16 +72,18 @@ impl Prepared {
                         {
                             let mask = ContentMask { bounds: area };
                             window.with_content_mask(Some(mask), |window| {
-                                grid.paint_row(layout, line, window, cx);
+                                grid.paint_row(layout, line, &self.sprites, window, cx);
                             });
                         }
                     }
-                    _ => grid.paint_row(&row.layout, line, window, cx),
+                    _ => grid.paint_row(&row.layout, line, &self.sprites, window, cx),
                 }
             }
             if let Some(mark) = cursor {
                 self.paint_cursor(&grid, mark, window, cx);
             }
+            self.paint_images(&grid, ImageLayer::AboveText, window);
+            self.paint_tiles(&grid, window);
         });
     }
 
@@ -94,7 +114,7 @@ impl Prepared {
                 ..area
             }),
             CursorStyle::Underline => paint(Rect {
-                y0: area.y1 - 2 * stroke,
+                y0: area.y1 - stroke,
                 ..area
             }),
             CursorStyle::HollowBlock => {
@@ -122,15 +142,20 @@ impl Prepared {
         // The character under a block cursor, in the background color.
         match Content::of(&cell) {
             Content::Blank => {}
-            Content::Sprite(shape) => {
-                grid.paint_sprite(shape, column, line, color(screen.background), window);
+            Content::Sprite(glyph) => {
+                let sprite = row::Sprite {
+                    column,
+                    glyph,
+                    color: screen.background,
+                };
+                grid.paint_sprite(&sprite, line, &self.sprites, window, cx);
             }
             Content::Text(_) => {
                 let shaper = RowShaper {
                     metrics: grid.metrics,
                     text_system: window.text_system(),
                     default_background: screen.background,
-                    recolor: None,
+                    selected: None,
                 };
                 let glyph = shaper.glyph(&cell, screen.background);
                 let mask = ContentMask {
@@ -178,7 +203,7 @@ impl Grid<'_> {
         px(device as f32 / self.metrics.scale)
     }
 
-    fn bounds(&self, rect: Rect) -> Bounds<Pixels> {
+    pub fn bounds(&self, rect: Rect) -> Bounds<Pixels> {
         Bounds::new(
             point(self.length(rect.x0), self.length(rect.y0)),
             size(
@@ -196,22 +221,60 @@ impl Grid<'_> {
         ]
     }
 
-    fn paint_row(&self, row: &RowLayout, line: usize, window: &mut Window, cx: &mut App) {
+    fn paint_row(
+        &self,
+        row: &RowLayout,
+        line: usize,
+        sprites: &Sprites,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         for sprite in &row.sprites {
-            self.paint_sprite(
-                sprite.shape,
-                sprite.column,
-                line,
-                color(sprite.color),
-                window,
-            );
+            self.paint_sprite(sprite, line, sprites, window, cx);
+        }
+        let crosses_text =
+            |decoration: &&Decoration| decoration.kind == DecorationKind::Strikethrough;
+        for decoration in row.decorations.iter().filter(|it| !crosses_text(it)) {
+            self.paint_decoration(decoration, line, sprites, window, cx);
+        }
+        for parting in &row.partings {
+            self.paint_parting(parting, line, window, cx);
         }
         for text in &row.text {
             self.paint_text(&text.line, text.column, line, window, cx);
         }
-        for decoration in &row.decorations {
-            self.paint_decoration(decoration, line, window);
+        for decoration in row.decorations.iter().filter(crosses_text) {
+            self.paint_decoration(decoration, line, sprites, window, cx);
         }
+    }
+
+    /// Clears the underline around a character, by drawing the character all
+    /// around where it goes, in the color of the cell.
+    fn paint_parting(&self, parting: &Parting, line: usize, window: &mut Window, cx: &mut App) {
+        const STEPS: u8 = 12;
+        let Text { column, line: text } = &parting.text;
+        let cell = self.cells(*column..column + 1, line);
+        let (above, below) = if parting.curly {
+            (CURL_RISE + 1, CURL_RISE)
+        } else {
+            let stroke = self.metrics.underline();
+            (2 * stroke, 2 * stroke)
+        };
+        let mask = ContentMask {
+            bounds: self.bounds(Rect {
+                y0: cell.y1 - above,
+                y1: cell.y1 + below,
+                ..cell
+            }),
+        };
+        let origin = self.text_origin(text, *column, line);
+        window.with_content_mask(Some(mask), |window| {
+            for step in 0..STEPS {
+                let (y, x) = (f32::from(step) * TAU / f32::from(STEPS)).sin_cos();
+                let around = point(px(x * PARTING), px(y * PARTING));
+                self.paint_line(text, origin + around, window, cx);
+            }
+        });
     }
 
     fn paint_text(
@@ -222,18 +285,31 @@ impl Grid<'_> {
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.paint_line(text, self.text_origin(text, column, line), window, cx);
+    }
+
+    fn text_origin(&self, text: &ShapedLine, column: u16, line: usize) -> Point<Pixels> {
         let metrics = self.metrics;
         // A fallback font has its own ascent; keep it on the row's baseline.
         let drop = metrics.baseline - baseline(metrics.line_height, text.ascent, text.descent);
-        let origin = point(
+        point(
             self.origin.x + metrics.cell_width * f32::from(column),
             self.length(self.y(line)) + drop,
-        );
+        )
+    }
+
+    fn paint_line(
+        &self,
+        text: &ShapedLine,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         // Painting fails only for a glyph that cannot be rasterized; leave the
         // rest of the frame.
         let _ = text.paint(
             origin,
-            metrics.line_height,
+            self.metrics.line_height,
             TextAlign::Left,
             None,
             window,
@@ -243,143 +319,113 @@ impl Grid<'_> {
 
     fn paint_sprite(
         &self,
-        shape: Shape,
-        column: u16,
+        sprite: &row::Sprite,
         line: usize,
-        color: Hsla,
+        sprites: &Sprites,
         window: &mut Window,
+        cx: &App,
     ) {
+        let &row::Sprite {
+            column,
+            glyph,
+            color: tint,
+        } = sprite;
         let cell = self.cells(column..column + 1, line);
-        let place = |rect: Rect| {
-            self.bounds(Rect {
-                x0: cell.x0 + rect.x0,
-                y0: cell.y0 + rect.y0,
-                x1: cell.x0 + rect.x1,
-                y1: cell.y0 + rect.y1,
-            })
-        };
-        let stroke = self.metrics.stroke();
-        for sprite in shape.sprites(cell.x1 - cell.x0, cell.y1 - cell.y0, stroke) {
-            match sprite {
-                Sprite::Fill { rect, alpha } => {
-                    window.paint_quad(fill(place(rect), color.opacity(alpha)));
-                }
-                Sprite::Arc {
-                    rect,
-                    corner,
-                    thickness,
-                } => {
-                    self.paint_arc(place(rect), corner, self.length(thickness), color, window);
-                }
-            }
-        }
-    }
-
-    /// The straight parts are quads, like the lines they join; only the quarter
-    /// circle between them is a path.
-    fn paint_arc(
-        &self,
-        area: Bounds<Pixels>,
-        corner: Corner,
-        width: Pixels,
-        color: Hsla,
-        window: &mut Window,
-    ) {
-        let half = width / 2.;
-        let (left, right) = (area.left(), area.right());
-        let (top, bottom) = (area.top(), area.bottom());
-        // Where the center lines of the two sides meet, and where each leaves.
-        let (meet, end) = match corner {
-            Corner::TopLeft => (point(left + half, top + half), point(right, bottom)),
-            Corner::TopRight => (point(right - half, top + half), point(left, bottom)),
-            Corner::BottomRight => (point(right - half, bottom - half), point(left, top)),
-            Corner::BottomLeft => (point(left + half, bottom - half), point(right, top)),
-        };
-        let toward = |to: Pixels, from: Pixels| if to > from { 1. } else { -1. };
-        let (dx, dy) = (toward(end.x, meet.x), toward(end.y, meet.y));
-        let radius = (end.x - meet.x).abs().min((end.y - meet.y).abs());
-        let (turn_x, turn_y) = (meet.x + radius * dx, meet.y + radius * dy);
-
-        let mut line = |from: Point<Pixels>, to: Point<Pixels>| {
-            let bounds = Bounds::from_corners(from.min(&to), from.max(&to));
-            window.paint_quad(fill(bounds, color));
-        };
-        line(point(meet.x - half, turn_y), point(meet.x + half, end.y));
-        line(point(turn_x, meet.y - half), point(end.x, meet.y + half));
-
-        // A cubic this far along its tangents is within 0.03% of a circle.
-        let pull = radius * (1. - 0.5523);
-        let mut path = PathBuilder::stroke(width);
-        path.move_to(point(meet.x, turn_y));
-        path.cubic_bezier_to(
-            point(turn_x, meet.y),
-            point(meet.x, meet.y + pull * dy),
-            point(meet.x + pull * dx, meet.y),
+        let start = self.cells(0..0, 0);
+        let sprite = sprites.get(
+            glyph,
+            Dither::at(glyph, cell.x0 - start.x0, cell.y0 - start.y0),
         );
-        if let Ok(path) = path.build() {
-            window.paint_path(path, color);
-        }
+        self.paint_svg(cell, &sprite, color(tint), window, cx);
     }
 
-    fn paint_decoration(&self, decoration: &Decoration, line: usize, window: &mut Window) {
-        let area = self.cells(decoration.columns.clone(), line);
-        let stroke = self.metrics.stroke();
+    fn paint_svg(&self, rect: Rect, sprite: &Sprite, color: Hsla, window: &mut Window, cx: &App) {
+        // Fails only for a drawing that is not one; leave the rest of the frame.
+        let _ = window.paint_svg(
+            self.bounds(rect),
+            sprite.key.clone(),
+            Some(sprite.svg.as_bytes()),
+            TransformationMatrix::unit(),
+            color,
+            cx,
+        );
+    }
+
+    fn paint_decoration(
+        &self,
+        decoration: &Decoration,
+        line: usize,
+        sprites: &Sprites,
+        window: &mut Window,
+        cx: &App,
+    ) {
+        let columns = decoration.columns.clone();
+        let area = self.cells(columns.clone(), line);
         let color = color(decoration.color);
-        let baseline =
-            area.y0 + (f32::from(self.metrics.baseline) * self.metrics.scale).round() as i32;
-        // Under the baseline, as far as the cell has room for `height`.
-        let below = |height: i32| (baseline + stroke).min(area.y1 - height);
-        let mut paint = |x0: i32, x1: i32, y: i32| {
+        let stroke = self.metrics.underline();
+        let mut paint = |x0: i32, x1: i32, y0: i32, height: i32, color: Hsla| {
             let rect = Rect {
                 x0,
-                y0: y,
+                y0,
                 x1,
-                y1: y + stroke,
+                y1: y0 + height,
             };
             window.paint_quad(fill(self.bounds(rect), color));
         };
-        // Dashes are placed from the left of the grid, so that runs of
-        // different colors stay in step.
-        let mut dashes = |on: i32, period: i32, y: i32| {
-            let left = self.x(0);
-            let mut x = left + (area.x0 - left) / period * period;
-            while x < area.x1 {
-                let (x0, x1) = (x.max(area.x0), (x + on).min(area.x1));
-                if x0 < x1 {
-                    paint(x0, x1, y);
-                }
-                x += period;
-            }
-        };
+        // A line is centered on the bottom of the cell, so a thicker one is
+        // partly over the row below.
+        let under = area.y1 + self.metrics.underline_overhang() - stroke;
         match decoration.kind {
-            DecorationKind::Overline => paint(area.x0, area.x1, area.y0),
+            DecorationKind::Overline => paint(area.x0, area.x1, area.y0, stroke, color),
             DecorationKind::Strikethrough => {
-                paint(area.x0, area.x1, area.y0 + (area.y1 - area.y0 - stroke) / 2);
+                let stroke = self.metrics.strikethrough();
+                let y0 = area.y0 + (area.y1 - area.y0) / 2 - (stroke + 1) / 2;
+                if stroke % 2 == 1 {
+                    paint(area.x0, area.x1, y0, stroke, color);
+                } else {
+                    // xterm.js has it between two pixels.
+                    let faint = color.opacity(0.5);
+                    paint(area.x0, area.x1, y0 - 1, 1, faint);
+                    paint(area.x0, area.x1, y0, stroke - 1, color);
+                    paint(area.x0, area.x1, y0 + stroke - 1, 1, faint);
+                }
             }
             DecorationKind::Underline(Underline::None) => {}
             DecorationKind::Underline(Underline::Single) => {
-                paint(area.x0, area.x1, below(stroke));
+                paint(area.x0, area.x1, under, stroke, color);
             }
             DecorationKind::Underline(Underline::Double) => {
-                let y = below(3 * stroke);
-                paint(area.x0, area.x1, y);
-                paint(area.x0, area.x1, y + 2 * stroke);
+                paint(area.x0, area.x1, under, stroke, color);
+                paint(area.x0, area.x1, under + 2 * stroke, stroke, color);
             }
             DecorationKind::Underline(Underline::Dotted) => {
-                dashes(stroke, 2 * stroke, below(stroke));
+                let mut x = area.x0;
+                while x < area.x1 {
+                    paint(x, (x + stroke).min(area.x1), under, stroke, color);
+                    x += 2 * stroke;
+                }
             }
             DecorationKind::Underline(Underline::Dashed) => {
-                dashes(3 * stroke, 5 * stroke, below(stroke));
+                for column in columns {
+                    let cell = self.cells(column..column + 1, line);
+                    let width = cell.x1 - cell.x0;
+                    let (dash, gap) = (width * 6 / 10, width * 3 / 10);
+                    paint(cell.x0, cell.x0 + dash, under, stroke, color);
+                    paint(cell.x0 + dash + gap, cell.x1, under, stroke, color);
+                }
             }
             DecorationKind::Underline(Underline::Curly) => {
-                // GPUI's wave is three strokes tall.
-                let origin = point(self.length(area.x0), self.length(below(3 * stroke)));
-                let style = UnderlineStyle {
-                    thickness: self.length(stroke),
-                    color: Some(color),
-                    wavy: true,
-                };
-                window.paint_underline(origin, self.length(area.x1 - area.x0), &style);
+                let (sprite, height) = sprites.curl();
+                for column in columns {
+                    let cell = self.cells(column..column + 1, line);
+                    let top = cell.y1 - CURL_RISE;
+                    let rect = Rect {
+                        y0: top,
+                        y1: top + height,
+                        ..cell
+                    };
+                    self.paint_svg(rect, &sprite, color, window, cx);
+                }
             }
         }
     }

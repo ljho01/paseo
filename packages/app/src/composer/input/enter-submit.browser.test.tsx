@@ -54,6 +54,7 @@ function renderComposer(options: {
   pointer?: PointerCapabilitiesSource;
   hardwareKeyboard?: HardwareKeyboardPresenceSource;
   onSubmit: (payload: MessagePayload) => void;
+  onQueue?: (payload: MessagePayload) => void;
 }) {
   // The draft the composer last reported to its owner.
   let draft = "";
@@ -82,7 +83,9 @@ function renderComposer(options: {
                   cwd="/workspace"
                   attachmentMenuItems={EMPTY_MENU_ITEMS}
                   client={null}
-                  defaultSendBehavior="interrupt"
+                  isAgentRunning={Boolean(options.onQueue)}
+                  onQueue={options.onQueue}
+                  defaultSendBehavior={options.onQueue ? "queue" : "interrupt"}
                   sendShortcut={options.sendShortcut ?? "enter"}
                   textReplacement={EMPTY_REPLACEMENT}
                 />
@@ -134,7 +137,26 @@ describe("MessageInput Enter-to-send across compact and desktop/touch capabiliti
     await userEvent.type(textbox, "second line");
     await userEvent.keyboard("{Enter}");
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]?.text).toBe("hello compact web\nsecond line");
+    expect(submitted[0]).toMatchObject({ text: "hello compact web\nsecond line", manual: true });
+  });
+
+  it("marks a press on Queue as a manual submission", async () => {
+    const onSubmit = vi.fn();
+    const onQueue = vi.fn();
+    renderComposer({ onSubmit, onQueue });
+
+    const textbox = page.getByRole("textbox", { name: "Message agent..." });
+    await textbox.click();
+    await userEvent.type(textbox, "follow up");
+    await page.getByRole("button", { name: "Queue message" }).click();
+
+    expect(onQueue).toHaveBeenCalledExactlyOnceWith({
+      text: "follow up",
+      attachments: [],
+      cwd: "/workspace",
+      manual: true,
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("respects mod-enter in a narrow desktop web viewport (520px)", async () => {

@@ -1,12 +1,10 @@
-import type { SourceFileBudgets } from "./resource-budget-tables";
+import { resolveResourceBudgets } from "./resource-budget-tables";
 
-// Keep active + 2 MRU workspaces mounted on GPUI for instant A<->B<->C switching
-// while capping retained C++ Fabric ShadowTrees.
-export const workspaceDeckRetentionLimit = 3;
-export const mountedTabsPerPane = 3;
-export const hiddenTimelineRetentionLimit = 6;
+// The same as in Electron: a hidden workspace with two long chats holds about 10 MB here, and
+// `onMemoryWarning` drops the hidden ones when memory runs low.
+const RESOURCE_BUDGETS = resolveResourceBudgets({ isNative: false });
 
-export const sourceFileBudgets: SourceFileBudgets = {
-  highlighted: 10 * 1024 * 1024,
-  plain: 50 * 1024 * 1024,
-};
+export const workspaceDeckRetentionLimit = RESOURCE_BUDGETS.workspaceDeckRetentionLimit;
+export const mountedTabsPerPane = RESOURCE_BUDGETS.mountedTabsPerPane;
+export const hiddenTimelineRetentionLimit = RESOURCE_BUDGETS.hiddenTimelineRetentionLimit;
+export const sourceFileBudgets = RESOURCE_BUDGETS.sourceFileBudgets;

@@ -54,21 +54,21 @@ describe("getCompactSheetKeyboardBehavior", () => {
 
 describe("getDialogPresentation", () => {
   it("shows a bottom sheet on compact screens and a dialog on wide ones, on every host", () => {
-    for (const hasDom of [true, false]) {
-      expect(getDialogPresentation({ isCompact: true, hasDom }).surface).toBe("sheet");
-      expect(getDialogPresentation({ isCompact: false, hasDom }).surface).toBe("dialog");
+    for (const hasPortal of [true, false]) {
+      expect(getDialogPresentation({ isCompact: true, hasPortal }).surface).toBe("sheet");
+      expect(getDialogPresentation({ isCompact: false, hasPortal }).surface).toBe("dialog");
     }
   });
 
   it("closes a dialog on Back through its owner so the fade runs, and dismisses a bottom sheet in place", () => {
-    expect(getDialogPresentation({ isCompact: false, hasDom: false }).back).toBe("close");
-    expect(getDialogPresentation({ isCompact: true, hasDom: false }).back).toBe("dismiss");
+    expect(getDialogPresentation({ isCompact: false, hasPortal: false }).back).toBe("close");
+    expect(getDialogPresentation({ isCompact: true, hasPortal: false }).back).toBe("dismiss");
   });
 
-  it("keeps the app-wide sheet stack as the host wherever there is no DOM to portal into", () => {
-    expect(getDialogPresentation({ isCompact: false, hasDom: false }).host).toBe("stack");
-    expect(getDialogPresentation({ isCompact: true, hasDom: false }).host).toBe("stack");
-    expect(getDialogPresentation({ isCompact: true, hasDom: true }).host).toBe("stack");
-    expect(getDialogPresentation({ isCompact: false, hasDom: true }).host).toBe("portal");
+  it("keeps the app-wide sheet stack as the host wherever dialogs have no portal", () => {
+    expect(getDialogPresentation({ isCompact: false, hasPortal: false }).host).toBe("stack");
+    expect(getDialogPresentation({ isCompact: true, hasPortal: false }).host).toBe("stack");
+    expect(getDialogPresentation({ isCompact: true, hasPortal: true }).host).toBe("stack");
+    expect(getDialogPresentation({ isCompact: false, hasPortal: true }).host).toBe("portal");
   });
 });

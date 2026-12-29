@@ -1,14 +1,16 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import Check from "lucide-react-native/icons/check";
+import { useContributedThemesBridge } from "@/appearance/provider";
 import { AdaptiveModalSheet, SheetFooter } from "@/components/adaptive-modal-sheet";
 import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { useIsCompactFormFactor } from "@/constants/layout";
+import { returnFocus } from "@/keyboard/native-focus";
 import { useProjectSuggestions, type ProjectSuggestionsController } from "@/project-suggestions";
 import type { Theme } from "@/styles/theme";
 import type { OnboardingModel, OnboardingState, OnboardingStepId } from "./model";
@@ -24,6 +26,7 @@ const accentForegroundMapping = (theme: Theme) => ({ color: theme.colors.accentF
 export function OnboardingModal({ model, state }: { model: OnboardingModel; state: OpenState }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
+  const contextBridge = useContributedThemesBridge();
   const step = state.steps[state.stepIndex];
   const isFirst = state.stepIndex === 0;
   const isLast = state.stepIndex === state.steps.length - 1;
@@ -37,7 +40,13 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
   const handleComplete = useCallback(() => {
     void model.complete();
   }, [model]);
-  const handleBack = useCallback(() => model.back(), [model]);
+  const bodyRef = useRef<View | null>(null);
+  const firstTabRef = useRef<View | null>(null);
+  const handleBack = useCallback(() => {
+    // The first step has no Back button to keep the focus.
+    if (state.stepIndex === 1) returnFocus(bodyRef.current, firstTabRef.current);
+    model.back();
+  }, [model, state.stepIndex]);
   const { visit } = state;
   // A step's own work runs before it moves on; from the last step, moving on finishes setup.
   const handleAdvance = useCallback(() => model.next(visit), [model, visit]);
@@ -106,6 +115,7 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
     <AdaptiveModalSheet
       visible
       onClose={handleComplete}
+      contextBridge={contextBridge}
       header={isCompact ? compactHeader : undefined}
       footer={isCompact ? actions : undefined}
       scrollable={false}
@@ -115,8 +125,10 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
       contentStyle={styles.content}
       testID="onboarding-modal"
     >
-      <View style={styles.body}>
-        {isCompact ? null : <StepRail state={state} onSelect={model.goTo} />}
+      <View ref={bodyRef} style={styles.body}>
+        {isCompact ? null : (
+          <StepRail state={state} onSelect={model.goTo} firstTabRef={firstTabRef} />
+        )}
         <View style={styles.pane}>
           <ScrollView style={styles.paneScroll}>
             {/* Padding lives on a wrapper: the ScrollView's contentContainerStyle skips Unistyles. */}
@@ -190,9 +202,11 @@ function usePrimaryAction(input: {
 function StepRail({
   state,
   onSelect,
+  firstTabRef,
 }: {
   state: OpenState;
   onSelect: (step: OnboardingStepId) => void;
+  firstTabRef: RefObject<View | null>;
 }) {
   const { t } = useTranslation();
   return (
@@ -207,6 +221,7 @@ function StepRail({
         {state.steps.map((step, index) => (
           <StepRailItem
             key={step}
+            ref={index === 0 ? firstTabRef : undefined}
             step={step}
             number={index + 1}
             current={index === state.stepIndex}
@@ -220,12 +235,14 @@ function StepRail({
 }
 
 function StepRailItem({
+  ref,
   step,
   number,
   current,
   done,
   onSelect,
 }: {
+  ref?: RefObject<View | null>;
   step: OnboardingStepId;
   number: number;
   current: boolean;
@@ -246,6 +263,7 @@ function StepRailItem({
   );
   return (
     <PressHighlight
+      ref={ref}
       style={itemStyle}
       onPress={handlePress}
       accessibilityRole="tab"

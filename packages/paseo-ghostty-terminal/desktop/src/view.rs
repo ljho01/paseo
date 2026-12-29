@@ -4,15 +4,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{div, AnyElement, App, AppContext, Entity, IntoElement, Subscription, Window};
+use rn_gpui_module::HostId;
 
 use crate::controller::{Controller, Emit, Output};
 use crate::input::{AppShortcut, Platform};
+use crate::links::LinkTarget;
 use crate::menu::register_view;
 use crate::painter::FontSpec;
 use crate::session::SessionRegistry;
 use crate::surface::TerminalSurface;
 use crate::{
-    shared_registry, OnTerminalInput, OnTerminalResize, OnTerminalSelectionChange,
+    shared_registry, OnTerminalFilePaste, OnTerminalFindResult, OnTerminalInput,
+    OnTerminalLinkOpen, OnTerminalLinkText, OnTerminalResize, OnTerminalSelectionChange,
     PaseoGhosttyTerminalViewChanged, PaseoGhosttyTerminalViewContext,
     PaseoGhosttyTerminalViewProps, PaseoGhosttyTerminalViewSpec,
 };
@@ -68,7 +71,7 @@ impl TerminalView {
                 }
             });
         attached.surface.update(cx, |surface, cx| {
-            surface.set_presented(presented);
+            surface.set_presented(presented, cx);
             surface.set_font(font, cx);
         });
         &self.attached.insert(attached).surface
@@ -92,10 +95,11 @@ impl TerminalView {
                 })
                 .collect(),
         );
+        let window = HostId::of_tag(cx.tag()).unwrap_or(HostId::FIRST);
         // A mount batch, which is what creates and updates a node, has an `App`.
         if let Some(app) = cx.host_mut().app() {
             self.show(
-                shared_registry(),
+                &shared_registry(window),
                 props.session_id(),
                 props.presented(),
                 FontSpec {
@@ -104,6 +108,9 @@ impl TerminalView {
                 },
                 app,
             );
+            self.controller.with_surface(app, |surface, _| {
+                surface.set_scrollbar(props.scrollbar());
+            });
         }
     }
 }
@@ -123,6 +130,31 @@ impl PaseoGhosttyTerminalViewSpec for TerminalView {
             Output::Selection(has_selection) => {
                 events.terminal_selection_change(OnTerminalSelectionChange { has_selection })
             }
+            Output::PasteFiles(paths) => events.terminal_file_paste(OnTerminalFilePaste { paths }),
+            Output::FindRequest => events.terminal_find_request(),
+            Output::Find(result) => events.terminal_find_result(OnTerminalFindResult {
+                index: result.index.map_or(-1, |index| index as i32),
+                count: result.count as i32,
+                limited: result.limited,
+                covered: result.covered,
+            }),
+            Output::FindLinks { line, text } => {
+                events.terminal_link_text(OnTerminalLinkText { line, text })
+            }
+            Output::OpenLink { target, aside } => events.terminal_link_open(match target {
+                LinkTarget::Uri(uri) => OnTerminalLinkOpen {
+                    uri,
+                    line: -1,
+                    index: -1,
+                    aside,
+                },
+                LinkTarget::Found { line, index } => OnTerminalLinkOpen {
+                    uri: String::new(),
+                    line,
+                    index,
+                    aside,
+                },
+            }),
         });
         let mut view = TerminalView::new(Platform::CURRENT, emit);
         view.apply(props, cx);
@@ -149,8 +181,36 @@ impl PaseoGhosttyTerminalViewSpec for TerminalView {
         cx.with_window(|window, app| self.controller.blur(window, app));
     }
 
-    fn paste(&mut self, text: String, _cx: &mut PaseoGhosttyTerminalViewContext) {
+    fn paste(&mut self, text: String, cx: &mut PaseoGhosttyTerminalViewContext) {
+        cx.with_window(|window, app| self.controller.end_composition(window, app));
         self.controller.paste(&text);
+    }
+
+    fn set_links(
+        &mut self,
+        line: i32,
+        starts: Vec<i32>,
+        ends: Vec<i32>,
+        cx: &mut PaseoGhosttyTerminalViewContext,
+    ) {
+        if let Some(app) = cx.host_mut().app() {
+            self.controller.with_surface(app, |surface, cx| {
+                surface.set_links(line, &starts, &ends, cx);
+            });
+        }
+    }
+
+    fn set_find_field(
+        &mut self,
+        width: f32,
+        height: f32,
+        cx: &mut PaseoGhosttyTerminalViewContext,
+    ) {
+        if let Some(app) = cx.host_mut().app() {
+            self.controller.with_surface(app, |surface, cx| {
+                surface.set_find_field(width, height, cx);
+            });
+        }
     }
 
     fn render(

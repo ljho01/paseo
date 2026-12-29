@@ -1,6 +1,7 @@
 import { Alert } from "react-native";
 import { getDesktopHost, type DesktopDialogAskOptions } from "@/desktop/host";
 import { isNative } from "@/constants/platform";
+import { blurFocusedControl } from "@/keyboard/native-focus";
 
 export interface ConfirmDialogInput {
   title: string;
@@ -49,13 +50,6 @@ async function showNativeConfirmDialog(input: ConfirmDialogInput): Promise<boole
   });
 }
 
-function getDesktopApi() {
-  if (isNative) {
-    return null;
-  }
-  return getDesktopHost();
-}
-
 function buildDesktopAskOptions(input: ConfirmDialogInput): DesktopDialogAskOptions {
   const labels = resolveButtonLabels(input);
 
@@ -67,8 +61,9 @@ function buildDesktopAskOptions(input: ConfirmDialogInput): DesktopDialogAskOpti
   };
 }
 
-function blurActiveWebElement(): void {
+function blurActiveElement(): void {
   if (isNative) {
+    blurFocusedControl();
     return;
   }
   const activeElement = (globalThis as { document?: Document }).document?.activeElement;
@@ -76,12 +71,12 @@ function blurActiveWebElement(): void {
 }
 
 async function showDesktopConfirmDialog(input: ConfirmDialogInput): Promise<boolean | null> {
-  const desktopApi = getDesktopApi();
+  const desktopApi = getDesktopHost();
   if (!desktopApi) {
     return null;
   }
 
-  blurActiveWebElement();
+  blurActiveElement();
   const options = buildDesktopAskOptions(input);
   const desktopAsk = desktopApi.dialog?.ask;
 
@@ -98,25 +93,25 @@ function showWebConfirmDialog(input: ConfirmDialogInput): boolean {
     throw new Error("[ConfirmDialog] No web confirmation backend is available.");
   }
 
-  blurActiveWebElement();
+  blurActiveElement();
   const promptMessage = `${input.title}\n\n${input.message}`;
   return browserConfirm(promptMessage);
 }
 
 export async function confirmDialog(input: ConfirmDialogInput): Promise<boolean> {
-  if (isNative) {
-    return showNativeConfirmDialog(input);
-  }
-
   const desktopResult = await showDesktopConfirmDialog(input);
   if (desktopResult !== null) {
     return desktopResult;
+  }
+
+  if (isNative) {
+    return showNativeConfirmDialog(input);
   }
 
   return showWebConfirmDialog(input);
 }
 
 export const __private__ = {
-  blurActiveWebElement,
+  blurActiveElement,
   buildDesktopAskOptions,
 };

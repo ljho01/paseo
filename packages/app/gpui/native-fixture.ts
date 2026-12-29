@@ -19,6 +19,7 @@ export interface NativeFixtureRun {
   timeoutMs: number;
   /** Lower the descriptor limit, as Finder launches the app with. */
   descriptorLimit?: number;
+  env?: Record<string, string>;
 }
 
 /**
@@ -63,6 +64,7 @@ export async function runNativeFixture(binary: string, run: NativeFixtureRun): P
       XDG_DATA_HOME: path.join(artifacts, "data"),
       // macOS and Windows ignore XDG_DATA_HOME; this keeps each run on its own saved hosts everywhere.
       RN_GPUI_APP_DATA_DIR: path.join(artifacts, "app-data"),
+      ...run.env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

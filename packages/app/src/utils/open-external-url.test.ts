@@ -48,6 +48,29 @@ describe("unified link opening", () => {
     expect(browserOpened).toEqual([]);
   });
 
+  it("leaves consent and opening to the desktop host where the app is native", async () => {
+    const desktopOpened: string[] = [];
+    const authorize = vi.fn(async () => false);
+    const openNative = vi.fn();
+    const open = createLinkOpener({
+      isWeb: false,
+      getDesktopOpenUrl: () => async (url) => {
+        desktopOpened.push(url);
+      },
+      openBrowserWindow: vi.fn(),
+      openNativeUrl: openNative,
+      authorizeMobileExternalProtocol: authorize,
+      openInternalLink: vi.fn(),
+    });
+
+    await open("https://paseo.sh/docs");
+    await open("vscode://file/tmp/a.ts");
+
+    expect(desktopOpened).toEqual(["https://paseo.sh/docs", "vscode://file/tmp/a.ts"]);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(openNative).not.toHaveBeenCalled();
+  });
+
   it("delegates web and custom app links to window.open on browser Web and navigates paseo:// in-app", async () => {
     const browserOpened: string[] = [];
     const internalOpened: PaseoInternalLinkTarget[] = [];

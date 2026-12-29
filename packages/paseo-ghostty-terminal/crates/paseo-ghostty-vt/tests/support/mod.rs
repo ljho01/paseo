@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 
-use paseo_ghostty_vt::{CharacterWidths, CursorStyle, Palette, Terminal, TerminalOptions};
+use paseo_ghostty_vt::{
+    CellSize, CharacterWidths, CursorStyle, Palette, Terminal, TerminalOptions,
+};
 
 pub fn options(cols: u16, rows: u16) -> TerminalOptions {
     TerminalOptions {
@@ -16,6 +18,14 @@ pub fn options(cols: u16, rows: u16) -> TerminalOptions {
 
 pub fn terminal(cols: u16, rows: u16) -> Terminal {
     Terminal::new(options(cols, rows)).unwrap()
+}
+
+pub fn cell(width: f32, height: f32) -> CellSize {
+    CellSize {
+        width,
+        height,
+        scale: 2.,
+    }
 }
 
 /// The viewport as text, without trailing blanks.

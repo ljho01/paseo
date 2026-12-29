@@ -1,11 +1,11 @@
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { hasDesktopHost } from "@/constants/platform";
 import { useToast } from "@/contexts/toast-context";
 import {
   getCliInstallStatus,
   installCli,
-  shouldUseDesktopDaemon,
   uninstallCli,
   type InstallStatus,
 } from "@/desktop/daemon/desktop-daemon";
@@ -35,7 +35,7 @@ export function useCliInstall(): CliInstall {
   const queryClient = useQueryClient();
   const reportError = useDesktopIpcErrorReporter();
   const toast = useToast();
-  const available = shouldUseDesktopDaemon();
+  const available = hasDesktopHost();
 
   const statusQuery = useQuery<InstallStatus, Error>({
     queryKey: CLI_INSTALL_STATUS_QUERY_KEY,

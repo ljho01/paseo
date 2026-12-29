@@ -1,9 +1,10 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 // iOS Safari needs the prefix to override the gesture host's selection suppression.
-const WEB_CONTAINER = { userSelect: "text", WebkitUserSelect: "text" } as const;
+const SELECTABLE_CONTAINER = { userSelect: "text", WebkitUserSelect: "text" } as const;
 
 export function createMarkdownStyles(
   theme: Theme,
@@ -12,7 +13,11 @@ export function createMarkdownStyles(
     muted = false,
     blockGap,
   }: { compact?: boolean; muted?: boolean; blockGap: number },
-): { markdownStyle: MarkdownStyle; selectionColor: string; containerStyle?: typeof WEB_CONTAINER } {
+): {
+  markdownStyle: MarkdownStyle;
+  selectionColor: string;
+  containerStyle?: typeof SELECTABLE_CONTAINER;
+} {
   const fontSize = compact ? theme.fontSize.base : theme.fontSize.content;
   // Every block is followed by the same gap; the library drops it after the last block.
   const block = { marginTop: 0, marginBottom: blockGap };
@@ -30,7 +35,7 @@ export function createMarkdownStyles(
     fontWeight: "bold",
   });
   return {
-    containerStyle: isWeb ? WEB_CONTAINER : undefined,
+    containerStyle: usesDesktopPresentation ? SELECTABLE_CONTAINER : undefined,
     selectionColor: theme.colors.terminal.selectionBackground,
     markdownStyle: {
       paragraph,

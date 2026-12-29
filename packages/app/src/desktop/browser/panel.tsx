@@ -3,19 +3,28 @@ import { Image } from "react-native";
 import Globe from "lucide-react-native/icons/globe";
 import invariant from "tiny-invariant";
 import { BrowserPane } from "@/desktop/browser/pane";
+import { onTabIconError } from "@/desktop/browser/tab-icon-error";
 import { usePaneContext, usePaneTarget, usePaneFocus } from "@/panels/pane-context";
 import { definePanel, type PanelDescriptor, type PanelIconProps } from "@/panels/panel-registry";
 import { browserTabLabel } from "@/panels/tab-labels";
 import { useBrowserStore } from "@/desktop/browser/store";
 import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
 
-function createBrowserTabIcon(faviconUrl: string | null) {
+function createBrowserTabIcon(browserId: string, faviconUrl: string | null) {
+  const onError = faviconUrl ? onTabIconError(browserId, faviconUrl) : undefined;
   return function BrowserTabIcon({ size, color }: PanelIconProps) {
     const source = useMemo(() => (faviconUrl ? { uri: faviconUrl } : undefined), []);
     const imageStyle = useMemo(() => ({ width: size, height: size, borderRadius: 3 }), [size]);
 
     if (faviconUrl) {
-      return <Image accessibilityIgnoresInvertColors source={source} style={imageStyle} />;
+      return (
+        <Image
+          accessibilityIgnoresInvertColors
+          source={source}
+          style={imageStyle}
+          onError={onError}
+        />
+      );
     }
 
     return <Globe size={size} color={color} />;
@@ -28,7 +37,7 @@ function useBrowserPanelDescriptor(target: {
 }): PanelDescriptor {
   const browser = useBrowserStore((state) => state.browsersById[target.browserId] ?? null);
   const url = browser?.url ?? "about:blank";
-  const icon = createBrowserTabIcon(browser?.faviconUrl ?? null);
+  const icon = createBrowserTabIcon(target.browserId, browser?.faviconUrl ?? null);
   const label = browserTabLabel({ title: browser?.title ?? "", url });
 
   return {

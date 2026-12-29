@@ -1,6 +1,7 @@
 #pragma once
 
 #include <react/renderer/core/LayoutConstraints.h>
+#include <react/renderer/core/ReactPrimitives.h>
 #include <react/renderer/graphics/Geometry.h>
 #include <cstdint>
 #include <memory>
@@ -15,6 +16,7 @@ extern "C" {
 using RnGpuiMarkdownMeasureFn = void (*)(
     const char* snapshot_json,
     uint64_t content_hash,
+    int32_t surface_id,
     float min_width,
     float min_height,
     float max_width,
@@ -35,10 +37,12 @@ std::string serializePropsJson(
 
 facebook::react::Size measureMarkdown(
     const std::shared_ptr<const facebook::react::EnrichedMarkdownProps>& props,
-    const facebook::react::LayoutConstraints& layoutConstraints);
+    const facebook::react::LayoutConstraints& layoutConstraints,
+    facebook::react::SurfaceId surfaceId);
 
 facebook::react::Size measureMarkdown(
     const std::shared_ptr<const facebook::react::EnrichedMarkdownTextProps>& props,
-    const facebook::react::LayoutConstraints& layoutConstraints);
+    const facebook::react::LayoutConstraints& layoutConstraints,
+    facebook::react::SurfaceId surfaceId);
 
 } // namespace rngpui::markdown

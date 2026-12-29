@@ -2475,6 +2475,9 @@ export class HostRuntimeStore {
     }
 
     if (shouldUseDesktopDaemon()) {
+      // The GPUI app has no launcher that hands it a host, as the web build's has. Without this, a
+      // build with a configured daemon would neither start one nor connect to that one.
+      if (override && !isWeb) this.bootstrapConfiguredOverride(override);
       return;
     }
 
@@ -3918,6 +3921,23 @@ export function useHostRuntimeSnapshot(serverId: string): HostRuntimeSnapshot | 
     (onStoreChange) => store.subscribe(serverId, onStoreChange),
     () => store.getSnapshot(serverId),
     () => store.getSnapshot(serverId),
+  );
+}
+
+/**
+ * One field of a host's snapshot. Every latency probe makes a new snapshot, which renders whoever
+ * reads all of it, so anything as large as a workspace reads the fields it needs.
+ */
+export function useHostRuntimeSnapshotField<Key extends keyof HostRuntimeSnapshot>(
+  serverId: string,
+  key: Key,
+): HostRuntimeSnapshot[Key] | null {
+  const store = useHostRuntimeStore();
+  const read = () => store.getSnapshot(serverId)?.[key] ?? null;
+  return useSyncExternalStore(
+    (onStoreChange) => store.subscribe(serverId, onStoreChange),
+    read,
+    read,
   );
 }
 

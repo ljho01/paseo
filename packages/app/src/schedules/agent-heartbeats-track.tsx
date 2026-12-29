@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ComposerTrackActions, ComposerTrackPill, ComposerTrackRow } from "@/composer/tracks";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
+import { useMenuControlsRef } from "@/components/ui/menu";
 import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
@@ -112,6 +113,7 @@ function HeartbeatRow({ heartbeat }: { heartbeat: AggregatedSchedule }): ReactEl
     paused ? "message.agentHeartbeats.resume" : "message.agentHeartbeats.pause",
   );
   const ToggleIcon = paused ? ThemedPlay : ThemedPause;
+  const controlsRef = useMenuControlsRef();
 
   return (
     <ComposerTrackRow>
@@ -123,7 +125,7 @@ function HeartbeatRow({ heartbeat }: { heartbeat: AggregatedSchedule }): ReactEl
           {facts}
         </Text>
       </View>
-      <View style={styles.actions}>
+      <View ref={controlsRef} style={styles.actions}>
         <HeartbeatAction
           name={runLabel}
           title={title}

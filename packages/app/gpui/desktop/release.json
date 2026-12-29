@@ -1,0 +1,18 @@
+{
+  "identifier": "sh.paseo.gpui",
+  "productName": "Paseo GPUI",
+  "artifactName": "Paseo-GPUI-experimental-macos",
+  "signing": {
+    "identity": "-",
+    "teamId": null
+  },
+  "node": {
+    "version": "22.21.1",
+    "teamId": "HX7739G8FX"
+  },
+  "updates": {
+    "feedUrl": null,
+    "channels": { "stable": "stable", "nightly": "nightly" },
+    "publicKeys": []
+  }
+}

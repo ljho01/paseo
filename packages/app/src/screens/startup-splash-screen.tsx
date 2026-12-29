@@ -13,9 +13,10 @@ import { PaseoLogo } from "@/components/icons/paseo-logo";
 import { Button } from "@/components/ui/button";
 import { getDesktopDaemonLogs, type DesktopDaemonLogs } from "@/desktop/daemon/desktop-daemon";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
-import { isWeb } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useNativeSplashHold } from "@/native-splash";
-import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
+import { CODE_SURFACE_DATASET, UNWRAPPED_TEXT_STYLE } from "@/styles/code-surface";
 import { StartupSplashLogo } from "./startup-splash-logo";
 
 interface StartupSplashScreenProps {
@@ -108,6 +109,9 @@ const styles = StyleSheet.create((theme) => ({
   logsContent: {
     padding: theme.spacing[4],
   },
+  logsLines: {
+    marginRight: isNative && usesDesktopPresentation ? -theme.spacing[4] : 0,
+  },
   logsText: {
     fontFamily: theme.fontFamily.mono,
     fontSize: theme.fontSize.code,
@@ -196,6 +200,7 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
     void Clipboard.setStringAsync(payload);
   }, [daemonLogs?.logPath, daemonLogs?.contents, logsText]);
 
+  const logsLinesStyle = useMemo(() => [styles.logsLines, UNWRAPPED_TEXT_STYLE], []);
   const copyIcon = useMemo(
     () => <Copy size={16} color={theme.colors.foreground} />,
     [theme.colors.foreground],
@@ -248,9 +253,11 @@ export function StartupSplashScreen({ bootstrapState }: StartupSplashScreenProps
               contentContainerStyle={styles.logsContent}
               showsVerticalScrollIndicator
             >
-              <Text dataSet={CODE_SURFACE_DATASET} selectable style={styles.logsText}>
-                {logsText}
-              </Text>
+              <View style={logsLinesStyle}>
+                <Text dataSet={CODE_SURFACE_DATASET} selectable style={styles.logsText}>
+                  {logsText}
+                </Text>
+              </View>
             </ScrollView>
           </View>
 

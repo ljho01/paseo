@@ -8,7 +8,8 @@ import type { DaemonHelloRejection } from "@getpaseo/client/internal/daemon-clie
 import { parseHelloRejectedAction } from "@getpaseo/protocol/access";
 import { Alert as InlineAlert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useAddHost } from "@/hosts/add-host";
 import { openHostRefusalSheet } from "@/hosts/host-refusal-sheet-state";
 import {
@@ -78,8 +79,8 @@ function useHostRefusalBindings(
         rejection,
         hostName,
         t,
-        canUpdateApp: getIsElectron(),
-        canScanQr: !isWeb,
+        canUpdateApp: hasDesktopHost(),
+        canScanQr: !usesDesktopPresentation,
       }),
     [hostName, rejection, t],
   );

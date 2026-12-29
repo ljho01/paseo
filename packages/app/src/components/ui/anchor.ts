@@ -1,4 +1,6 @@
-import type { View, ViewStyle } from "react-native";
+import { PixelRatio, type View, type ViewStyle } from "react-native";
+import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 /**
  * Where a floating surface goes relative to the thing that opened it. Menus, hover cards, and
@@ -29,6 +31,31 @@ export function measureElement(element: View): Promise<Rect> {
       resolve({ x, y, width, height });
     });
   });
+}
+
+/**
+ * The size a surface is placed by. The web reports sizes in whole points, so the desktop app off
+ * the web counts in them too, or a surface with half a point to its size sits half a point away.
+ */
+export function placedSize({ width, height }: Size): Size {
+  return usesDesktopPresentation
+    ? { width: Math.round(width), height: Math.round(height) }
+    : { width, height };
+}
+
+export interface SurfaceLayoutEvent {
+  currentTarget?: unknown;
+  nativeEvent: { layout: Size };
+}
+
+/**
+ * `placedSize` for a surface's layout event. Off the web the event's size is already rounded to
+ * pixels, and rounding that once more is wrong as often as right, so the element is asked.
+ */
+export function placedLayoutSize({ currentTarget, nativeEvent }: SurfaceLayoutEvent): Size {
+  const element = currentTarget as { getBoundingClientRect?: () => Size } | null | undefined;
+  const isExact = usesDesktopPresentation && !isWeb;
+  return placedSize((isExact && element?.getBoundingClientRect?.()) || nativeEvent.layout);
 }
 
 /**
@@ -69,6 +96,18 @@ function flipPlacement(input: {
   return placement;
 }
 
+/**
+ * Where a surface of `surfaceSize` starts so that its middle is the trigger's.
+ *
+ * Off the web, layout rounds both edges of a surface to pixels. One that starts inside a pixel can
+ * measure a pixel more than it does elsewhere, and placing it by that measure moves it to where it
+ * measures less again, on and on for as long as it is open. So it starts on a whole pixel.
+ */
+export function centerSurface(start: number, size: number, surfaceSize: number): number {
+  const centered = start + (size - surfaceSize) / 2;
+  return isWeb ? centered : PixelRatio.roundToNearestPixel(centered);
+}
+
 /** Where the surface's top-left corner lands, before it is pulled back inside the display area. */
 function anchorToPlacement(input: {
   placement: Placement;
@@ -99,7 +138,7 @@ function anchorToPlacement(input: {
   if (alignment === "end") {
     return { x: triggerRect.x + triggerRect.width - contentSize.width, y };
   }
-  return { x: triggerRect.x + (triggerRect.width - contentSize.width) / 2, y };
+  return { x: centerSurface(triggerRect.x, triggerRect.width, contentSize.width), y };
 }
 
 function clampToDisplayArea(input: {

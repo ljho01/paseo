@@ -3,8 +3,14 @@ import { FileFind, FileFindModel } from "../find/index.web";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { WorkspaceFileLocation } from "@/workspace/file-open";
-import type { EditorVisualTheme } from "../editor/extensions.web";
-import { editorTheme } from "../editor/extensions.web";
+import type { EditorVisualTheme } from "../editor/editing-extensions";
+import { editorTheme } from "../editor/extensions";
+import {
+  createEditorView,
+  EditorFrame,
+  type EditorParent,
+  ReadonlyEditorHost,
+} from "../editor/host";
 import { getLanguageForFile } from "../editor/language";
 import { FilePanelLoading } from "../../loading";
 import type { SourcePresentation } from "./presentation";
@@ -31,7 +37,7 @@ export function FileSourceView({
   theme,
 }: FileSourceViewProps) {
   const [find] = useState(() => new FileFindModel());
-  const hostRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<EditorParent>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [ready, setReady] = useState(false);
   const initial = useRef({ content, filename, presentation, theme });
@@ -39,9 +45,9 @@ export function FileSourceView({
   useEffect(() => {
     if (!hostRef.current) return;
     const values = initial.current;
-    const view = new EditorView({
-      parent: hostRef.current,
-      state: EditorState.create({
+    const view = createEditorView(
+      hostRef.current,
+      EditorState.create({
         doc: values.content,
         extensions: [
           find.extension,
@@ -55,7 +61,7 @@ export function FileSourceView({
           themeCompartment.of(editorTheme(values.theme)),
         ],
       }),
-    });
+    );
     viewRef.current = view;
     setReady(true);
     return () => {
@@ -88,11 +94,11 @@ export function FileSourceView({
   }, [location.lineStart, navigationRevision]);
 
   return (
-    <div style={FRAME_STYLE}>
-      <div ref={hostRef} data-testid="file-source-editor" style={HOST_STYLE} />
+    <EditorFrame>
+      <ReadonlyEditorHost ref={hostRef} label={`Source for ${filename}`} />
       <FileFind model={find} editor={viewRef} />
       {ready ? null : <FilePanelLoading />}
-    </div>
+    </EditorFrame>
   );
 }
 
@@ -100,12 +106,3 @@ function languageFor(filename: string, presentation: Exclude<SourcePresentation,
   if (presentation !== "highlighted") return [];
   return getLanguageForFile(filename)?.extension ?? [];
 }
-
-const FRAME_STYLE = {
-  display: "flex",
-  position: "relative",
-  flex: 1,
-  minHeight: 0,
-  minWidth: 0,
-} as const;
-const HOST_STYLE = { flex: 1, minHeight: 0, overflow: "hidden" } as const;

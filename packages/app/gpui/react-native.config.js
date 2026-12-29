@@ -14,11 +14,23 @@ module.exports = {
   ),
   project: { desktop: {} },
   dependencies: {
+    "@paseo/gpui-diff-view": {
+      root: path.resolve(__dirname, "../../paseo-diff-view"),
+    },
+    "@paseo/gpui-browser": {
+      root: path.resolve(__dirname, "../../paseo-browser"),
+    },
+    "@paseo/gpui-code-editor": {
+      root: path.resolve(__dirname, "../../paseo-code-editor"),
+    },
     "@paseo/gpui-ghostty-terminal": {
       root: path.resolve(__dirname, "../../paseo-ghostty-terminal"),
     },
     "@paseo/gpui-masked-view": {
       root: path.resolve(__dirname, "masked-view"),
+    },
+    "@paseo/gpui-mermaid": {
+      root: path.resolve(__dirname, "../../paseo-mermaid"),
     },
     "react-native-enriched-markdown": {
       root: path.resolve(__dirname, "../../react-native-enriched-markdown"),

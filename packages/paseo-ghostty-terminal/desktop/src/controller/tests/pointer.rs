@@ -1,31 +1,33 @@
 //! The pointer over a mounted terminal: selecting, and telling a program that
 //! tracks the mouse.
 
+use std::time::Duration;
+
 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point};
 
 use super::*;
 use crate::surface::AUTOSCROLL_INTERVAL;
 
 /// Where in cell `column` of row `row`, `across` of the way from its left.
-fn within(terminal: &mut Terminal, column: f32, across: f32, row: f32) -> Point<Pixels> {
+pub(super) fn within(terminal: &mut Terminal, column: f32, across: f32, row: f32) -> Point<Pixels> {
     let cell = terminal
         .node
         .read_with(terminal.cx, |node, cx| node.surface.read(cx).cell());
     point(cell.width * (column + across), cell.height * (row + 0.5))
 }
 
-/// The middle of a cell.
-fn at(terminal: &mut Terminal, column: u16, row: u16) -> Point<Pixels> {
-    within(terminal, column.into(), 0.5, row.into())
+/// In the left half of a cell.
+pub(super) fn at(terminal: &mut Terminal, column: u16, row: u16) -> Point<Pixels> {
+    within(terminal, column.into(), 0.4, row.into())
 }
 
-/// The right of a cell, where a drag takes the cell in.
-fn past(terminal: &mut Terminal, column: u16, row: u16) -> Point<Pixels> {
-    within(terminal, column.into(), 0.9, row.into())
+/// In the right half of a cell, where a drag takes the cell in.
+pub(super) fn past(terminal: &mut Terminal, column: u16, row: u16) -> Point<Pixels> {
+    within(terminal, column.into(), 0.6, row.into())
 }
 
 impl Terminal<'_> {
-    fn down(
+    pub(super) fn down(
         &mut self,
         position: Point<Pixels>,
         button: MouseButton,
@@ -42,7 +44,12 @@ impl Terminal<'_> {
         self.settle();
     }
 
-    fn move_to(&mut self, position: Point<Pixels>, pressed: Option<MouseButton>, held: Modifiers) {
+    pub(super) fn move_to(
+        &mut self,
+        position: Point<Pixels>,
+        pressed: Option<MouseButton>,
+        held: Modifiers,
+    ) {
         self.cx.simulate_event(MouseMoveEvent {
             position,
             pressed_button: pressed,
@@ -51,7 +58,7 @@ impl Terminal<'_> {
         self.settle();
     }
 
-    fn up(&mut self, position: Point<Pixels>, button: MouseButton, held: Modifiers) {
+    pub(super) fn up(&mut self, position: Point<Pixels>, button: MouseButton, held: Modifiers) {
         self.cx.simulate_event(MouseUpEvent {
             position,
             button,
@@ -61,7 +68,7 @@ impl Terminal<'_> {
         self.settle();
     }
 
-    fn click(&mut self, position: Point<Pixels>, clicks: usize, held: Modifiers) {
+    pub(super) fn click(&mut self, position: Point<Pixels>, clicks: usize, held: Modifiers) {
         self.down(position, MouseButton::Left, clicks, held);
         self.up(position, MouseButton::Left, held);
     }
@@ -72,7 +79,7 @@ impl Terminal<'_> {
         self.up(to, MouseButton::Left, held);
     }
 
-    fn selected(&mut self) -> Option<String> {
+    pub(super) fn selected(&mut self) -> Option<String> {
         self.session.selected_text()
     }
 
@@ -90,7 +97,7 @@ impl Terminal<'_> {
     }
 }
 
-fn plain() -> Modifiers {
+pub(super) fn plain() -> Modifiers {
     Modifiers::default()
 }
 
@@ -344,9 +351,75 @@ fn the_edit_commands_copy_paste_and_select_all(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_menu_offers_copy_with_a_selection_and_leaves_a_tracking_program_its_click(
-    cx: &mut TestAppContext,
-) {
+fn a_right_press_selects_the_word_under_it_for_the_menu(cx: &mut TestAppContext) {
+    let mut terminal = mount(cx);
+    terminal.program("hello world  \x1b[?1000h\x1b[?1006h");
+    let (first, second) = (at(&mut terminal, 1, 0), at(&mut terminal, 8, 0));
+    let blank = at(&mut terminal, 20, 0);
+
+    // The program is told too.
+    terminal.down(first, MouseButton::Right, 1, plain());
+    assert_eq!(terminal.selected().as_deref(), Some("hello"));
+    assert_eq!(terminal.input(), "\x1b[<2;2;1M");
+    terminal.up(first, MouseButton::Right, plain());
+    terminal.program("\x1b[?1000l");
+
+    terminal.down(second, MouseButton::Right, 1, plain());
+    assert_eq!(terminal.selected().as_deref(), Some("world"));
+    terminal.up(second, MouseButton::Right, plain());
+
+    // One the pointer is on stays, and so does any where there is no word.
+    terminal.edit(EditCommand::SelectAll);
+    for position in [second, blank] {
+        terminal.down(position, MouseButton::Right, 1, plain());
+        assert_eq!(terminal.selected().as_deref(), Some("hello world"));
+        terminal.up(position, MouseButton::Right, plain());
+    }
+}
+
+#[gpui::test]
+fn option_and_a_click_bring_the_cursor_there(cx: &mut TestAppContext) {
+    let mut terminal = mount(cx);
+    terminal.program("$ hello");
+    let target = at(&mut terminal, 4, 0);
+
+    terminal.click(target, 1, Modifiers::alt());
+    assert_eq!(terminal.input(), "\x1b[D\x1b[D\x1b[D");
+    terminal.program("\x1b[?1h\x1b[3D");
+    let end = at(&mut terminal, 7, 0);
+    terminal.click(end, 1, Modifiers::alt());
+    assert_eq!(terminal.input(), "\x1bOC\x1bOC\x1bOC");
+
+    // Not after a drag, a wait or a scroll.
+    let from = at(&mut terminal, 2, 0);
+    terminal.drag(from, target, Modifiers::alt());
+    assert_eq!(terminal.input(), "");
+    terminal.down(target, MouseButton::Left, 1, Modifiers::alt());
+    terminal
+        .cx
+        .executor()
+        .advance_clock(Duration::from_millis(600));
+    terminal.up(target, MouseButton::Left, Modifiers::alt());
+    assert_eq!(terminal.input(), "");
+    terminal.fill_scrollback();
+    terminal.scroll(lines(3.), plain());
+    terminal.click(target, 1, Modifiers::alt());
+    assert_eq!(terminal.input(), "");
+}
+
+#[gpui::test]
+fn option_and_a_drag_select_a_block(cx: &mut TestAppContext) {
+    let mut terminal = mount(cx);
+    terminal.program("one two\r\nabc def");
+    let (from, to) = (at(&mut terminal, 1, 0), past(&mut terminal, 2, 1));
+
+    terminal.drag(from, to, Modifiers::alt());
+
+    assert_eq!(terminal.selected().as_deref(), Some("ne\nbc"));
+}
+
+#[gpui::test]
+fn the_menu_offers_copy_with_a_selection(cx: &mut TestAppContext) {
     let mut terminal = mount(cx);
     terminal.program("text");
     let offered = |copy| {
@@ -356,14 +429,10 @@ fn the_menu_offers_copy_with_a_selection_and_leaves_a_tracking_program_its_click
             (MenuCommand::SelectAll, true),
         ])
     };
-    assert_eq!(terminal.controller.menu(plain()), offered(false));
+    assert_eq!(terminal.controller.menu(), offered(false));
 
     terminal.edit(EditCommand::SelectAll);
-    assert_eq!(terminal.controller.menu(plain()), offered(true));
-
-    terminal.program("\x1b[?1000h");
-    assert_eq!(terminal.controller.menu(plain()), None);
-    assert_eq!(terminal.controller.menu(Modifiers::shift()), offered(true));
+    assert_eq!(terminal.controller.menu(), offered(true));
 }
 
 #[gpui::test]
@@ -401,7 +470,7 @@ fn a_button_let_go_while_the_view_is_hidden_is_released_on_return(cx: &mut TestA
 
     for presented in [false, true] {
         surface.update(terminal.cx, |surface, cx| {
-            surface.set_presented(presented);
+            surface.set_presented(presented, cx);
             cx.notify();
         });
         terminal.settle();

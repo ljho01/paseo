@@ -11,6 +11,7 @@ import {
   type DesktopUpdaterDiagnosticFile,
   type DesktopUpdaterDiagnostics,
 } from "@/desktop/daemon/desktop-daemon";
+import { isElectronRuntime } from "@/desktop/host";
 import { formatDiagnosticSection } from "./app-diagnostic-report";
 
 type DesktopDiagnosticStatus = "done" | "failed";
@@ -21,23 +22,26 @@ export interface DesktopDiagnosticCollectionResult {
 }
 
 export interface DesktopDiagnosticSources {
-  getSandboxDiagnostics: () => Promise<DesktopSandboxDiagnostics>;
+  /** Absent where the app does not run in Chromium. */
+  getSandboxDiagnostics?: () => Promise<DesktopSandboxDiagnostics>;
   getStatus: () => Promise<DesktopDaemonStatus>;
   getDaemonLogs: () => Promise<DesktopDaemonLogs>;
   getAppLogs: () => Promise<DesktopAppLogs>;
   getUpdaterDiagnostics: () => Promise<DesktopUpdaterDiagnostics>;
 }
 
-const DEFAULT_DESKTOP_DIAGNOSTIC_SOURCES: DesktopDiagnosticSources = {
-  getSandboxDiagnostics: getDesktopSandboxDiagnostics,
-  getStatus: getDesktopDaemonStatus,
-  getDaemonLogs: getDesktopDaemonLogs,
-  getAppLogs: getDesktopAppLogs,
-  getUpdaterDiagnostics: getDesktopUpdaterDiagnostics,
-};
+function getDesktopDiagnosticSources(): DesktopDiagnosticSources {
+  return {
+    getStatus: getDesktopDaemonStatus,
+    getDaemonLogs: getDesktopDaemonLogs,
+    getAppLogs: getDesktopAppLogs,
+    getUpdaterDiagnostics: getDesktopUpdaterDiagnostics,
+    ...(isElectronRuntime() ? { getSandboxDiagnostics: getDesktopSandboxDiagnostics } : null),
+  };
+}
 
 export async function collectDesktopDiagnosticSections(
-  sources: DesktopDiagnosticSources = DEFAULT_DESKTOP_DIAGNOSTIC_SOURCES,
+  sources: DesktopDiagnosticSources = getDesktopDiagnosticSources(),
 ): Promise<DesktopDiagnosticCollectionResult> {
   const sections: string[] = [];
   let failed = false;
@@ -46,20 +50,22 @@ export async function collectDesktopDiagnosticSections(
     Promise.all([sources.getStatus(), sources.getDaemonLogs()]),
     sources.getAppLogs(),
     sources.getUpdaterDiagnostics(),
-    sources.getSandboxDiagnostics(),
+    sources.getSandboxDiagnostics?.(),
   ]);
 
   if (sandboxResult.status === "fulfilled") {
     const sandbox = sandboxResult.value;
-    sections.push(
-      formatDiagnosticSection("Chromium sandbox", [
-        {
-          label: "State",
-          value: sandbox.enabled ? "Enabled" : "Disabled",
-        },
-        { label: "Reason", value: sandbox.reason },
-      ]),
-    );
+    if (sandbox) {
+      sections.push(
+        formatDiagnosticSection("Chromium sandbox", [
+          {
+            label: "State",
+            value: sandbox.enabled ? "Enabled" : "Disabled",
+          },
+          { label: "Reason", value: sandbox.reason },
+        ]),
+      );
+    }
   } else {
     failed = true;
     sections.push(

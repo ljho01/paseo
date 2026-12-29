@@ -7,6 +7,7 @@ export type {
 export type { LinkVariantStyle, LinkPillStyle } from './types/MarkdownStyle';
 export type { LinkPillContent } from './types/MarkdownTextProps';
 export type {
+  DesktopOptions,
   LinkContextMenuItem,
   LinkRecognition,
 } from './types/MarkdownTextProps';
@@ -36,6 +37,8 @@ export type {
   LinkPressEvent,
   LinkLongPressEvent,
   LinkContextMenuEvent,
+  HoveredLink,
+  HoveredBlock,
   ImagePressEvent,
   TaskListItemPressEvent,
   CopyPressEvent,
@@ -77,6 +80,11 @@ export type {
   CodeHighlightSpan,
 } from './codeHighlighter';
 export type { CodeHighlightRole } from './codeHighlightRoles';
+export {
+  codeTokensKey,
+  encodeCodeTokens,
+  type CodeToken,
+} from './codeTokens';
 
 /** Rejects in a build that lacks the native module. */
 export function loadCodeHighlighter(): Promise<CodeHighlighter> {

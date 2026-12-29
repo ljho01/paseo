@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { View, type TextStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { isWeb } from "@/constants/platform";
-import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
+import { CODE_SURFACE_DATASET, UNWRAPPED_TEXT_STYLE } from "@/styles/code-surface";
 import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
 import { DEFAULT_MONO_FONT_STACK } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
@@ -83,13 +83,14 @@ export function AppearancePreview({ overrides }: AppearancePreviewProps) {
   const codeOverride = useMemo(() => buildCodeOverride(overrides), [overrides]);
   const contentStyle = useMemo(() => [styles.contentSample, contentOverride], [contentOverride]);
   const codeStyle = useMemo(() => [styles.codeLine, codeOverride], [codeOverride]);
-  const addRowStyle = useMemo(() => [styles.row, styles.addRow], []);
-  const removeRowStyle = useMemo(() => [styles.row, styles.removeRow], []);
+  const contextRowStyle = useMemo(() => [styles.row, UNWRAPPED_TEXT_STYLE], []);
+  const addRowStyle = useMemo(() => [styles.row, UNWRAPPED_TEXT_STYLE, styles.addRow], []);
+  const removeRowStyle = useMemo(() => [styles.row, UNWRAPPED_TEXT_STYLE, styles.removeRow], []);
 
   function rowStyle(type: PreviewRowType) {
     if (type === "add") return addRowStyle;
     if (type === "remove") return removeRowStyle;
-    return styles.row;
+    return contextRowStyle;
   }
 
   return (

@@ -4,8 +4,18 @@ import path from "node:path";
 import { spawnProcess } from "@getpaseo/server/process";
 import { buildAgentDeepLink, type AgentDeepLinkTarget } from "@getpaseo/protocol/agent-deep-link";
 
+/** The GPUI desktop app carries the Node that runs its `paseo` command. */
+export function findAppOfNode(node: string): string | null {
+  return /^(.+\.app)\/Contents\/Resources\/daemon\/bin\/node$/.exec(node)?.[1] ?? null;
+}
+
 function findDesktopApp(): string | null {
   if (process.platform === "darwin") {
+    const ownApp = findAppOfNode(process.execPath);
+    if (ownApp) {
+      return ownApp;
+    }
+
     const candidates = [
       "/Applications/Paseo.app",
       path.join(homedir(), "Applications", "Paseo.app"),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -15,19 +16,30 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  applyMacosInfoPlist,
   renderLinuxLauncher,
   resolveConfiguredAppIcon,
   stageLinuxDesktopAssets,
   verifyAsciiBundle,
   verifyLinuxDesktopAssets,
 } from "../../../scripts/gpui.mjs";
+import { isShipped, packagedLocation, productionPackages } from "./packaging/daemon-payload.mjs";
+import { bundledPackageFolders, renderLicenses } from "./packaging/licenses.mjs";
+import { macosInfoPlist, writeInfoPlist } from "./packaging/macos-app.mjs";
+import {
+  loadReleaseConfig,
+  parseReleaseConfig,
+  releaseConfigFile,
+} from "./packaging/release-config.mjs";
+import { feedFileName, rawPublicKey, signFeed, updateManifest } from "./packaging/update-feed.mjs";
 import {
   DEFAULT_CANONICAL_ICNS_PATH,
   DEFAULT_CLI_ICON_PNG_PATH,
+  findNeedlessFiles,
+  findOutsideLinks,
   readBundleInfoPlist,
   verifyMacosAppIcon,
   verifyMacosMicrophoneAccess,
+  verifyReleaseIdentity,
 } from "./verify-macos-package.mjs";
 
 const gpuiDir = fileURLToPath(new URL(".", import.meta.url));
@@ -205,26 +217,236 @@ test("verifyMacosMicrophoneAccess requires the usage description and the audio-i
   );
 });
 
-test(
-  "applyMacosInfoPlist merges the desktop.json Info.plist keys into the bundle",
-  { skip: process.platform !== "darwin" },
-  async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "paseo-gpui-mac-info-plist-"));
-    try {
-      const app = createFakeMacosApp(tempDir);
-      assert.equal(readBundleInfoPlist(app.appPath).NSMicrophoneUsageDescription, undefined);
+test("The Info.plist follows desktop.json and the release configuration", async () => {
+  const release = { ...loadReleaseConfig(releaseConfigFile), productName: "Paseo Test" };
+  const desktop = await loadGpuiDesktopConfig("darwin");
+  const info = macosInfoPlist({ release, desktop, version: "1.2.3" });
+  assert.equal(info.CFBundleName, "Paseo Test");
+  assert.equal(info.CFBundleExecutable, "Paseo Test");
+  assert.equal(info.CFBundleIdentifier, release.identifier);
+  assert.equal(info.CFBundleShortVersionString, "1.2.3");
+  assert.deepEqual(info.CFBundleURLTypes[0].CFBundleURLSchemes, ["paseo"]);
+  assert.match(info.NSMicrophoneUsageDescription, /\S/);
+  // Pages of the browser may use plain HTTP, which a dev server on a LAN does. The app may not.
+  assert.deepEqual(info.NSAppTransportSecurity, { NSAllowsArbitraryLoadsInWebContent: true });
 
-      await applyMacosInfoPlist(app.appPath);
+  verifyReleaseIdentity(info, release);
+  assert.throws(
+    () => verifyReleaseIdentity({ ...info, CFBundleIdentifier: "com.example" }, release),
+    /another bundle ID/,
+  );
+  assert.throws(
+    () => verifyReleaseIdentity({ ...info, CFBundleShortVersionString: undefined }, release),
+    /no version/,
+  );
+});
 
-      const info = readBundleInfoPlist(app.appPath);
-      const configured = (await loadGpuiDesktopConfig("darwin")).bundle.macos.infoPlist;
-      assert.equal(info.NSMicrophoneUsageDescription, configured.NSMicrophoneUsageDescription);
-      assert.equal(info.CFBundleIdentifier, "sh.paseo.gpui");
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-  },
-);
+test("writeInfoPlist writes a property list", { skip: process.platform !== "darwin" }, () => {
+  const app = mkdtempSync(path.join(os.tmpdir(), "paseo-gpui-mac-info-plist-"));
+  try {
+    mkdirSync(path.join(app, "Contents"));
+    const info = { CFBundleName: "Paseo & Co", NSHighResolutionCapable: true };
+    writeInfoPlist(app, info);
+    assert.match(readFileSync(path.join(app, "Contents/Info.plist"), "utf8"), /^<\?xml/);
+    assert.deepEqual(readBundleInfoPlist(app), info);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test("Node may compile code and load the daemon's native modules, and nothing else", () => {
+  const file = path.join(gpuiDir, "desktop/entitlements.mac.node.plist");
+  assert.deepEqual(parseBooleanEntitlements(readFileSync(file, "utf8")), {
+    "com.apple.security.cs.allow-jit": true,
+    "com.apple.security.cs.disable-library-validation": true,
+  });
+});
+
+test("The release configuration in the repository signs ad hoc and checks no feed", () => {
+  const release = loadReleaseConfig(releaseConfigFile);
+  assert.equal(release.signing.identity, "-");
+  assert.equal(release.updates.feedUrl, null);
+  assert.deepEqual(release.updates.publicKeys, []);
+});
+
+test("parseReleaseConfig refuses a feed that anybody could answer", () => {
+  const release = loadReleaseConfig(releaseConfigFile);
+  const publicKeys = [Buffer.alloc(32).toString("base64")];
+  const withUpdates = (updates) => () =>
+    parseReleaseConfig({ ...release, updates: { ...release.updates, ...updates } });
+  withUpdates({ feedUrl: "https://example.com/feed", publicKeys })();
+  withUpdates({ feedUrl: "http://127.0.0.1:8080", publicKeys })();
+  assert.throws(withUpdates({ feedUrl: "http://example.com", publicKeys }), /https/);
+  assert.throws(withUpdates({ feedUrl: "https://example.com" }), /needs updates\.publicKeys/);
+  assert.throws(withUpdates({ publicKeys: ["c2hvcnQ="] }), /Ed25519/);
+  assert.throws(withUpdates({ channels: { stable: "a/b", nightly: "nightly" } }), /stable/);
+});
+
+test("signFeed signs the manifest that the app reads, with a key that it knows", () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "paseo-gpui-feed-"));
+  try {
+    const pem = () =>
+      generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" });
+    const key = pem();
+    const config = loadReleaseConfig(releaseConfigFile);
+    const release = {
+      ...config,
+      updates: { ...config.updates, publicKeys: [rawPublicKey(key)] },
+    };
+    const archive = path.join(folder, "Paseo 1.2.3.zip");
+    writeFileSync(archive, "archive");
+    const manifest = updateManifest({
+      release,
+      channel: "nightly",
+      version: "1.2.3",
+      archive,
+      minimumSystemVersion: "15.0",
+    });
+    assert.equal(manifest.url, "Paseo%201.2.3.zip");
+    assert.equal(manifest.size, 7);
+    assert.equal(feedFileName(release, "nightly", "arm64"), "nightly-macos-arm64.json");
+
+    const feed = JSON.parse(signFeed(manifest, key, release));
+    assert.deepEqual(JSON.parse(feed.manifest), manifest);
+    const signature = Buffer.from(feed.signatures[0], "base64");
+    assert.ok(verify(null, Buffer.from(feed.manifest), createPublicKey(key), signature));
+    assert.throws(() => signFeed(manifest, pem(), release), /not one of updates\.publicKeys/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("The daemon ships with the packages it uses at run time on this kind of Mac", () => {
+  const lock = {
+    packages: {
+      "packages/server": {
+        name: "@getpaseo/server",
+        dependencies: { ws: "1", "@getpaseo/protocol": "*" },
+        devDependencies: { vitest: "1" },
+        optionalDependencies: { "native-mac": "1", "native-linux": "1", "not-installed": "1" },
+      },
+      "packages/cli": { name: "@getpaseo/cli", dependencies: { ws: "2" } },
+      "packages/protocol": { name: "@getpaseo/protocol", dependencies: { zod: "1" } },
+      "node_modules/@getpaseo/protocol": { link: true, resolved: "packages/protocol" },
+      "node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64": {},
+      "node_modules/ws": { dependencies: { shared: "1" } },
+      "packages/server/node_modules/ws": {
+        dependencies: { shared: "1" },
+        peerDependencies: { "optional-peer": "1", "needed-peer": "1" },
+        peerDependenciesMeta: { "optional-peer": { optional: true } },
+      },
+      "node_modules/shared": {
+        optionalDependencies: { "@anthropic-ai/claude-agent-sdk-darwin-arm64": "1" },
+      },
+      "node_modules/needed-peer": {},
+      "node_modules/optional-peer": {},
+      "node_modules/zod": {},
+      "node_modules/vitest": {},
+      "node_modules/native-mac": { os: ["darwin"], cpu: ["arm64"] },
+      "node_modules/native-linux": { os: ["linux"] },
+    },
+  };
+  const mac = { platform: "darwin", arch: "arm64" };
+  assert.deepEqual(productionPackages(lock, mac), [
+    "node_modules/native-mac",
+    "node_modules/needed-peer",
+    "node_modules/shared",
+    "node_modules/ws",
+    "node_modules/zod",
+    "packages/cli",
+    "packages/protocol",
+    "packages/server",
+    "packages/server/node_modules/ws",
+  ]);
+  assert.equal(
+    packagedLocation(lock, "packages/server/node_modules/ws"),
+    "node_modules/@getpaseo/server/node_modules/ws",
+  );
+  assert.equal(packagedLocation(lock, "node_modules/ws"), "node_modules/ws");
+
+  delete lock.packages["node_modules/zod"];
+  assert.throws(() => productionPackages(lock, mac), /packages\/protocol needs zod/);
+});
+
+test("isShipped leaves out what only a developer or another system uses", () => {
+  const mac = { platform: "darwin", arch: "arm64" };
+  const shipped = (name, file) => isShipped(name, file, mac);
+  for (const file of ["package.json", "dist/index.js", "LICENSE", "dist/data/tests/list.json"]) {
+    assert.ok(shipped("some-package", file), file);
+  }
+  for (const file of [
+    "README.md",
+    "dist/index.js.map",
+    "dist/index.d.ts",
+    "src/index.ts",
+    "dist/index.test.js",
+    "test/index.js",
+    "node_modules/other/index.js",
+  ]) {
+    assert.ok(!shipped("some-package", file), file);
+  }
+  assert.ok(shipped("node-pty", "prebuilds/darwin-arm64/pty.node"));
+  assert.ok(!shipped("node-pty", "prebuilds/win32-x64/pty.node"));
+});
+
+test("findNeedlessFiles finds files of developers and of other systems", () => {
+  const needless = [
+    "/a/dist/index.js.map",
+    "/a/dist/index.d.mts",
+    "/a/dist/index.spec.js",
+    "/a/prebuilds/linux-x64/a.node",
+    "/a/lib/a.so",
+  ];
+  const needed = [
+    "/a/dist/index.js",
+    "/a/prebuilds/darwin-arm64/a.node",
+    "/server/builtin-plugins/a/types.d.ts",
+  ];
+  assert.deepEqual(findNeedlessFiles([...needed, ...needless]), needless);
+});
+
+test("findOutsideLinks finds libraries that only the computer of the build has", () => {
+  const shipped = new Set(["libv8.dylib"]);
+  const links = {
+    libraries: [
+      "@rpath/libv8.dylib",
+      "/usr/lib/libc++.1.dylib",
+      "/System/Library/Frameworks/AppKit.framework/AppKit",
+    ],
+    folders: ["@executable_path/../Frameworks"],
+  };
+  assert.deepEqual(findOutsideLinks(links, shipped), []);
+  assert.deepEqual(
+    findOutsideLinks(
+      {
+        libraries: ["@rpath/libhermesvm.dylib", "/opt/homebrew/lib/libssl.dylib"],
+        folders: ["/Users/builder/target/release"],
+      },
+      shipped,
+    ),
+    ["@rpath/libhermesvm.dylib", "/opt/homebrew/lib/libssl.dylib", "/Users/builder/target/release"],
+  );
+});
+
+test("The licences name each package of the bundle once", () => {
+  assert.deepEqual(
+    bundledPackageFolders([
+      "/node_modules/react/index.js",
+      "/node_modules/react/cjs/react.js",
+      "/packages/app/node_modules/@scope/name/index.js",
+      "/packages/app/src/index.ts",
+    ]),
+    ["/node_modules/react", "/packages/app/node_modules/@scope/name"],
+  );
+  const text = renderLicenses([
+    { name: "b 1.0.0", license: "MIT", texts: ["The MIT text"] },
+    { name: "a 1.0.0", license: "MIT", texts: ["The MIT text"] },
+    { name: "c 1.0.0", license: "ISC", texts: [] },
+  ]);
+  assert.equal(text.split("The MIT text").length, 2);
+  assert.match(text, /a 1\.0\.0 \(MIT\)\nb 1\.0\.0 \(MIT\)\n\nThe MIT text/);
+  assert.match(text, /without its text:\n\nc 1\.0\.0 \(ISC\)/);
+});
 
 test("verifyMacosAppIcon accepts canonical Paseo .icns (with and without Assets.car)", () => {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "paseo-gpui-mac-icon-ok-"));

@@ -1795,6 +1795,16 @@ export const ja: TranslationResources = {
       },
       advancedSettings: "詳細設定",
       openAdvancedSettings: "高度なデーモン設定を開く",
+      otherVersion: {
+        title: "デーモンのバージョンが異なります",
+        description:
+          "このデーモンは別のアプリが起動しました。デーモンは {{daemonVersion}}、このアプリは {{appVersion}} です。",
+        replace: "デーモンを置き換える",
+        confirmTitle: "ローカルデーモンを置き換えますか？",
+        confirmMessage:
+          "Paseo はこのデーモンを停止し、バージョン {{appVersion}} を起動します。\nホーム: {{home}}\nスーパーバイザー PID: {{pid}}\n実行中のエージェントの作業は中断されます。",
+        failed: "デーモンを置き換えられません",
+      },
       versionMismatch:
         "アプリとデーモンのバージョンが一致しません。最良の体験のために両方を同じバージョンに更新してください。",
       loadFailed: "デスクトップデーモンのステータスを読み込めません。",

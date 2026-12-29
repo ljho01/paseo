@@ -40,6 +40,8 @@ pub struct PhysicalKey {
     pub implied_shift: bool,
     /// The character the key types unmodified, if it types one.
     pub unshifted: Option<char>,
+    /// The symbol it types with Shift. A letter has none.
+    pub shifted: Option<char>,
 }
 
 /// What the terminal does with a press that is its own.
@@ -47,10 +49,13 @@ pub struct PhysicalKey {
 pub enum Intent {
     Paste,
     Copy,
+    Find,
     /// Copies the selection, and sends [`INTERRUPT`] when there is none.
     CopyOrInterrupt,
     /// Sends these bytes whatever the program's keyboard modes are.
     Send(&'static [u8]),
+    /// Scrolls by so many pages, unless the program asked for every key. Up is negative.
+    Page(isize),
     /// Sends the key as the program's keyboard modes encode it.
     Encode,
 }
@@ -75,18 +80,21 @@ pub fn intent(
     let mac = platform == Platform::Mac;
 
     if mods.platform {
-        // Command is the app's, apart from the editing keys a Mac terminal has.
-        if !mac || mods.control || mods.alt || mods.shift {
-            return None;
+        // Command is the app's, apart from the editing keys a Mac terminal has and
+        // the ones xterm.js sends it with.
+        let plain = !mods.control && !mods.alt && !mods.shift;
+        match name {
+            _ if !mac => return None,
+            "enter" | "escape" | "delete" | "home" | "end" | "pageup" | "pagedown" => {}
+            _ if is_function_key(name) => {}
+            "v" if plain => return Some(Intent::Paste),
+            "c" if plain => return Some(Intent::Copy),
+            "f" if plain => return Some(Intent::Find),
+            "left" if plain => return Some(Intent::Send(b"\x01")),
+            "right" if plain => return Some(Intent::Send(b"\x05")),
+            "backspace" if plain => return Some(Intent::Send(b"\x15")),
+            _ => return None,
         }
-        return match name {
-            "v" => Some(Intent::Paste),
-            "c" => Some(Intent::Copy),
-            "left" => Some(Intent::Send(b"\x01")),
-            "right" => Some(Intent::Send(b"\x05")),
-            "backspace" => Some(Intent::Send(b"\x15")),
-            _ => None,
-        };
     }
     if platform == Platform::Windows {
         // AltGr arrives as Control and Alt, and the character it typed comes
@@ -124,10 +132,26 @@ pub fn intent(
         if ctrl_only && name == "c" {
             return Some(Intent::CopyOrInterrupt);
         }
+        if ctrl_only && name == "f" {
+            return Some(Intent::Find);
+        }
+    }
+
+    if mods.shift {
+        match name {
+            "pageup" => return Some(Intent::Page(-1)),
+            "pagedown" => return Some(Intent::Page(1)),
+            _ => {}
+        }
     }
 
     // A dead key types nothing by itself, and is left to the input method.
     (physical_key(name).is_some() || types_text).then_some(Intent::Encode)
+}
+
+/// `f1` and its like, not the letter.
+fn is_function_key(name: &str) -> bool {
+    name.len() > 1 && name.starts_with('f')
 }
 
 pub fn is_app_shortcut(keystroke: &Keystroke, shortcuts: &[AppShortcut]) -> bool {
@@ -147,8 +171,10 @@ pub fn is_app_shortcut(keystroke: &Keystroke, shortcuts: &[AppShortcut]) -> bool
 macro_rules! typing_keys {
     ($(($plain:literal $(| $shifted:literal)?, $code:literal, $key:ident),)*) => {
         fn typing_key(name: char) -> Option<PhysicalKey> {
-            let (key, code, plain) = match name {
-                $($plain $(| $shifted)? => (Key::$key, $code, $plain),)*
+            let (key, code, plain, shifted) = match name {
+                $($plain $(| $shifted)? => {
+                    (Key::$key, $code, $plain, None::<char>$(.or(Some($shifted)))?)
+                })*
                 _ => return None,
             };
             Some(PhysicalKey {
@@ -156,6 +182,7 @@ macro_rules! typing_keys {
                 code,
                 implied_shift: name != plain,
                 unshifted: Some(plain),
+                shifted,
             })
         }
     };
@@ -227,5 +254,6 @@ pub fn physical_key(name: &str) -> Option<PhysicalKey> {
         code,
         implied_shift: false,
         unshifted: (name == "space").then_some(' '),
+        shifted: None,
     })
 }

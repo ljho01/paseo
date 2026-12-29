@@ -11,7 +11,7 @@ import {
 
 interface RecordingClipboard {
   environment: MarkdownClipboardEnvironment;
-  richWrites: Array<Record<"text/plain" | "text/html", Blob>>;
+  richWrites: Array<Record<"text/plain" | "text/html", string>>;
   plainTexts: string[];
 }
 
@@ -19,7 +19,7 @@ function createRecordingClipboard(
   options: { supportsHtml?: boolean; richWriteFails?: boolean; plainWriteResult?: unknown } = {},
 ): RecordingClipboard {
   const { supportsHtml = true, richWriteFails = false, plainWriteResult } = options;
-  const richWrites: Array<Record<"text/plain" | "text/html", Blob>> = [];
+  const richWrites: Array<Record<"text/plain" | "text/html", string>> = [];
   const plainTexts: string[] = [];
 
   const richWriter: RichClipboardWriter = {
@@ -173,8 +173,8 @@ describe("writeMarkdownToRichClipboard", () => {
     if (!written) {
       throw new Error("Expected rich clipboard data to be written");
     }
-    await expect(written["text/plain"].text()).resolves.toBe("- item");
-    await expect(written["text/html"].text()).resolves.toContain("<li>item</li>");
+    expect(written["text/plain"]).toBe("- item");
+    expect(written["text/html"]).toContain("<li>item</li>");
     expect(clipboard.plainTexts).toEqual([]);
   });
 
@@ -200,8 +200,8 @@ describe("writeClipboardContent", () => {
     if (!written) {
       throw new Error("Expected rich clipboard data to be written");
     }
-    await expect(written["text/plain"].text()).resolves.toBe(content.plainText);
-    await expect(written["text/html"].text()).resolves.toBe(content.html);
+    expect(written["text/plain"]).toBe(content.plainText);
+    expect(written["text/html"]).toBe(content.html);
   });
 
   it("falls back to the plain flavor when the rich write fails", async () => {

@@ -15,6 +15,7 @@ import {
   useSafeAreaInsets,
   type EdgeInsets,
 } from "react-native-safe-area-context";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { isWeb } from "@/constants/platform";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -323,7 +324,11 @@ export function ShellLayoutProvider({
 
   const leading = useMemoizedLeadingRegion(solved.leading);
   const leadingPresentation: LeftSidebarPresentation = leading.placement;
-  const isLeadingDocked = leadingPresentation === "dock";
+  // A hidden sidebar counts as what it was, so its rows do not render when it goes and comes back.
+  const [wasLeadingDocked, setWasLeadingDocked] = useState(leadingPresentation === "dock");
+  const isLeadingDocked =
+    leadingPresentation === "hidden" ? wasLeadingDocked : leadingPresentation === "dock";
+  if (isLeadingDocked !== wasLeadingDocked) setWasLeadingDocked(isLeadingDocked);
   const leadingPresentationRef = useRef<LeftSidebarPresentation>(leadingPresentation);
   useLayoutEffect(() => {
     leadingPresentationRef.current = leadingPresentation;
@@ -484,69 +489,47 @@ export function ShellLayoutFreezeBoundary({
   const trailing = useTrailingRegionLayout();
   const chromeCorners = useShellChromeCorners();
 
-  const [frozenSnapshot, setFrozenSnapshot] = useState<FrozenShellSnapshot | null>(() =>
-    frozen
-      ? {
-          viewport,
-          isCompact,
-          safeArea,
-          layout,
-          leading,
-          leadingPresentation,
-          effectiveOverlay,
-          center,
-          centerChrome,
-          trailing,
-          chromeCorners,
-        }
-      : null,
-  );
+  const live: FrozenShellSnapshot = {
+    viewport,
+    isCompact,
+    safeArea,
+    layout,
+    leading,
+    leadingPresentation,
+    effectiveOverlay,
+    center,
+    centerChrome,
+    trailing,
+    chromeCorners,
+  };
+  const [shown, setShown] = useState(live);
+  // The solver makes new objects for a geometry it had before. A screen that comes back to the one
+  // it left keeps its own, and renders nothing.
+  const settled = frozen ? shown : replaceEqualDeep(shown, live);
+  if (settled !== shown) setShown(settled);
 
-  if (frozen && frozenSnapshot === null) {
-    setFrozenSnapshot({
-      viewport,
-      isCompact,
-      safeArea,
-      layout,
-      leading,
-      leadingPresentation,
-      effectiveOverlay,
-      center,
-      centerChrome,
-      trailing,
-      chromeCorners,
-    });
-  } else if (!frozen && frozenSnapshot !== null) {
-    setFrozenSnapshot(null);
-  }
-
-  const active = frozen && frozenSnapshot !== null ? frozenSnapshot : null;
-  const effectiveLeadingPresentation = active ? active.leadingPresentation : leadingPresentation;
-  const effectiveLeadingDocked = effectiveLeadingPresentation === "dock";
-  const frozenLeadingPresentationRef = useRef<LeftSidebarPresentation>(
-    effectiveLeadingPresentation,
-  );
+  const frozenLeadingPresentationRef = useRef<LeftSidebarPresentation>(settled.leadingPresentation);
   useLayoutEffect(() => {
-    frozenLeadingPresentationRef.current = effectiveLeadingPresentation;
-  }, [effectiveLeadingPresentation]);
+    frozenLeadingPresentationRef.current = settled.leadingPresentation;
+  }, [settled.leadingPresentation]);
   const getFrozenLeadingPresentation = useCallback(() => frozenLeadingPresentationRef.current, []);
 
   return (
     <FreezeBoundaryActiveContext.Provider value={true}>
-      <FrozenViewportContext.Provider value={active ? active.viewport : viewport}>
-        <FrozenCompactViewportContext.Provider value={active ? active.isCompact : isCompact}>
-          <SafeAreaInsetsContext.Provider value={active ? active.safeArea : safeArea}>
+      <FrozenViewportContext.Provider value={settled.viewport}>
+        <FrozenCompactViewportContext.Provider value={settled.isCompact}>
+          <SafeAreaInsetsContext.Provider value={settled.safeArea}>
             <FrozenShellLeadingProviders
-              layout={active ? active.layout : layout}
-              leading={active ? active.leading : leading}
-              leadingPresentation={effectiveLeadingPresentation}
-              leadingDocked={effectiveLeadingDocked}
+              layout={settled.layout}
+              leading={settled.leading}
+              leadingPresentation={settled.leadingPresentation}
+              leadingDocked={settled.leadingPresentation === "dock"}
               getLeadingPresentation={getFrozenLeadingPresentation}
-              effectiveOverlay={active ? active.effectiveOverlay : effectiveOverlay}
-              center={active ? active.center : center}
-              centerChrome={active ? active.centerChrome : centerChrome}
-              trailing={active ? active.trailing : trailing}
-              chromeCorners={active ? active.chromeCorners : chromeCorners}
+              effectiveOverlay={settled.effectiveOverlay}
+              center={settled.center}
+              centerChrome={settled.centerChrome}
+              trailing={settled.trailing}
+              chromeCorners={settled.chromeCorners}
             >
               {children}
             </FrozenShellLeadingProviders>
@@ -702,8 +685,8 @@ export function useLeadingPresentation(): LeftSidebarPresentation {
 }
 
 /**
- * Subscribes strictly to whether the leading sidebar is docked (`true` only for `"dock"`),
- * ignoring transitions between non-docked states (`"overlay" <-> "hidden"`).
+ * Subscribes strictly to whether the leading sidebar docks or overlays the center. Hiding it does
+ * not change the answer.
  */
 export function useIsLeadingDocked(): boolean {
   const insideFreezeBoundary = useContext(FreezeBoundaryActiveContext);

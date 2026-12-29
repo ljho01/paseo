@@ -66,7 +66,7 @@ export interface PromptEditorAppearance {
   placeholderColor: string;
   /** Applied on the web. The native text input keeps the caret in `textColor`. */
   caretColor: string;
-  /** Applied on the web. The native text input keeps the platform's selection color. */
+  /** Applied on the desktop and the web. iOS and Android keep the platform's selection color. */
   selectionColor: string;
 }
 
@@ -76,8 +76,8 @@ export interface PromptEditorAppearance {
  */
 export interface PromptReplaceOptions {
   /**
-   * Whether the edit is one step in the editor's Undo history. The web editor records it unless
-   * this is `false`. The native text input keeps its own history out of it unless this is `true`.
+   * Whether the edit is one step in the editor's Undo history, which it is on the desktop and the
+   * web unless this is `false`. The iOS and Android text input keeps its own history out of it.
    */
   undoable?: boolean;
 }
@@ -155,6 +155,25 @@ export type PromptTokenRenderer = (
   state: { selected: boolean },
 ) => ReactElement;
 
+/** A pill as a platform text input draws it, for one that can. */
+export interface PromptPillDescription {
+  label: string;
+  tooltip: string;
+  /** A picture before the label, as a base64 `data:` URI. */
+  icon?: { uri: string; size: number; gap: number };
+  style: {
+    color: string;
+    backgroundColor: string;
+    selectedBorderColor: string;
+    borderRadius: number;
+    paddingHorizontal: number;
+    height: number;
+  };
+}
+
+/** Describes a pill to the platform's text input. A new identity draws the pills again. */
+export type PromptTokenPill = (token: Omit<PromptToken, "start" | "end">) => PromptPillDescription;
+
 /**
  * A tokenizer comes with the renderer that draws its pills, so no caller can show tokens it has
  * no way to present. Omitting both leaves the prompt as plain text.
@@ -167,4 +186,8 @@ export type PromptTokenProps =
     }
   | { tokenize?: undefined; renderToken?: PromptTokenRenderer };
 
-export type PromptEditorProps = PromptEditorBaseProps & PromptTokenProps;
+export type PromptEditorProps = PromptEditorBaseProps &
+  PromptTokenProps & {
+    /** Where the editor is a platform text input that draws pills, `renderToken` is not used. */
+    tokenPill?: PromptTokenPill;
+  };

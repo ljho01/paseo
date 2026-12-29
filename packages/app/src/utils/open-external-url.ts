@@ -38,13 +38,13 @@ export function createLinkOpener(deps: LinkOpenerDeps): (url: string) => Promise
       return;
     }
 
-    if (deps.isWeb) {
-      const opener = deps.getDesktopOpenUrl();
-      if (typeof opener === "function") {
-        await opener(classified.url);
-        return;
-      }
+    const opener = deps.getDesktopOpenUrl();
+    if (typeof opener === "function") {
+      await opener(classified.url);
+      return;
+    }
 
+    if (deps.isWeb) {
       deps.openBrowserWindow(classified.url);
       return;
     }

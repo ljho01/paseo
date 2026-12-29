@@ -33,6 +33,53 @@ class EnrichedMarkdownEventEmitter : public ViewEventEmitter {
     double pageY;
     };
 
+  struct OnFindResult {
+      double request;
+    int count;
+    double top;
+    double height;
+    };
+
+  struct OnLinkHoverLink {
+      std::string url;
+    std::string sourceType;
+    std::string title;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    bool focused;
+    };
+
+  struct OnLinkHover {
+      OnLinkHoverLink link;
+    };
+
+  struct OnBlockHoverBlocks {
+      int id;
+    std::string kind;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    };
+
+  struct OnBlockHover {
+      std::vector<OnBlockHoverBlocks> blocks;
+    };
+
+  struct OnBlockPress {
+      int id;
+    std::string kind;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    };
+
   struct OnImagePress {
       std::string url;
     std::string altText;
@@ -77,6 +124,14 @@ class EnrichedMarkdownEventEmitter : public ViewEventEmitter {
   void onLinkLongPress(OnLinkLongPress value) const;
 
   void onLinkContextMenu(OnLinkContextMenu value) const;
+
+  void onFindResult(OnFindResult value) const;
+
+  void onLinkHover(OnLinkHover value) const;
+
+  void onBlockHover(OnBlockHover value) const;
+
+  void onBlockPress(OnBlockPress value) const;
 
   void onImagePress(OnImagePress value) const;
 
@@ -322,6 +377,53 @@ class EnrichedMarkdownTextEventEmitter : public ViewEventEmitter {
     double pageY;
     };
 
+  struct OnFindResult {
+      double request;
+    int count;
+    double top;
+    double height;
+    };
+
+  struct OnLinkHoverLink {
+      std::string url;
+    std::string sourceType;
+    std::string title;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    bool focused;
+    };
+
+  struct OnLinkHover {
+      OnLinkHoverLink link;
+    };
+
+  struct OnBlockHoverBlocks {
+      int id;
+    std::string kind;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    };
+
+  struct OnBlockHover {
+      std::vector<OnBlockHoverBlocks> blocks;
+    };
+
+  struct OnBlockPress {
+      int id;
+    std::string kind;
+    std::string text;
+    double x;
+    double y;
+    double width;
+    double height;
+    };
+
   struct OnImagePress {
       std::string url;
     std::string altText;
@@ -366,6 +468,14 @@ class EnrichedMarkdownTextEventEmitter : public ViewEventEmitter {
   void onLinkLongPress(OnLinkLongPress value) const;
 
   void onLinkContextMenu(OnLinkContextMenu value) const;
+
+  void onFindResult(OnFindResult value) const;
+
+  void onLinkHover(OnLinkHover value) const;
+
+  void onBlockHover(OnBlockHover value) const;
+
+  void onBlockPress(OnBlockPress value) const;
 
   void onImagePress(OnImagePress value) const;
 

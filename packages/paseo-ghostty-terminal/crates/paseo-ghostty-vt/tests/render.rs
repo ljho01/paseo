@@ -105,6 +105,14 @@ fn cells_resolve_colors_against_the_palette() {
     assert_eq!(foreground, Rgb { r: 9, g: 8, b: 7 });
     assert_eq!(background, Some(palette.ansi[1]));
 
+    // Bold brightens the eight normal colors and no other.
+    terminal.write(b"\x1b[H\x1b[1;34ma");
+    assert_eq!(first_cell(&mut terminal).0, palette.ansi[12]);
+    terminal.write(b"\x1b[H\x1b[1;38;5;20ma");
+    let twentieth = Rgb { r: 0, g: 0, b: 215 };
+    assert_eq!(first_cell(&mut terminal).0, twentieth);
+    terminal.write(b"\x1b[0m\x1b[H\x1b[41ma");
+
     // A theme change restyles what is already on screen.
     palette.ansi[1] = Rgb { r: 0, g: 200, b: 0 };
     terminal.set_palette(&palette).unwrap();

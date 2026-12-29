@@ -1,5 +1,8 @@
 import { RESULTS_TEST_ID } from "./result-list-id";
 
+/** The rows are found by their test ID. */
+export const resultRowsRef = undefined;
+
 const ACTIVATES_ON_ENTER =
   'button, a[href], [role="button"], [role="link"], [role="tab"], [role="combobox"], [role="menuitem"]';
 

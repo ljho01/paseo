@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { iconButtonChromeGlyphSize } from "@/components/ui/icon-button-chrome";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import {
   describePasswordRejection,
   getHostRefusalActionLabel,
@@ -130,8 +131,8 @@ export function HostRefusalHeaderButton({ serverId }: { serverId: string }) {
     rejection,
     hostName,
     t,
-    canUpdateApp: getIsElectron(),
-    canScanQr: !isWeb,
+    canUpdateApp: hasDesktopHost(),
+    canScanQr: !usesDesktopPresentation,
   });
 
   return (
@@ -224,8 +225,8 @@ function HostRefusalSheet({
             rejection: effectiveRejection,
             hostName,
             t,
-            canUpdateApp: getIsElectron(),
-            canScanQr: !isWeb,
+            canUpdateApp: hasDesktopHost(),
+            canScanQr: !usesDesktopPresentation,
             passwordRequested,
           })
         : null,

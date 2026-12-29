@@ -3,6 +3,7 @@ import { withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import { MarkdownStreamingContext } from "../../streaming-context";
 import { MermaidFenceHost } from "./host";
+import type { MarkdownFenceRendererProps } from "./types";
 export { splitMermaidFences } from "./segments";
 const ThemedHost = withUnistyles(MermaidFenceHost);
 const styles = (theme: Theme) => ({
@@ -13,7 +14,8 @@ const styles = (theme: Theme) => ({
   },
   textStyle: { backgroundColor: theme.colors.surface2, padding: 12, borderRadius: 8 },
 });
-export function MermaidFence({ code }: { code: string }) {
+export function MermaidFence({ code, room }: Pick<MarkdownFenceRendererProps, "code" | "room">) {
   const streaming = useContext(MarkdownStreamingContext);
-  return <ThemedHost code={code} phase={streaming ? "streaming" : "complete"} uniProps={styles} />;
+  const phase = streaming ? "streaming" : "complete";
+  return <ThemedHost code={code} phase={phase} room={room} uniProps={styles} />;
 }

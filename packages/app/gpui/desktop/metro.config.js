@@ -1,9 +1,21 @@
+const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { makeMetroConfig } = require("@react-native-gpui/core/metro.config");
+const { activeJsEngine } = require("@react-native-gpui/core/js-engine");
 const projectRoot = path.resolve(__dirname, "..");
 process.env.EXPO_ROUTER_APP_ROOT = path.resolve(projectRoot, "../src/app");
 const config = makeMetroConfig({ projectRoot });
 const resolveRequest = config.resolver.resolveRequest;
+// Metro does not notice a changed Babel config, or a changed variable that Babel writes into the
+// code, and would serve modules built with the old one.
+const publicVariables = Object.entries(process.env)
+  .filter(([name]) => name.startsWith("EXPO_PUBLIC_"))
+  .sort(([a], [b]) => a.localeCompare(b));
+config.cacheVersion = createHash("sha256")
+  .update(readFileSync(path.join(projectRoot, "babel.config.js")))
+  .update(JSON.stringify(publicVariables))
+  .digest("hex");
 config.watchFolders.push(path.resolve(projectRoot, "../../.."));
 config.transformer.unstable_allowRequireContext = true;
 config.resolver.disableHierarchicalLookup = false;
@@ -31,7 +43,6 @@ const adapters = {
   "expo-image-manipulator": "image-manipulator.js",
   "expo-sharing": "sharing.js",
   "expo-document-picker": "document-picker.js",
-  "@mattermost/react-native-paste-input": "paste-input.js",
   "@react-native-async-storage/async-storage": "async-storage.js",
   "expo-localization": "localization.js",
   "expo-clipboard": "clipboard.js",
@@ -40,20 +51,42 @@ const adapters = {
   "react-native-keyboard-controller": "keyboard.jsx",
   "@react-native-masked-view/masked-view": "masked-view.jsx",
   crypto: "node-crypto.js",
+  "node:buffer": "node-buffer.js",
   "node:crypto": "node-crypto.js",
+  "node:fs/promises": "node-fs-promises.js",
+  "node:net": "node-net.js",
+  "node:path": "node-path.js",
+  "node:vm": "node-vm.js",
   "expo-sqlite": "sqlite.js",
   "expo-crypto": "crypto.js",
   "react-native-unistyles": "unistyles.js",
 };
+// adapters/intl-polyfill.js needs FormatJS only on an engine without Intl. V8 has all of it.
+const hasNativeIntl = activeJsEngine(projectRoot)?.name === "v8";
+/**
+ * Electron's main process names its own modules by their compiled files. Browser automation and the
+ * browser proxy run the same code here.
+ */
+function withoutCompiledName(name, origin) {
+  const isCompiled = /^\.\.?\/.*\.js$/.test(name) && origin.includes("/packages/desktop/src/");
+  return isCompiled ? name.slice(0, -".js".length) : name;
+}
 config.resolver.resolveRequest = (context, name, platform) => {
+  if (hasNativeIntl && name.startsWith("@formatjs/")) return { type: "empty" };
   if (adapters[name]) name = path.resolve(projectRoot, "adapters", adapters[name]);
   if (
     name.endsWith("/ensureNativeModulesAreInstalled") &&
     context.originModulePath.includes("expo-modules-core")
   )
     name = path.resolve(projectRoot, "adapters/expo-install.js");
+  // Its fetch needs a native module, and its TextDecoder is slower than the runtime's.
+  // adapters/web-globals.js installs the rest.
+  if (name === "./winter" && context.originModulePath.includes("/expo/src/"))
+    return { type: "empty" };
   if (name === "./ExpoLinking" && context.originModulePath.includes("expo-linking"))
     name = path.resolve(projectRoot, "adapters/expo-linking.js");
+  if (name === "./ExponentConstants" && context.originModulePath.includes("expo-constants"))
+    name = path.resolve(projectRoot, "adapters/expo-constants.js");
   // Linux has no Expo mobile push-token or camera provider; reuse the app's
   // existing unavailable-capability implementations.
   if (name === "expo-notifications")
@@ -63,6 +96,7 @@ config.resolver.resolveRequest = (context, name, platform) => {
   if (name === "qrcode") name = "qrcode/lib/browser.js";
   if (name.startsWith("react-native-unistyles/components/native/"))
     name = path.resolve(projectRoot, "adapters/unistyles-components.js");
+  name = withoutCompiledName(name, context.originModulePath);
   if (name.startsWith("@/")) name = path.resolve(projectRoot, "../src", name.slice(2));
   if (
     name.startsWith("react-native/") ||

@@ -1780,6 +1780,16 @@ export const zhCN: TranslationResources = {
       },
       advancedSettings: "高级设置",
       openAdvancedSettings: "打开守护进程高级设置",
+      otherVersion: {
+        title: "守护进程版本不同",
+        description:
+          "此守护进程由另一个应用启动。它的版本是 {{daemonVersion}}，此应用的版本是 {{appVersion}}。",
+        replace: "替换守护进程",
+        confirmTitle: "替换本地守护进程？",
+        confirmMessage:
+          "Paseo 将停止此守护进程并启动版本 {{appVersion}}。\n主目录：{{home}}\n监管进程 PID：{{pid}}\n正在运行的智能体任务将被中断。",
+        failed: "无法替换守护进程",
+      },
       versionMismatch: "应用和守护进程版本不匹配。请将两者更新到相同版本，以获得最佳体验。",
       loadFailed: "无法加载桌面守护进程状态。",
     },

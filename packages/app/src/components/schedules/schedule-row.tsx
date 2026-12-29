@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useProviderIcon } from "@/components/provider-icons";
-import { createCardRowGeometry } from "@/components/ui/control-geometry";
+import { createCardRowGeometry, NO_FOCUS_RING } from "@/components/ui/control-geometry";
 import { isNative } from "@/constants/platform";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { settingsStyles } from "@/styles/settings";
@@ -459,6 +459,7 @@ const styles = StyleSheet.create((theme) => ({
   kebabTrigger: {
     padding: theme.spacing[1],
     borderRadius: theme.borderRadius.base,
+    ...NO_FOCUS_RING,
   },
   kebabTriggerHovered: {
     backgroundColor: theme.colors.surface2,

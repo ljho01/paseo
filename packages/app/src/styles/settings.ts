@@ -17,6 +17,8 @@ export const settingsStyles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.normal,
   },
   sectionHeaderLink: {
+    // The end of a heading has no height, and Yoga would cut the link to that.
+    minHeight: theme.iconSize.sm,
     alignItems: "center",
     flexDirection: "row",
     gap: theme.spacing[1],

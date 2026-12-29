@@ -7,8 +7,7 @@ import invariant from "tiny-invariant";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
-import { isWeb } from "@/constants/platform";
-import { opensSupportingViewsInWorkspace } from "@/constants/presentation";
+import { opensSupportingViewsInWorkspace, usesDesktopPresentation } from "@/constants/presentation";
 import { DiffDocument, useDiffScrollStateRef } from "@/git/diff-document";
 import { ChangesSurface, DiffLayoutToggle, resolveDiffLayout } from "@/git/diff-pane";
 import { useCommitDiffFiles } from "@/git/use-diff-files";
@@ -25,7 +24,7 @@ function useDiffPanelPreferences() {
   const { settings } = useAppSettings();
   const { preferences, updatePreferences } = useChangesPreferences();
   const isCompact = useIsCompactFormFactor();
-  const canUseSplitLayout = isWeb && !isCompact;
+  const canUseSplitLayout = usesDesktopPresentation && !isCompact;
   const effectiveLayout = resolveDiffLayout(preferences.layout, canUseSplitLayout);
   const displayPreferences = useMemo(
     () => ({

@@ -94,6 +94,31 @@ describe("desktop-daemon-transport", () => {
     });
   });
 
+  it("passes bytes as they are when the shell can", async () => {
+    const rpc = createFakeLocalDaemonTransportRpc();
+    const sent: unknown[] = [];
+    rpc.sendBinary = async (input) => {
+      sent.push(input.data);
+    };
+    const transport = createDesktopDaemonTransportFactory(rpc)!({ url: LOCAL_URL });
+    const received: unknown[] = [];
+    transport.onMessage((data, isBinary) => {
+      received.push([data, isBinary]);
+    });
+    rpc.resolveListen(vi.fn());
+    await Promise.resolve();
+
+    const sessionId = rpc.openCalls[0]?.sessionId ?? "";
+    const bytes = new Uint8Array([1, 2, 3]);
+    rpc.emitEvent({ sessionId, kind: "open" });
+    rpc.emitEvent({ sessionId, kind: "message", binary: bytes });
+    transport.send(bytes);
+
+    expect(received).toEqual([[bytes, true]]);
+    expect(sent).toEqual([bytes]);
+    expect(rpc.recordedSends).toEqual([]);
+  });
+
   it("reports socket and pipe sessions as local and Remote SSH sessions as remote", () => {
     const transportFactory = createDesktopDaemonTransportFactory(
       createFakeLocalDaemonTransportRpc(),

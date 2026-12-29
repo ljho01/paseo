@@ -7,7 +7,8 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import type { BarcodeScanningResult, BarcodeSettings } from "expo-camera";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { openPairScan, type PairScanState } from "./pair-scan-model";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { resolveHostRefusal } from "@/hosts/host-refusal";
 import { HostRefusalBody } from "@/hosts/host-refusal-body";
 import { PairLinkModal } from "./pair-link-modal";
@@ -246,8 +247,8 @@ function PairScanStoppedError({ scanState }: { scanState: PairScanState }) {
       rejection: scanState.helloRejection,
       hostName: scanState.hostName ?? "host",
       t,
-      canUpdateApp: getIsElectron(),
-      canScanQr: !isWeb,
+      canUpdateApp: hasDesktopHost(),
+      canScanQr: !usesDesktopPresentation,
     });
     return (
       <View style={styles.refusalBox} testID="pair-scan-refusal">

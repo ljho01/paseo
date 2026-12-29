@@ -6,7 +6,10 @@ publish = false
 description = "Safe Rust terminal engine over the official libghostty-vt"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "qoi", "webp"] }
+memchr = "2"
 percent-encoding = "2"
+png = "0.18"
 
 [build-dependencies]
 bindgen = "0.72"

@@ -141,6 +141,11 @@ shortcut bound in the current focus context, Cmd and Ctrl combos included. Such 
 view subscribes with `subscribeHardwareKeyboardClaimedShortcuts` and leaves those
 keys unclaimed. Overlay keys are not in the list.
 
+A page of the built-in browser is not a React view, so its keys never reach the root view. In Electron and
+in GPUI alike the page hears a key first, and hands it over when it did not prevent it and it starts one of
+the shortcut prefixes from `buildBrowserKeyboardPolicy`. `sources/index.gpui.ts` attaches that source next to
+the window's own.
+
 ## Overlay ownership
 
 Register keyboard handling with `useOverlayRegistration` from `@/keyboard`.

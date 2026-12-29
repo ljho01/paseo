@@ -515,6 +515,39 @@ Plugin actions and keybindings join the app's action and keybinding registries. 
 host runs an action, and the Settings sections are in
 [Plugin actions](keyboard-shortcuts.md#plugin-actions).
 
+### Client bundles in the GPUI app
+
+The GPUI app answers `macos` for `Platform.OS` and `layout.platform`, not `web`. Bundles written for
+Electron use `web` to mean "I may touch the DOM", and in V8 without a DOM that branch throws; their
+other branch, written for phones, runs. What a plugin wants to know about the size of the window is in
+`layout.compact`, which is `false`. `resolvePluginPlatform` in `packages/app/src/plugins/platform.ts`
+is the only place that answers. Components of the SDK never leave this to the plugin: they have
+`.gpui.tsx` files where the web's need a DOM.
+
+What stays different from Electron, because there is no DOM: a plugin without a branch for native
+platforms, a bundled library that needs an element, CSS strings, and refs that are DOM nodes. A plugin
+that throws shows its error in its own place, as in Electron. A `fontFamily` in a plugin's
+`StyleSheet.create` works, as on phones; in Electron the app's font rule for all text wins over it.
+
+In Electron a bundle runs in a page, so Chromium keeps it from files and processes. In the GPUI app it
+runs in the engine that also has the native modules, so the app takes away what a page would not have:
+
+- `native-access.gpui.ts` gives bundles a `react-native` with a list of exports, empty `NativeModules`,
+  event emitters of their own, and a `Linking` that asks like the app's links do. An export that
+  is not in the list is missing, so a new version of React Native does not open anything by itself.
+- Before the first bundle runs, `closeNativeAccess` deletes the globals that find native modules. The
+  runtime lets the app do that only through the changed `TurboModuleBinding.cpp` in the
+  `react-native-gpui` fork.
+- `Network.blockLocalFiles()` at the start of `gpui/index.js` makes `fetch` and form uploads refuse files.
+  It cannot be undone while the app runs. The app itself reads files through its own modules.
+
+A bundle shares the engine's built-in objects with the app, as it does in a browser page. A plugin that
+the user allowed can change them, and it can use the daemon's API with the app's rights. The question
+before the first run is the protection against that, in every app.
+
+`packages/app/gpui/parity/plugins/reach` lists what a bundle reaches. Run it in both apps after a
+change to the runtime, to React Native, or to the modules of the app.
+
 ### Plugin icons
 
 The [public reference](../public-docs/reference/plugins.md#icons) owns the author API: a contribution

@@ -1,3 +1,4 @@
+// Rust writes, because the app has a file for each key and its windows share them.
 import { promises as fs, paths } from "@react-native-gpui/fs";
 import Desktop from "../desktop/src/NativePaseoDesktop";
 
@@ -17,11 +18,16 @@ function mutate(operation) {
   writes = result.catch(() => {});
   return result;
 }
-async function write(key, value) {
-  await fs.mkdir(directory(), { recursive: true });
-  const target = filename(key);
-  await fs.writeFile(`${target}.tmp`, JSON.stringify({ key, value }), "utf8");
-  await fs.rename(`${target}.tmp`, target);
+/** Calls `listener` with what another window has stored under `key`, or null once it is removed. */
+export function onStoredElsewhere(key, listener) {
+  Desktop.onStorageChanged((change) => {
+    if (change.key === key) listener(change.value);
+  });
+  Desktop.watchStorage(key);
+}
+/** Resolves when everything stored so far is on disk. */
+export function writesSettled() {
+  return writes;
 }
 async function keys() {
   let entries;
@@ -43,10 +49,10 @@ const storage = {
     return read(key);
   },
   setItem(key, value) {
-    return mutate(() => write(key, value));
+    return mutate(() => Desktop.store(key, value));
   },
   removeItem(key) {
-    return mutate(() => fs.rm(filename(key), { force: true }));
+    return mutate(() => Desktop.store(key, null));
   },
   async getAllKeys() {
     await writes;
@@ -58,16 +64,16 @@ const storage = {
   },
   multiSet(items) {
     return mutate(async () => {
-      for (const [key, value] of items) await write(key, value);
+      for (const [key, value] of items) await Desktop.store(key, value);
     });
   },
   multiRemove(items) {
     return mutate(async () => {
-      for (const key of items) await fs.rm(filename(key), { force: true });
+      for (const key of items) await Desktop.store(key, null);
     });
   },
   clear() {
-    return mutate(() => fs.rm(directory(), { recursive: true, force: true }));
+    return mutate(() => Desktop.clearStorage());
   },
 };
 export default storage;

@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import X from "lucide-react-native/icons/x";
 import { PressHighlight } from "@/components/ui/press-highlight";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { Theme } from "@/styles/theme";
 import { canInspect } from "./entries";
 import { AttachmentLeadView } from "./lead";
@@ -40,7 +41,11 @@ export function AttachmentChip({
         accessibilityLabel={hidden ? undefined : entry.openLabel}
       >
         <AttachmentLeadView lead={entry.lead} size={CHIP_LEAD_SIZE} radius={3} />
-        <Text style={styles.title} numberOfLines={1} ellipsizeMode="middle">
+        <Text
+          style={styles.title}
+          numberOfLines={1}
+          ellipsizeMode={usesDesktopPresentation ? "tail" : "middle"}
+        >
           {entry.title}
         </Text>
         {entry.type ? <Text style={styles.type}>{entry.type}</Text> : null}

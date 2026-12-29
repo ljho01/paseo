@@ -53,7 +53,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
+import { CHAT_COLUMN_RAIL_DATASET, useChatColumnRailStyle } from "@/chat-rail";
 import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
 import { useViewportSnapshot } from "@/shell-layout/viewport-context";
 import {
@@ -72,7 +72,7 @@ import {
   usePanelStore,
   type MobilePanelView,
 } from "@/stores/panel-store";
-import { hasSoftwareKeyboard } from "@/keyboard";
+import { hasSoftwareKeyboard, useClaimedInputKeys } from "@/keyboard";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { useShallow } from "zustand/shallow";
 import ArrowRightLeft from "lucide-react-native/icons/arrow-right-left";
@@ -158,6 +158,7 @@ import type { MessageInputKeyboardActionKind } from "./input/state";
 import { resolveActiveSendBehavior } from "./input/state";
 import type { ActionDeclined, ActionInvocation } from "@/actions";
 import { submitAgentInput } from "@/composer/submit";
+import { prepareAnnotations } from "@/plugins/annotations/delivery";
 import { ComposerRecall } from "@/composer/recall";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import {
@@ -172,7 +173,7 @@ import type { PaneHost } from "@/panels/panel-manifest";
 import { useAppSettings } from "@/hooks/use-settings";
 import { RenderProfile } from "@/utils/render-profiler";
 import { AfterPaintPublication } from "@/composer/after-paint-publication";
-import { isWeb, isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { ForgeSearchItem } from "@getpaseo/protocol/messages";
 import type { AgentMetric } from "@getpaseo/protocol/agent-types";
 import type {
@@ -479,7 +480,7 @@ function attemptStartRealtimeVoice(args: AttemptStartRealtimeVoiceArgs): void {
 function focusMessageInputWithPlatformStrategy(messageInputRef: {
   current: MessageInputRef | null;
 }): void {
-  if (isNative) {
+  if (!usesDesktopPresentation) {
     messageInputRef.current?.focus();
     return;
   }
@@ -648,6 +649,8 @@ interface ComposerProps {
 
 const StableMessageInput = memo(MessageInput);
 
+const AUTOCOMPLETE_KEYS = ["ArrowUp", "ArrowDown", "Tab", "Enter", "Escape"] as const;
+
 interface ComposerAutocompleteHandle {
   onKeyPress: (event: ComposerKeyPressEvent) => boolean;
 }
@@ -691,6 +694,12 @@ function ComposerAutocompleteBinding({
     isShown,
     handleKeyPress,
   ]);
+  const autocompleteTakesKeys =
+    isShown && autocomplete.isVisible && autocomplete.options.length > 0;
+  useClaimedInputKeys(
+    inputRef,
+    autocompleteTakesKeys ? AUTOCOMPLETE_KEYS : recall.claimedKeys(userInput, cursorIndex),
+  );
   const selectOption = autocomplete.onSelectOption;
   const onSelect = useCallback(
     (option: AutocompleteOption) => {
@@ -1114,14 +1123,15 @@ function ComposerContentImpl({
   // Sends, uploads and pastes outlive a switch, so each is tracked under the target that began it.
   const [processingTargets, setProcessingTargets] = useState<ReadonlySet<string>>(() => new Set());
   const isProcessing = processingTargets.has(targetKey);
+  // Another Return or button press can arrive before the disabled state renders.
+  const processingTargetsRef = useRef(processingTargets);
   const setIsProcessing = useCallback(
     (processing: boolean) => {
-      setProcessingTargets((current) => {
-        const next = new Set(current);
-        if (processing) next.add(targetKey);
-        else next.delete(targetKey);
-        return next;
-      });
+      const next = new Set(processingTargetsRef.current);
+      if (processing) next.add(targetKey);
+      else next.delete(targetKey);
+      processingTargetsRef.current = next;
+      setProcessingTargets(next);
     },
     [targetKey],
   );
@@ -1181,8 +1191,8 @@ function ComposerContentImpl({
     agentId,
     draft: commandDraft,
     pluginClientSlashCommands,
-    // Native shows no pills, so its menu loads the commands it needs on its own.
-    listCommands: !isNative && mode.showAutocomplete && draftHasCommandCandidate,
+    // iOS and Android show no pills, so the menu there loads the commands it needs on its own.
+    listCommands: usesDesktopPresentation && mode.showAutocomplete && draftHasCommandCandidate,
   });
   // Pills are part of the same affordance as the menu: a prompt sent as written shows none.
   const tokenize = mode.showAutocomplete ? promptTokenizer : undefined;
@@ -1243,9 +1253,9 @@ function ComposerContentImpl({
           // A newer request decides where the cursor goes, and this one ends with it.
           const latest = latestFocusRef.current;
           if (latest && latest !== request) return latest;
-          if (isNative) {
+          if (!usesDesktopPresentation) {
             place();
-            // A native input refuses focus without saying so, such as while dictation holds it.
+            // A touch input refuses focus without saying so, such as while dictation holds it.
             if (!isFocused()) throw new Error("The composer input could not take focus.");
             return;
           }
@@ -1419,7 +1429,7 @@ function ComposerContentImpl({
   );
 
   const focusInput = useCallback(() => {
-    if (isNative) return;
+    if (!usesDesktopPresentation) return;
     focusWithRetries({
       focus: () => messageInputRef.current?.focus(),
       isFocused: () => messageInputRef.current?.isFocused() ?? false,
@@ -1612,18 +1622,26 @@ function ComposerContentImpl({
     [client, serverId, supportsForgeSearch, t],
   );
 
+  const isVoiceModeForAgent = resolveIsVoiceModeForAgent(voice, serverId, agentId);
   const sendMessageWithContent = useCallback(
-    async (
-      outgoingMessage: string,
-      outgoingAttachments: ComposerAttachment[],
-      forceSend?: boolean,
-    ) => {
+    async (payload: MessagePayload, outgoingAttachments: ComposerAttachment[]) => {
+      if (!isTargetShown() || processingTargetsRef.current.has(targetKey)) return;
+      const isManualChat =
+        payload.manual &&
+        inputMode === "chat" &&
+        hasAgent &&
+        !isVoiceModeForAgent &&
+        !commandDraft &&
+        !onSubmitMessageRef.current;
       const result = await submitAgentInput({
-        message: outgoingMessage,
+        message: payload.text,
         attachments: outgoingAttachments,
+        prepareAnnotations: isManualChat
+          ? (text) => prepareAnnotations(serverId, agentId, text)
+          : undefined,
         hasExternalContent,
         allowEmptySubmit,
-        forceSend: stagedSwitch && isAgentRunning ? false : forceSend,
+        forceSend: stagedSwitch && isAgentRunning ? false : payload.forceSend,
         submitBehavior,
         isAgentRunning: isAgentRunning && supportsQueue,
         // Parent-managed submits are still valid submit paths even when the
@@ -1660,14 +1678,21 @@ function ComposerContentImpl({
       });
     },
     [
+      agentId,
       allowEmptySubmit,
       beginSubmit,
       clearDraft,
+      commandDraft,
       completeSubmit,
       enqueueMessage,
       getDraftRevision,
+      hasAgent,
       hasExternalContent,
+      inputMode,
       isAgentRunning,
+      isTargetShown,
+      isVoiceModeForAgent,
+      serverId,
       supportsQueue,
       setSelectedAttachments,
       replaceUserInput,
@@ -1676,6 +1701,7 @@ function ComposerContentImpl({
       stagedSwitch,
       submitBehavior,
       submitMessage,
+      targetKey,
       t,
     ],
   );
@@ -1688,7 +1714,7 @@ function ComposerContentImpl({
       if (blurOnSubmit) {
         messageInputRef.current?.blur();
       }
-      void sendMessageWithContent(payload.text, outgoingAttachments, payload.forceSend);
+      void sendMessageWithContent(payload, outgoingAttachments);
     },
     [
       attachments,
@@ -1736,7 +1762,9 @@ function ComposerContentImpl({
           const pasted = normalizeNativePastedImages(files);
           const result = [];
           for (const item of pasted) {
+            // A desktop attaches HEIC as it is.
             if (
+              !usesDesktopPresentation &&
               item.source.kind === "file_uri" &&
               (item.mimeType === "image/heic" || item.mimeType === "image/heif")
             ) {
@@ -1901,8 +1929,6 @@ function ComposerContentImpl({
     focusMessageInputWithPlatformStrategy(messageInputRef);
   }, []);
 
-  const isVoiceModeForAgent = resolveIsVoiceModeForAgent(voice, serverId, agentId);
-
   const handleToggleRealtimeVoice = useCallback(() => {
     attemptStartRealtimeVoice({
       voice,
@@ -1939,7 +1965,7 @@ function ComposerContentImpl({
     (payload: MessagePayload) => {
       const outgoingAttachments = buildOutgoingAttachments(attachments);
       if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
-      void sendMessageWithContent(payload.text, outgoingAttachments);
+      void sendMessageWithContent(payload, outgoingAttachments);
     },
     [attachments, buildOutgoingAttachments, runComposerClientCommand, sendMessageWithContent],
   );
@@ -2099,7 +2125,7 @@ function ComposerContentImpl({
         },
       },
     ];
-    if (isNative) {
+    if (!usesDesktopPresentation) {
       items.push({
         id: "paste-image",
         label: t("composer.attachments.pasteImage"),
@@ -2186,7 +2212,7 @@ function ComposerContentImpl({
 
   const handleSelectionChange = useCallback(
     (selection: { start: number; end: number }) => {
-      if (isWeb) {
+      if (usesDesktopPresentation) {
         cursorPublication.stage(selection.start);
       } else {
         cursor.setState(selection.start);
@@ -2225,13 +2251,15 @@ function ComposerContentImpl({
 
   // Fullscreen fills the dock slot: the chain down to the input stretches and drops
   // the inline padding, which the fullscreen presentation supplies itself.
+  const chatColumnRailStyle = useChatColumnRailStyle();
   const inputAreaContainerStyle = useMemo(
     () => [
       styles.inputAreaContainer,
+      !isFullscreen && chatColumnRailStyle,
       isComposerLocked && styles.inputAreaLocked,
       isFullscreen && styles.inputAreaFullscreen,
     ],
-    [isComposerLocked, isFullscreen],
+    [chatColumnRailStyle, isComposerLocked, isFullscreen],
   );
   const inputAreaContentStyle = useMemo(
     () => [styles.inputAreaContent, isFullscreen && styles.fullscreenFill],

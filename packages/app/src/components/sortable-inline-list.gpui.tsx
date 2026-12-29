@@ -1,8 +1,8 @@
-import { useCallback, useMemo, type ReactElement } from "react";
+import { useCallback, useMemo, useRef, type ReactElement } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { DraggableRenderItemInfo } from "./draggable-list.types";
-import { useDragSource, useDropTarget } from "./gpui-tab-drag";
+import { useDragSource, useDropTarget, useKeyDragSource } from "./gpui-tab-drag";
 import type {
   SortableInlineItemBounds,
   SortableInlineItemStyle,
@@ -11,7 +11,7 @@ import type {
 
 /**
  * With an external drag context, each item is dragged and dropped onto through the renderer's
- * in-app drag and drop. The context draws the insertion marker and the moving preview.
+ * in-app drag and drop, or moved with the keyboard. The context draws the insertion marker and the moving preview.
  */
 export function SortableInlineList<T>({
   data,
@@ -65,8 +65,10 @@ function SortableInlineListItem<T>({
   onItemLayout?: (id: string, bounds: SortableInlineItemBounds) => void;
 }): ReactElement {
   const itemData = useMemo(() => getItemData?.(item, index), [getItemData, item, index]);
-  const source = useDragSource(itemData);
-  const target = useDropTarget(itemData);
+  const ref = useRef<View>(null);
+  const source = useDragSource(ref, itemData);
+  const listeners = useKeyDragSource(ref, itemData);
+  useDropTarget(ref, itemData);
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const { x, width } = event.nativeEvent.layout;
@@ -79,6 +81,7 @@ function SortableInlineListItem<T>({
     index,
     drag: () => {},
     isActive,
+    dragHandleProps: listeners && { listeners },
   };
   const wrapperStyle = useMemo(
     () => [styles.item, itemStyle, isActive && styles.dragged],
@@ -86,8 +89,9 @@ function SortableInlineListItem<T>({
   );
   return (
     <View
+      ref={ref}
+      collapsable={false}
       {...source}
-      {...target}
       onLayout={onItemLayout ? handleLayout : undefined}
       style={wrapperStyle}
     >

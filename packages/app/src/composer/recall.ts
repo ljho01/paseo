@@ -18,6 +18,15 @@ export class ComposerRecall {
     return this.recalled !== null && this.recalled.text === text;
   }
 
+  /** The keys that leave the recalled message in `text`, with the caret at `caret`. */
+  claimedKeys(text: string, caret: number): readonly string[] {
+    if (!this.isShowing(text)) return [];
+    const keys: string[] = [];
+    if (isCaretOnFirstLine(text, caret)) keys.push("ArrowUp");
+    if (isCaretOnLastLine(text, caret)) keys.push("ArrowDown");
+    return keys;
+  }
+
   /**
    * Returns the text the composer should show for this key press, or null to
    * leave the key to the input. `readSentMessages` is newest first and is only

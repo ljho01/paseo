@@ -64,6 +64,37 @@ describe("FileEditorModel", () => {
     expect(model.getSnapshot()).toMatchObject({ status: "failed", error: "File not found" });
   });
 
+  test("joins an editor's lines only when somebody reads them", async () => {
+    const { model, clock, disk } = await openEditor();
+    let joined = 0;
+    const text = (content: string) => ({
+      length: content.length,
+      lineCount: 2,
+      toString: () => {
+        joined += 1;
+        return content;
+      },
+    });
+
+    model.edit(text("firsts\n"));
+    model.edit(text("firsts!\n"));
+    expect(model.getSnapshot()).toMatchObject({ status: "dirty", modified: true });
+    expect(joined).toBe(0);
+
+    clock.fire();
+    await settle();
+    expect(disk()).toBe("firsts!\n");
+    expect(model.getSnapshot()).toMatchObject({ content: "firsts!\n", status: "clean" });
+  });
+
+  test.each(["\n", "\r\n", "\r"])("counts the lines that %j separates", async (separator) => {
+    const { model } = await openEditor();
+
+    model.edit(["a", "b", ""].join(separator));
+
+    expect(model.getSnapshot().text.lineCount).toBe(3);
+  });
+
   test("tracks whether the buffer differs from the file", async () => {
     const { model } = await openEditor();
 

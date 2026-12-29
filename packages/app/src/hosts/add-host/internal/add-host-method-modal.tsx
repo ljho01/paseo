@@ -9,8 +9,8 @@ import ClipboardPaste from "lucide-react-native/icons/clipboard-paste";
 import Terminal from "lucide-react-native/icons/terminal";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { isFdroidBuild } from "@/constants/build-profile";
-import { isNative } from "@/constants/platform";
-import { isElectronRuntime } from "@/desktop/host";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { Theme } from "@/styles/theme";
 
 const ThemedQrCode = withUnistyles(QrCode);
@@ -104,7 +104,7 @@ export function AddHostMethodModal({
         </View>
       </PressHighlight>
 
-      {isElectronRuntime() ? (
+      {hasDesktopHost() ? (
         <PressHighlight
           style={styles.option}
           onPress={handleRemoteSsh}
@@ -122,7 +122,7 @@ export function AddHostMethodModal({
         </PressHighlight>
       ) : null}
 
-      {isNative && !isFdroidBuild ? (
+      {!usesDesktopPresentation && !isFdroidBuild ? (
         <PressHighlight
           style={styles.option}
           onPress={handleScan}

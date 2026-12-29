@@ -29,7 +29,9 @@ only while the handle is dragged.
 The host keeps three recently used tabs plus modified tabs; unmodified tabs beyond that budget
 can remount. Native retained content stays live, while web chat uses its existing deferred Freeze.
 Background workspaces retained in the workspace deck sit inside `ShellLayoutFreezeBoundary`, so
-shell resizes do not rerender offscreen workspaces until they regain focus.
+shell resizes do not rerender offscreen workspaces until they regain focus. A workspace stays frozen
+until the shell follows its route, one commit after the navigator, and keeps its layout objects when
+the geometry it returns to is the one it left.
 
 ## Sheets
 

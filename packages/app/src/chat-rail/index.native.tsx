@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ViewStyle } from "react-native";
 
 export interface ChatColumnRailSurfaceProps {
   serverId: string;
@@ -24,6 +25,14 @@ const DISABLED_CHAT_OUTLINE_RAIL: ChatOutlineRailState = Object.freeze({
  * children. Native never reserves an outline gutter, so this is undefined.
  */
 export const CHAT_COLUMN_RAIL_DATASET: Record<string, string> | undefined = undefined;
+
+/**
+ * The same gutters as a style, for a renderer without CSS custom properties. Chat surfaces put it
+ * last in their style; it is undefined where `CHAT_COLUMN_RAIL_DATASET` does the work.
+ */
+export function useChatColumnRailStyle(): ViewStyle | undefined {
+  return undefined;
+}
 
 /**
  * Native pass-through: the chat outline is a wide-layout web affordance, so native

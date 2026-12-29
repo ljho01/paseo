@@ -1,3 +1,4 @@
+import { codexVisualize } from "../visualize";
 import { continuesProjectedTrigger, isTurnBoundary, isTurnTrigger } from "../turn-membership";
 import {
   getStreamItemMessageId,
@@ -59,7 +60,8 @@ function summarizeTurn(
   for (const item of items) {
     const source = item.kind === "plugin" ? item.source : item;
     if (!source || (source.kind !== "tool_call" && source.kind !== "thought")) continue;
-    if (isTurnTrigger(source) || countedSources.has(source.id)) continue;
+    if (isTurnTrigger(source) || countedSources.has(source.id) || codexVisualize(item) !== null)
+      continue;
     // One source tool call can render as several plugin cards.
     countedSources.add(source.id);
     calls.push(...(getGroupedCalls(source.id) ?? [source]));
@@ -116,7 +118,12 @@ function summaryRow(
 }
 
 function staysVisibleWhenCollapsed(item: StreamItem): boolean {
-  return isTurnTrigger(item) || item.kind === "compaction" || item.kind === "provider_switch";
+  return (
+    isTurnTrigger(item) ||
+    item.kind === "compaction" ||
+    item.kind === "provider_switch" ||
+    codexVisualize(item) !== null
+  );
 }
 
 function canHostSummary(item: StreamItem): boolean {

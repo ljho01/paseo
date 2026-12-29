@@ -9,6 +9,7 @@ import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
 import { getCodeInsets } from "./code-insets";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { ScrollView } from "@/components/ui/scroll-view";
 
 // Horizontal code scrolls through the shared ScrollView, which keeps its swipes from the mobile
@@ -55,7 +56,7 @@ function DiffLineRow({ line }: { line: DiffLine }) {
   if (line.tokens) {
     return (
       <View style={lineContainerStyle}>
-        <Text style={styles.lineText}>
+        <Text selectable={usesDesktopPresentation} style={styles.lineText}>
           <Text style={prefixStyle}>{diffLinePrefix(line)}</Text>
           <DiffTokens tokens={line.tokens} lineType={line.type} />
         </Text>
@@ -66,7 +67,7 @@ function DiffLineRow({ line }: { line: DiffLine }) {
   return (
     <View style={lineContainerStyle}>
       {line.segments ? (
-        <Text style={styles.lineText}>
+        <Text selectable={usesDesktopPresentation} style={styles.lineText}>
           <Text style={line.type === "add" ? styles.addText : styles.removeText}>
             {line.content[0]}
           </Text>
@@ -79,7 +80,9 @@ function DiffLineRow({ line }: { line: DiffLine }) {
           ))}
         </Text>
       ) : (
-        <Text style={plainLineTextStyle}>{line.content}</Text>
+        <Text selectable={usesDesktopPresentation} style={plainLineTextStyle}>
+          {line.content}
+        </Text>
       )}
     </View>
   );

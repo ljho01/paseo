@@ -1817,6 +1817,16 @@ export const es: TranslationResources = {
       },
       advancedSettings: "Configuraciones avanzadas",
       openAdvancedSettings: "Abrir configuración avanzada del demonio",
+      otherVersion: {
+        title: "El demonio tiene otra versión",
+        description:
+          "Otra aplicación inició este demonio. Usa la versión {{daemonVersion}} y esta aplicación, la {{appVersion}}.",
+        replace: "Reemplazar demonio",
+        confirmTitle: "¿Reemplazar el demonio local?",
+        confirmMessage:
+          "Paseo detiene este demonio e inicia la versión {{appVersion}}.\nCarpeta de Paseo: {{home}}\nPID del supervisor: {{pid}}\nSe interrumpirá el trabajo de los agentes en curso.",
+        failed: "No se puede reemplazar el demonio",
+      },
       versionMismatch:
         "Las versiones de la aplicación y del demonio no coinciden. Actualice ambos a la misma versión para obtener la mejor experiencia.",
       loadFailed: "No se puede cargar el estado del demonio del escritorio.",

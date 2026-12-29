@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getIsElectron } from "@/constants/platform";
+import { hasBrowserTabs } from "@/desktop/browser/host";
 import type { DesktopBrowserProxyStatus } from "@/desktop/host";
 import { getBrowserProfilePartition } from "@/desktop/browser/profiles";
 import { resolveBrowserRoutingMode, type BrowserRoutingMode } from "@/desktop/browser/store";
@@ -228,7 +228,7 @@ export function useHostBrowserProxy(input: {
   }, []);
 
   useEffect(() => {
-    if (!getIsElectron() || effectiveRoutingMode !== "host" || !supportedTarget) {
+    if (!hasBrowserTabs() || effectiveRoutingMode !== "host" || !supportedTarget) {
       setEnsureError(null);
       return;
     }

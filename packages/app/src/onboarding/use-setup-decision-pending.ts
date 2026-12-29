@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
 import { getOnboardingModel } from "./internal/onboarding-instance";
 import { useSetupHostServerId } from "./internal/use-setup-host";
@@ -10,9 +10,9 @@ import { useSetupHostServerId } from "./internal/use-setup-host";
  * meanwhile, so a new user lands on setup rather than on the empty home first. False on phones,
  * where setup never opens, when there is no setup host, and while the host is unreachable.
  */
-export const useIsSetupDecisionPending: () => boolean = isNative
-  ? () => false
-  : useIsSetupDecisionPendingOnDesktop;
+export const useIsSetupDecisionPending: () => boolean = usesDesktopPresentation
+  ? useIsSetupDecisionPendingOnDesktop
+  : () => false;
 
 function useIsSetupDecisionPendingOnDesktop(): boolean {
   const model = getOnboardingModel();

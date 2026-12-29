@@ -9,7 +9,8 @@ import { useHostMutations, useHosts } from "@/runtime/host-runtime";
 import { Button } from "@/components/ui/button";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { resolveHostRefusal, type HostRefusalPresentation } from "@/hosts/host-refusal";
 import { HostRefusalInlineAlert } from "@/hosts/host-refusal-body";
 import {
@@ -121,8 +122,8 @@ export function AddRemoteSshHostModal({
             rejection,
             hostName: target.host,
             t,
-            canUpdateApp: getIsElectron(),
-            canScanQr: !isWeb,
+            canUpdateApp: hasDesktopHost(),
+            canScanQr: !usesDesktopPresentation,
           }),
         );
         return;

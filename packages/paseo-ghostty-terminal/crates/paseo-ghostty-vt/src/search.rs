@@ -29,6 +29,15 @@ pub struct SearchResults {
     pub viewport: Vec<MatchSpan>,
 }
 
+/// Which way [`Search::find`] moves from the text that is selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    /// Up, to the match before it.
+    Older,
+    /// Down, to the match after it.
+    Newer,
+}
+
 /// A match's ends as (row, column) from the top of the scrollback.
 type ScreenRange = ((u32, u16), (u32, u16));
 
@@ -71,6 +80,76 @@ impl Search<'_> {
         self.set(SearchOption::NEEDLE, &needle)
     }
 
+    /// Searches for `query` and selects one match, the way selecting its text
+    /// would, or nothing if there is none. It is scrolled to the middle of the
+    /// viewport if it is out of view.
+    ///
+    /// `direction` picks the match next to the selected text, wrapping around.
+    /// Without one, which is how a query being typed searches, that is the match
+    /// the selected text grows into, or else the nearest one above it. With no
+    /// text selected the search starts from the newest output.
+    pub fn find(&mut self, query: &str, direction: Option<Direction>) -> Result<(), Error> {
+        let selected = self.terminal.selected();
+        let from = selected.and_then(|selection| self.screen_range(&selection));
+        self.set_query(query)?;
+        // SAFETY: the terminal is exclusively borrowed.
+        check(unsafe { ffi::ghostty_search_run(self.handle()) })?;
+        let matches: Vec<ScreenRange> = self
+            .selections(SearchData::MATCHES)
+            .iter()
+            .filter_map(|found| self.screen_range(found))
+            .collect();
+        let Some(index) = target(&matches, from, direction) else {
+            self.terminal.select(None);
+            return Ok(());
+        };
+
+        self.set(
+            SearchOption::SELECT_SCROLL,
+            &ffi::GHOSTTY_SEARCH_SCROLL_NONE,
+        )?;
+        let mut at = 0;
+        let at = self.read(SearchData::SELECTED_INDEX, &mut at).then_some(at);
+        match at {
+            Some(at) if index < at => (index..at).for_each(|_| self.select_newer()),
+            Some(at) => (at..index).for_each(|_| self.select_older()),
+            None => (0..=index).for_each(|_| self.select_older()),
+        }
+        self.set(
+            SearchOption::SELECT_SCROLL,
+            &ffi::GHOSTTY_SEARCH_SCROLL_IF_NEEDED,
+        )?;
+
+        let mut found = ffi::GhosttySelection::default();
+        if self.read(SearchData::SELECTED_MATCH, &mut found) {
+            self.terminal.select(Some(&found));
+        }
+        let ((row, _), _) = matches[index];
+        let scrollbar = self.terminal.scrollbar();
+        let in_view = scrollbar.offset..scrollbar.offset + scrollbar.visible;
+        if !in_view.contains(&u64::from(row)) {
+            let top = u64::from(row).saturating_sub(scrollbar.visible / 2);
+            self.terminal.scroll_to(top);
+        }
+        Ok(())
+    }
+
+    /// Every row that part of a match is on, once each, from the top of the
+    /// scrollback.
+    pub fn rows(&mut self) -> Vec<u32> {
+        // SAFETY: the terminal is exclusively borrowed.
+        expect(unsafe { ffi::ghostty_search_run(self.handle()) });
+        let mut rows: Vec<u32> = self
+            .selections(SearchData::MATCHES)
+            .iter()
+            .filter_map(|found| self.screen_range(found))
+            .flat_map(|((first, _), (last, _))| first..=last)
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
     /// Selects the next match up, wrapping around, and scrolls it into view.
     pub fn select_older(&mut self) {
         // SAFETY: the terminal is exclusively borrowed.
@@ -100,7 +179,7 @@ impl Search<'_> {
     }
 
     fn viewport_spans(&self) -> Vec<MatchSpan> {
-        let matches = self.viewport_matches();
+        let matches = self.selections(SearchData::VIEWPORT_MATCHES);
         let mut selected = ffi::GhosttySelection::default();
         let selected = self
             .read(SearchData::SELECTED_MATCH, &mut selected)
@@ -132,14 +211,17 @@ impl Search<'_> {
         spans
     }
 
-    fn viewport_matches(&self) -> Vec<ffi::GhosttySelection> {
+    fn selections(
+        &self,
+        list: SearchData<ffi::GhosttySelectionBuffer>,
+    ) -> Vec<ffi::GhosttySelection> {
         let mut buffer = ffi::GhosttySelectionBuffer {
             ptr: ptr::null_mut(),
             cap: 0,
             len: 0,
         };
         // A NULL buffer asks for the number of matches.
-        let result = self.get(SearchData::VIEWPORT_MATCHES, &mut buffer);
+        let result = self.get(list, &mut buffer);
         if result != ffi::GHOSTTY_OUT_OF_SPACE {
             expect(result);
             return Vec::new();
@@ -147,7 +229,7 @@ impl Search<'_> {
         let mut matches = vec![ffi::GhosttySelection::default(); buffer.len];
         buffer.ptr = matches.as_mut_ptr();
         buffer.cap = matches.len();
-        self.read(SearchData::VIEWPORT_MATCHES, &mut buffer);
+        self.read(list, &mut buffer);
         matches.truncate(buffer.len);
         matches
     }
@@ -192,4 +274,36 @@ impl Search<'_> {
         // SAFETY: the selector fixes `T`.
         unsafe { ffi::ghostty_search_get(self.handle(), data.raw(), out) }
     }
+}
+
+/// Which of `matches`, newest first, to select. `from` is the text that is
+/// selected now.
+fn target(
+    matches: &[ScreenRange],
+    from: Option<ScreenRange>,
+    direction: Option<Direction>,
+) -> Option<usize> {
+    let oldest = matches.len().checked_sub(1)?;
+    let Some((start, end)) = from else {
+        return Some(match direction {
+            Some(Direction::Newer) => oldest,
+            Some(Direction::Older) | None => 0,
+        });
+    };
+    let near = match direction {
+        Some(Direction::Newer) => {
+            return Some(
+                matches
+                    .iter()
+                    .rposition(|(first, _)| *first > end)
+                    .unwrap_or(oldest),
+            );
+        }
+        Some(Direction::Older) => matches.iter().position(|(_, last)| *last < start),
+        None => matches
+            .iter()
+            .rposition(|(first, _)| first.0 == start.0 && first.1 >= start.1)
+            .or_else(|| matches.iter().position(|(_, last)| *last <= end)),
+    };
+    Some(near.unwrap_or(0))
 }

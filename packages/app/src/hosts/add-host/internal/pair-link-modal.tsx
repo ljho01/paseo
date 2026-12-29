@@ -9,7 +9,8 @@ import { useHosts, useHostMutations, type PasswordRequiredPairing } from "@/runt
 import { resolveFriendlyHostName } from "./direct-connection";
 import { isImportableConnectionLink } from "@/components/direct-connection-host";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
-import { getIsElectron, isWeb } from "@/constants/platform";
+import { hasDesktopHost } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import {
   canRecoverWithPassword,
   resolveHostRefusal,
@@ -156,8 +157,8 @@ function PairLinkModalContent({
             rejection,
             hostName: hostName(raw),
             t,
-            canUpdateApp: getIsElectron(),
-            canScanQr: !isWeb,
+            canUpdateApp: hasDesktopHost(),
+            canScanQr: !usesDesktopPresentation,
           });
           setRefusalPresentation(presentation);
           setNeedsPassword(canRecoverWithPassword(rejection));

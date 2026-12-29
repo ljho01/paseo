@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { getDesktopDaemonStatus, shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
+import { hasDesktopHost } from "@/constants/platform";
+import { getDesktopDaemonStatus } from "@/desktop/daemon/desktop-daemon";
 
 const DESKTOP_DAEMON_SERVER_ID_QUERY_KEY = ["desktop-daemon-server-id"] as const;
 
@@ -16,7 +17,7 @@ async function loadDesktopDaemonServerId(): Promise<DesktopDaemonServerIdResult>
 }
 
 function useLocalDaemonServerIdQuery() {
-  const isDesktopApp = shouldUseDesktopDaemon();
+  const isDesktopApp = hasDesktopHost();
 
   return useQuery({
     queryKey: DESKTOP_DAEMON_SERVER_ID_QUERY_KEY,
@@ -33,7 +34,7 @@ function useLocalDaemonServerIdQuery() {
 }
 
 export function useLocalDaemonServerId(): string | null {
-  const isDesktopApp = shouldUseDesktopDaemon();
+  const isDesktopApp = hasDesktopHost();
   const query = useLocalDaemonServerIdQuery();
 
   if (!isDesktopApp) {
@@ -49,7 +50,7 @@ export type LocalDaemonServerIdState =
   | { status: "resolved"; serverId: string | null };
 
 export function useLocalDaemonServerIdState(): LocalDaemonServerIdState {
-  const isDesktopApp = shouldUseDesktopDaemon();
+  const isDesktopApp = hasDesktopHost();
   const query = useLocalDaemonServerIdQuery();
 
   if (!isDesktopApp) {

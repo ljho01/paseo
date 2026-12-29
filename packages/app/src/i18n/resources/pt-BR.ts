@@ -1807,6 +1807,16 @@ export const ptBR: TranslationResources = {
       },
       advancedSettings: "Configurações avançadas",
       openAdvancedSettings: "Abrir configurações avançadas do daemon",
+      otherVersion: {
+        title: "O daemon tem outra versão",
+        description:
+          "Outro app iniciou este daemon. Ele usa a versão {{daemonVersion}} e este app, a {{appVersion}}.",
+        replace: "Substituir daemon",
+        confirmTitle: "Substituir o daemon local?",
+        confirmMessage:
+          "O Paseo para este daemon e inicia a versão {{appVersion}}.\nPasta do Paseo: {{home}}\nPID do supervisor: {{pid}}\nO trabalho dos agentes em execução será interrompido.",
+        failed: "Não foi possível substituir o daemon",
+      },
       versionMismatch:
         "As versões do app e do daemon não coincidem. Atualize ambos para a mesma versão para a melhor experiência.",
       loadFailed: "Não foi possível carregar o status do daemon desktop.",

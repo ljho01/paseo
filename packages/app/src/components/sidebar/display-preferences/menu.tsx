@@ -9,7 +9,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { bySizing, TOUCH_TARGET, type SizingValue } from "@/components/ui/control-geometry";
+import {
+  bySizing,
+  NO_FOCUS_RING,
+  TOUCH_TARGET,
+  type SizingValue,
+} from "@/components/ui/control-geometry";
 import Captions from "lucide-react-native/icons/captions";
 import Circle from "lucide-react-native/icons/circle";
 import CircleCheck from "lucide-react-native/icons/circle-check";
@@ -216,7 +221,11 @@ export function SidebarDisplayPreferencesMenu({
 } = {}): ReactElement {
   const { t } = useTranslation();
   const preferences = useSidebarDisplayPreferences();
-  const capsuleButtonStyle = useIconButtonChromeStyle({ size: "floating", compact: true });
+  const capsuleButtonStyle = useIconButtonChromeStyle({
+    size: "floating",
+    compact: true,
+    style: NO_FOCUS_RING,
+  });
   const capsuleGlyphSize = useIconButtonChromeGlyphSize("floating", true);
   const hosts = useHosts();
   // `allProjects`, never `projects`: the model's `projects` is already filtered, so a picker fed
@@ -938,6 +947,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: bySizing({ touch: 16, pointer: 0 }),
     alignItems: "center",
     justifyContent: "center",
+    ...NO_FOCUS_RING,
   },
   triggerVisual: {
     width: 28,

@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { View } from "react-native";
 import Check from "lucide-react-native/icons/check";
 import Copy from "lucide-react-native/icons/copy";
@@ -35,11 +43,24 @@ export function blockCopyRoom(compact: boolean, glyphInset: number) {
   return { paddingRight: smallIconButtonChromeFrameSize(compact) + glyphInset };
 }
 
+/** How far the button's frame, which overhangs its glyph, is from the edges of its block. */
+export function blockCopyFrameInset(compact: boolean, glyphInset: number): number {
+  const frame = smallIconButtonChromeFrameSize(compact);
+  return glyphInset - (frame - paneContentToolbarIconSize(compact)) / 2;
+}
+
+export interface BlockCopyButtonHandle {
+  press: () => void;
+}
+
 interface BlockCopyButtonProps {
+  ref?: Ref<BlockCopyButtonHandle>;
   /** Writes the block to the clipboard. Resolves false, or rejects, when nothing was written. */
   onCopy: () => Promise<boolean>;
   /** The block's own reveal state. Keyboard focus shows the button regardless. */
   visible: boolean;
+  /** The keyboard focus is on a stand-in for the button, which has none itself. */
+  standsFocused?: boolean;
   label: string;
 }
 
@@ -48,8 +69,10 @@ interface BlockCopyButtonProps {
  * positioned ancestor.
  */
 export const BlockCopyButton = memo(function BlockCopyButton({
+  ref,
   onCopy,
   visible,
+  standsFocused = false,
   label,
 }: BlockCopyButtonProps) {
   const { t } = useTranslation();
@@ -86,6 +109,7 @@ export const BlockCopyButton = memo(function BlockCopyButton({
     if (resetRef.current) clearTimeout(resetRef.current);
     resetRef.current = setTimeout(() => setCopied(false), COPIED_RESET_MS);
   }, [onCopy, t, toast]);
+  useImperativeHandle(ref, () => ({ press: () => void handlePress() }), [handlePress]);
 
   const shown = visible || focused;
   const Glyph = copied ? ThemedCheck : ThemedCopy;
@@ -94,6 +118,7 @@ export const BlockCopyButton = memo(function BlockCopyButton({
       <ToolbarButton
         compact={compact}
         label={copied ? t("message.actions.copied") : label}
+        tooltipOpen={standsFocused || undefined}
         onPress={handlePress}
         onFocus={focus}
         onBlur={blur}
@@ -106,11 +131,8 @@ export const BlockCopyButton = memo(function BlockCopyButton({
 });
 
 const styles = StyleSheet.create((theme) => ({
-  // The glyph, not the button frame, sits on the inset; the frame overhangs it.
   corner: (compact: boolean) => {
-    const frameOverhang =
-      (smallIconButtonChromeFrameSize(compact) - paneContentToolbarIconSize(compact)) / 2;
-    const inset = blockCopyGlyphInset(theme) - frameOverhang;
+    const inset = blockCopyFrameInset(compact, blockCopyGlyphInset(theme));
     return {
       position: "absolute" as const,
       top: inset,

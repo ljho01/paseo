@@ -14,18 +14,18 @@ const GEOMETRY: SurfaceGeometry = SurfaceGeometry {
     padding_right: 0,
 };
 
-/// The middle of a viewport cell, in 10 by 20 pixel cells.
+/// In the left half of a viewport cell, in 10 by 20 pixel cells.
 fn at(column: u16, row: u16) -> Pointer {
     Pointer {
-        x: f32::from(column) * 10.0 + 5.0,
+        x: f32::from(column) * 10.0 + 4.9,
         y: f32::from(row) * 20.0 + 10.0,
     }
 }
 
-/// The right edge of a cell, where a drag takes the cell in.
+/// In the right half of a cell, where a drag takes the cell in.
 fn past(column: u16, row: u16) -> Pointer {
     Pointer {
-        x: f32::from(column) * 10.0 + 9.0,
+        x: f32::from(column) * 10.0 + 5.1,
         ..at(column, row)
     }
 }
@@ -72,6 +72,29 @@ fn clicks_select_words_and_lines_and_a_single_click_clears() {
 
     assert_eq!(click(&mut terminal, at(2, 1), Click::Single), None);
     assert_eq!(highlighted(&mut terminal), [None, None, None]);
+}
+
+#[test]
+fn the_right_half_of_a_cell_counts_as_the_next_one() {
+    let mut terminal = terminal(20, 3);
+    terminal.write(b"one two");
+    for (pointer, word) in [
+        (at(2, 0), Some("one")),
+        (past(2, 0), None),
+        (at(3, 0), None),
+        (past(3, 0), Some("two")),
+    ] {
+        let selected = click(&mut terminal, pointer, Click::Double);
+        assert_eq!(selected.filter(|text| !text.is_empty()).as_deref(), word);
+        terminal.selection().clear();
+        terminal.selection().select_word(pointer, &GEOMETRY);
+        assert_eq!(terminal.selection().text().as_deref(), word);
+    }
+    terminal
+        .selection()
+        .press(at(0, 0), &GEOMETRY, Click::Double);
+    terminal.selection().drag(past(3, 0), &GEOMETRY, false);
+    assert_eq!(selected(&mut terminal).as_deref(), Some("one two"));
 }
 
 #[test]
@@ -172,10 +195,24 @@ fn copied_text_keeps_emoji_and_wide_characters_whole() {
 }
 
 #[test]
+fn all_includes_the_rows_below_the_text() {
+    let mut terminal = terminal(20, 3);
+    write_lines(&mut terminal, 2);
+    terminal.selection().select_all();
+    assert_eq!(highlighted(&mut terminal), [Some((0, 19)); 3]);
+    // Which are not copied.
+    assert_eq!(selected(&mut terminal).as_deref(), Some("line 0\nline 1"));
+
+    write_lines(&mut terminal, 9);
+    terminal.selection().select_all();
+    assert_eq!(selected(&mut terminal).unwrap().lines().count(), 10);
+}
+
+#[test]
 fn a_selection_follows_its_text_until_cleared() {
     let mut terminal = terminal(20, 3);
     terminal.write(b"keep me");
-    terminal.selection().select_all();
+    terminal.selection().select_cells((0, 0), (0, 6));
 
     terminal.write(b"\r\nfour\r\nfive\r\nsix");
     assert_eq!(selected(&mut terminal).as_deref(), Some("keep me"));
@@ -192,7 +229,7 @@ fn dragging_past_the_edge_scrolls() {
     terminal
         .selection()
         .press(at(3, 3), &GEOMETRY, Click::Single);
-    let above = Pointer { x: 5.0, y: -5.0 };
+    let above = Pointer { x: 4.0, y: -5.0 };
     terminal.selection().drag(above, &GEOMETRY, false);
     assert_eq!(terminal.selection().autoscroll(), Some(Autoscroll::Up));
 
@@ -214,7 +251,7 @@ fn a_rectangle_stays_a_block_while_it_scrolls() {
     terminal
         .selection()
         .press(at(3, 3), &GEOMETRY, Click::Single);
-    let above = Pointer { x: 5.0, y: -5.0 };
+    let above = Pointer { x: 4.0, y: -5.0 };
     terminal.selection().drag(above, &GEOMETRY, true);
 
     terminal.selection().autoscroll_tick(above, &GEOMETRY, true);
@@ -271,4 +308,42 @@ fn a_terminal_with_a_live_selection_and_search_drops_cleanly() {
         .selection()
         .press(at(0, 0), &GEOMETRY, Click::Double);
     drop(terminal);
+}
+
+#[test]
+fn a_word_ends_where_paseos_other_terminals_end_one() {
+    let mut terminal = terminal(20, 3);
+    terminal.write(b"see (src/a.ts:12) x");
+
+    let path = click(&mut terminal, at(8, 0), Click::Double);
+    assert_eq!(path.as_deref(), Some("src/a.ts:12"));
+}
+
+#[test]
+fn a_menu_selects_the_word_it_opens_on() {
+    let mut terminal = terminal(20, 3);
+    terminal.write(b"one two three");
+    let mut select = |column| {
+        terminal.selection().select_word(at(column, 0), &GEOMETRY);
+        selected(&mut terminal).unwrap_or_default()
+    };
+
+    assert_eq!(select(3), "");
+    assert_eq!(select(5), "two");
+    assert_eq!(select(7), "two");
+    assert_eq!(select(0), "one");
+
+    // A selection that is already there stays when the menu opens on it.
+    drag(&mut terminal, at(0, 0), past(6, 0), false);
+    terminal.selection().select_word(at(5, 0), &GEOMETRY);
+    assert_eq!(selected(&mut terminal).as_deref(), Some("one two"));
+}
+
+#[test]
+fn cells_are_selected_by_row_and_column() {
+    let mut terminal = terminal(10, 2);
+    write_lines(&mut terminal, 4);
+
+    terminal.selection().select_cells((-1, 5), (0, 3));
+    assert_eq!(selected(&mut terminal).as_deref(), Some("1\nline"));
 }

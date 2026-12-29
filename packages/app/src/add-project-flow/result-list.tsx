@@ -10,6 +10,7 @@ import { Shortcut } from "@/components/ui/shortcut";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { settingsStyles } from "@/styles/settings";
 import type { Theme } from "@/styles/theme";
+import { resultRowsRef } from "./focused-control";
 
 type RowIcon = ComponentType<{ size?: number; color?: string }>;
 
@@ -147,7 +148,7 @@ export function ResultList({
         </View>
       ) : null}
       {rows.length > 0 ? (
-        <View style={[settingsStyles.card, styles.listCard]}>
+        <View ref={resultRowsRef} style={[settingsStyles.card, styles.listCard]}>
           <ScrollView
             ref={scrollRef}
             keyboardShouldPersistTaps="always"

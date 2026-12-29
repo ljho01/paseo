@@ -4,7 +4,9 @@ import * as LegacyFileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { HostProfile } from "@/types/host-connection";
 import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
+import { pathToFileUri } from "@/attachments/utils";
 import { isWeb } from "@/constants/platform";
+import { getDesktopHost, type DesktopDialogBridge } from "@/desktop/host";
 import { i18n } from "@/i18n/i18next";
 
 interface DownloadProgress {
@@ -380,11 +382,33 @@ async function saveDownloadedBytes({
   return targetFile.uri;
 }
 
+/** Moves a downloaded file from the cache to where the user wants it, or drops it. */
+export async function saveCachedDownload(input: {
+  uri: string;
+  /** The file's own name. In the cache it may have another, beside an earlier download. */
+  fileName: string;
+  save: NonNullable<DesktopDialogBridge["save"]>;
+  files: Pick<typeof LegacyFileSystem, "copyAsync" | "deleteAsync">;
+}): Promise<void> {
+  const { uri, fileName, save, files } = input;
+  try {
+    const path = await save({ defaultName: sanitizeDownloadFileName(fileName) });
+    if (path !== null) await files.copyAsync({ from: uri, to: pathToFileUri(path) });
+  } finally {
+    await files.deleteAsync(uri, { idempotent: true });
+  }
+}
+
 async function shareSavedFile(
   uri: string,
   mimeType: string | null,
   fileName: string,
 ): Promise<void> {
+  const save = getDesktopHost()?.dialog?.save;
+  if (save) {
+    await saveCachedDownload({ uri, fileName, save, files: LegacyFileSystem });
+    return;
+  }
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri, {
       mimeType: mimeType ?? undefined,

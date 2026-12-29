@@ -1,5 +1,7 @@
 import { resolveKeyboardFocusScope } from "../focus-scope";
 
+export const terminalReadsThroughTextInput = true;
+
 export function registerFocusedTextInput(): () => void {
   return () => {};
 }

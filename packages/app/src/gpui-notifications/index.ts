@@ -16,6 +16,7 @@ export interface GpuiShowRequest {
   id?: string;
   title?: string;
   body?: string;
+  silent?: boolean;
   /** Strings handed back on the events of this notification. */
   data?: Record<string, string>;
 }
@@ -63,7 +64,11 @@ function toTap(event: GpuiNotificationEvent | null): NotificationTap | null {
   return { id: event.notification.id, data: decodeOpenTarget(event.notification.data) };
 }
 
-export function createGpuiNotifications(api: GpuiNotificationsApi) {
+export function createGpuiNotifications(
+  api: GpuiNotificationsApi,
+  /** The setting of the notifications page. */
+  shouldPlaySound: () => Promise<boolean> = async () => true,
+) {
   let permissionRequest: Promise<boolean> | null = null;
 
   async function resolvePermission(): Promise<boolean> {
@@ -90,6 +95,7 @@ export function createGpuiNotifications(api: GpuiNotificationsApi) {
       await api.show({
         title: payload.title,
         body: payload.body,
+        silent: !(await shouldPlaySound()),
         data: payload.data ? { [OPEN_TARGET_KEY]: JSON.stringify(payload.data) } : undefined,
       });
       return true;

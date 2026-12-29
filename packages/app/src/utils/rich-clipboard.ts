@@ -20,7 +20,7 @@ export interface MarkdownClipboardContent {
 
 export interface RichClipboardWriter {
   supportsHtml: () => boolean;
-  write: (data: Record<ClipboardMimeType, Blob>) => Promise<void>;
+  write: (data: Record<ClipboardMimeType, string>) => Promise<void>;
 }
 
 export interface MarkdownClipboardEnvironment {
@@ -107,8 +107,8 @@ export async function writeClipboardContent(
   if (environment.richWriter?.supportsHtml()) {
     try {
       await environment.richWriter.write({
-        "text/plain": new Blob([content.plainText], { type: "text/plain" }),
-        "text/html": new Blob([content.html], { type: "text/html" }),
+        "text/plain": content.plainText,
+        "text/html": content.html,
       });
       return true;
     } catch {

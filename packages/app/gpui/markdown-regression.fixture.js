@@ -442,7 +442,8 @@ function MarkdownRegression() {
             enableTaskListItemToggle={true}
             onTaskListItemPress={handleTaskPress}
             allowTrailingMargin={false}
-            style={{ width: 44, height: 17 }}
+            // A narrow node puts the box under the centre of the node, where a click lands.
+            style={{ width: 20, height: 17 }}
           />
         </View>
 

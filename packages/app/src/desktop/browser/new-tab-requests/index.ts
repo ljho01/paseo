@@ -1,12 +1,10 @@
 import { useEffect } from "react";
-import { getDesktopHost, type DesktopBrowserNewTabRequestEvent } from "@/desktop/host";
+import type { DesktopBrowserNewTabRequestEvent } from "@/desktop/host";
+import { hasBrowserTabs, onBrowserNewTabRequest } from "@/desktop/browser/host";
 import { collectAllTabs, type WorkspaceLayout } from "@/stores/workspace-layout-store";
-import { getIsElectron } from "@/constants/platform";
 import { useStableEvent } from "@/hooks/use-stable-event";
 
 export type BrowserNewTabRequest = DesktopBrowserNewTabRequestEvent;
-
-const BROWSER_NEW_TAB_REQUEST_EVENT = "browser-new-tab-request";
 
 type BrowserNewTabRequestHandler = (payload: unknown) => void;
 
@@ -34,10 +32,7 @@ function retainDesktopSubscription(): boolean {
     desktopSubscription.released = false;
     return true;
   }
-  const subscription = getDesktopHost()?.events?.on?.(
-    BROWSER_NEW_TAB_REQUEST_EVENT,
-    dispatchBrowserNewTabRequest,
-  );
+  const subscription = onBrowserNewTabRequest(dispatchBrowserNewTabRequest);
   if (!subscription) {
     return false;
   }
@@ -162,7 +157,7 @@ export function useDesktopBrowserNewTabRequests(input: {
   });
 
   useEffect(() => {
-    if (!input.enabled || !getIsElectron()) {
+    if (!input.enabled || !hasBrowserTabs()) {
       return;
     }
     return subscribeToBrowserNewTabRequests(handleNewTabRequest);

@@ -1,21 +1,14 @@
-import {
-  useCallback,
-  useMemo,
-  useEffect,
-  useRef,
-  useSyncExternalStore,
-  type RefObject,
-} from "react";
-import { EditorView } from "@codemirror/view";
-import { View, type View as ViewInstance } from "react-native";
+import { useCallback, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
+import type { EditorView } from "@codemirror/view";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { PaneFind, findShortcutPlatform, isFindShortcut, type PaneFindHandle } from "@/pane-find";
+import { PaneFind, type PaneFindHandle } from "@/pane-find";
 import { usePaneFocus } from "@/panels/pane-context";
-import { hasActiveOverlay } from "@/keyboard";
 import { useRetainedPanelActive } from "@/components/retained-panel";
-import { isImeComposingKeyboardEvent } from "@/utils/keyboard-ime";
-import { FileFindModel } from "./model.web";
+import { useTerminalFindShortcut as useFindShortcut } from "@/terminal/find/terminal-find-shortcut";
+import type { FileFindModel } from "./model.web";
+import { FindWidgetFrame } from "./widget";
 
 export { FileFindModel } from "./model.web";
 
@@ -31,25 +24,12 @@ export function FileFind({
   const widget = useRef<PaneFindHandle>(null);
   const { isInteractive } = usePaneFocus();
   const active = useRetainedPanelActive();
-  // RN Web hands the underlying DOM element to a View ref; the model measures it.
-  const setWidgetNode = useCallback(
-    (node: ViewInstance | null) => model.setWidgetNode(node as unknown as HTMLElement | null),
-    [model],
-  );
-  useEffect(() => {
-    if (!isInteractive || !active) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || hasActiveOverlay() || isImeComposingKeyboardEvent(event))
-        return;
-      if (isFindShortcut(event, findShortcutPlatform())) {
-        event.preventDefault();
-        model.open(editor.current);
-        widget.current?.focus();
-      }
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [active, editor, isInteractive, model]);
+  const openFind = useCallback(() => {
+    model.open(editor.current);
+    widget.current?.focus();
+    return true;
+  }, [editor, model]);
+  useFindShortcut({ active: isInteractive && active, onShortcut: openFind });
 
   const replace = useMemo(
     () =>
@@ -76,7 +56,7 @@ export function FileFind({
       style={[styles.overlay, state.placement === "top" ? styles.overlayTop : styles.overlayBottom]}
       pointerEvents="box-none"
     >
-      <View ref={setWidgetNode} style={styles.widget}>
+      <FindWidgetFrame model={model} style={styles.widget}>
         <PaneFind
           ref={widget}
           query={state.query}
@@ -88,7 +68,7 @@ export function FileFind({
           onClose={model.close}
           replace={replace}
         />
-      </View>
+      </FindWidgetFrame>
     </View>
   );
 }

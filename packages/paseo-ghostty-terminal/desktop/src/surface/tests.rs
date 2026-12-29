@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    rgb, solid_background, AppContext, Entity, InteractiveElement, TestAppContext,
-    VisualTestContext,
+    point, rgb, solid_background, AppContext, Entity, InteractiveElement, ScrollHandle,
+    StatefulInteractiveElement, TestAppContext, TouchPhase, VisualTestContext,
 };
 
 use super::*;
@@ -49,7 +49,7 @@ fn advance(cx: &mut TestAppContext, duration: Duration) {
 }
 
 fn present(surface: &Entity<TerminalSurface>, presented: bool, cx: &mut TestAppContext) {
-    surface.update(cx, |surface, _| surface.set_presented(presented));
+    surface.update(cx, |surface, cx| surface.set_presented(presented, cx));
 }
 
 #[gpui::test]
@@ -350,6 +350,23 @@ fn a_steady_or_hidden_cursor_does_not_blink(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn the_cursor_waits_for_the_keyboard_or_an_alternate_screen(cx: &mut TestAppContext) {
+    let (registry, _surface, _repaints, cx) = mounted(cx);
+    let session = registry.get("a").unwrap();
+    let mut quads = |output: &[u8]| {
+        session.write(output);
+        settle(cx);
+        cx.update(|window, _| window.painted_quads()).len()
+    };
+
+    let without = quads(b"\x1b[?25l");
+    assert_eq!(quads(b"\x1b[?25h"), without);
+    assert!(quads(b"\x1b[?1049h") > without);
+    assert!(quads(b"\x1b[?1049l") > without);
+    assert_eq!(quads(b"\x1b[?25l"), without);
+}
+
 /// Draws every kind of cell and cursor once, to catch a panic in the painter.
 #[gpui::test]
 fn every_attribute_and_cursor_paints(cx: &mut TestAppContext) {
@@ -368,4 +385,66 @@ fn every_attribute_and_cursor_paints(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert!(!cx.update(|window, _| window.painted_quads()).is_empty());
     }
+}
+
+/// A page that scrolls, with a terminal below its first 100 pixels.
+struct Page {
+    terminal: Entity<TerminalSurface>,
+    scroll: ScrollHandle,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("page")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(div().h(px(100.)))
+            .child(div().h(px(200.)).child(self.terminal.clone()))
+            .child(div().h(px(5000.)))
+    }
+}
+
+#[gpui::test]
+fn a_gesture_goes_to_the_terminal_while_it_scrolls_nothing_else(cx: &mut TestAppContext) {
+    let registry = Arc::<SessionRegistry>::default();
+    create(&registry, "a");
+    let scroll = ScrollHandle::new();
+    let (page, cx) = cx.add_window_view(|_, cx| Page {
+        terminal: cx.new(|cx| TerminalSurface::new(&registry, "a", true, cx)),
+        scroll: scroll.clone(),
+    });
+    settle(cx);
+    let turned = Rc::new(Cell::new(0.));
+    cx.update(|_, cx| {
+        let turned = turned.clone();
+        let terminal = page.read(cx).terminal.clone();
+        cx.subscribe(&terminal, move |_, event, _| {
+            if let SurfaceEvent::Wheel(wheel) = event {
+                turned.set(turned.get() + f32::from(wheel.delta.pixel_delta(px(10.)).y));
+            }
+        })
+        .detach();
+    });
+    let mut swipe = |from: f32, to: f32| {
+        for (touch_phase, y, delta) in [
+            (TouchPhase::Started, from, 0.),
+            (TouchPhase::Moved, from, -5.),
+            (TouchPhase::Moved, to, -15.),
+            (TouchPhase::Ended, to, 0.),
+        ] {
+            cx.simulate_event(ScrollEvent {
+                position: point(px(50.), px(y)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                touch_phase,
+                ..ScrollEvent::default()
+            });
+        }
+        (f32::from(scroll.offset().y), turned.get())
+    };
+
+    assert_eq!(swipe(150., 150.), (0., -20.));
+    assert_eq!(swipe(50., 150.), (-20., -20.));
+    assert_eq!(swipe(150., 50.), (-35., -25.));
 }

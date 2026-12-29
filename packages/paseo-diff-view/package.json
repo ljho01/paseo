@@ -1,0 +1,11 @@
+{
+  "name": "@paseo/gpui-diff-view",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "codegenConfig": {
+    "name": "PaseoDiffViewSpec",
+    "type": "all",
+    "jsSrcsDir": "src"
+  }
+}

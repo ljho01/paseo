@@ -17,6 +17,7 @@ import {
   prepareHostBrowserPartition as prepareHostBrowserPartitionDefault,
   readHostBrowserRouting as readHostBrowserRoutingDefault,
 } from "@/desktop/browser/proxy";
+import { getBrowserHost } from "@/desktop/browser/host";
 import { installBrowserFocusGuardBridge } from "./focus-guard";
 import {
   createFixedBrowserViewport,
@@ -53,7 +54,7 @@ interface BrowserAutomationClient {
 export interface BrowserAutomationHandlerOptions {
   client: BrowserAutomationClient;
   serverId?: string;
-  getHost?: () => DesktopHostBridge | null;
+  getHost?: () => Pick<DesktopHostBridge, "browser"> | null;
   ensureResidentBrowserWebview?: typeof ensureResidentBrowserWebviewDefault;
   readHostBrowserRouting?: typeof readHostBrowserRoutingDefault;
   prepareHostBrowserPartition?: typeof prepareHostBrowserPartitionDefault;
@@ -66,7 +67,7 @@ export function mountBrowserAutomationHandler(
 ): () => void {
   installBrowserProxyRendererBridge();
   installBrowserFocusGuardBridge();
-  const getHost = options.getHost ?? getDesktopHost;
+  const getHost = options.getHost ?? (() => ({ browser: getBrowserHost() ?? undefined }));
   const unsubscribe = options.client.on("browser.automation.execute.request", (request) => {
     void handleBrowserAutomationRequest({
       client: options.client,
@@ -92,13 +93,13 @@ export function mountBrowserAutomationHandler(
 }
 
 export function getDesktopBrowserHostRegistration(): BrowserHostRegistration | null {
+  if (typeof getBrowserHost()?.executeAutomationCommand !== "function") return null;
   const desktop = getDesktopHost();
-  if (typeof desktop?.browser?.executeAutomationCommand !== "function") return null;
 
   return {
     hostKind: "desktop app",
-    label: desktop.browserHostLabel,
-    instanceId: desktop.browserHostInstanceId,
+    label: desktop?.browserHostLabel,
+    instanceId: desktop?.browserHostInstanceId,
     supportedCommands: [...BROWSER_AUTOMATION_COMMAND_NAMES],
   };
 }
@@ -133,7 +134,7 @@ export function mountBrowserAutomationDaemonClientHandler(
 
 async function handleBrowserAutomationRequest(params: {
   client: BrowserAutomationHandlerOptions["client"];
-  getHost: () => DesktopHostBridge | null;
+  getHost: () => Pick<DesktopHostBridge, "browser"> | null;
   request: BrowserAutomationExecuteRequest;
   serverId?: string;
   ensureResidentBrowserWebview: typeof ensureResidentBrowserWebviewDefault;

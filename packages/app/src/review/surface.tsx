@@ -13,8 +13,10 @@ import Plus from "lucide-react-native/icons/plus";
 import Trash2 from "lucide-react-native/icons/trash";
 import {
   Pressable,
+  type NativeSyntheticEvent,
   type PressableStateCallbackType,
   Text,
+  type TextInputKeyPressEventData,
   View,
   type StyleProp,
   type ViewStyle,
@@ -26,6 +28,7 @@ import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { createReviewEditorScope } from "./editor";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type { Theme } from "@/styles/theme";
 import {
@@ -51,6 +54,20 @@ function iconButtonStyle({ hovered, pressed }: PressableState): StyleProp<ViewSt
 
 function iconButtonDestructiveStyle({ hovered, pressed }: PressableState): StyleProp<ViewStyle> {
   return [styles.iconButton, (hovered || pressed) && styles.iconButtonDestructiveHovered];
+}
+
+/** Desktop renderers add the modifiers to a key press. Phones report neither these nor Escape. */
+interface EditorKey {
+  key: string;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+}
+
+function editorCommandForKey(event: EditorKey): "cancel" | "save" | null {
+  if (event.key === "Escape") return "cancel";
+  if (event.key !== "Enter" || event.shiftKey) return null;
+  return event.metaKey || event.ctrlKey ? "save" : null;
 }
 
 function getWebTextInputElement(input: EditingTextInputHandle | null): HTMLElement | null {
@@ -415,6 +432,14 @@ export function InlineReviewEditor({
 
   const handleSave = useCallback(() => onSave(trimmedBody), [onSave, trimmedBody]);
 
+  const runKeyCommand = useCallback(
+    (command: "cancel" | "save") => {
+      if (command === "cancel") onCancel();
+      else if (canSave) handleSave();
+    },
+    [canSave, handleSave, onCancel],
+  );
+
   useEffect(() => {
     const element = getWebTextInputElement(inputRef.current);
     if (!element) {
@@ -422,32 +447,28 @@ export function InlineReviewEditor({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onCancel();
-        return;
-      }
-
-      if (event.key !== "Enter" || event.shiftKey) {
-        return;
-      }
-      if (!event.metaKey && !event.ctrlKey) {
+      const command = editorCommandForKey(event);
+      if (!command) {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
-      if (!canSave) {
-        return;
-      }
-      handleSave();
+      runKeyCommand(command);
     };
 
     element.addEventListener("keydown", handleKeyDown);
     return () => {
       element.removeEventListener("keydown", handleKeyDown);
     };
-  }, [canSave, handleSave, onCancel]);
+  }, [runKeyCommand]);
+
+  const handleKeyPress = useCallback(
+    (event: NativeSyntheticEvent<TextInputKeyPressEventData>) => {
+      const command = editorCommandForKey(event.nativeEvent);
+      if (command) runKeyCommand(command);
+    },
+    [runKeyCommand],
+  );
 
   return (
     <View style={styles.editorBlock} testID={testID}>
@@ -459,6 +480,7 @@ export function InlineReviewEditor({
         multiline
         initialValue={body}
         onChangeText={onChangeBody}
+        onKeyPress={isWeb ? undefined : handleKeyPress}
         frameStyle={styles.editorFrame}
         inputStyle={styles.editorInput}
       />
@@ -560,7 +582,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.borderRadius.full,
-    ...(isWeb
+    ...(usesDesktopPresentation
       ? {
           transitionProperty: "background-color",
           transitionDuration: "120ms",
@@ -586,7 +608,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   editorFrame: {
     flex: 1,
-    minHeight: 0,
+    // A web textarea is two lines high by itself.
+    minHeight:
+      usesDesktopPresentation && !isWeb
+        ? 2 * (theme.fontSize.content * 1.4 + theme.spacing[3] + theme.borderWidth[1])
+        : 0,
     backgroundColor: theme.colors.surface1,
   },
   editorInput: {

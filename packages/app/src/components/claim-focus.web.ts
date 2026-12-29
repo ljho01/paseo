@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
-import type { View, ViewProps } from "react-native";
+import { useEffect, useMemo, useRef } from "react";
+import type { View } from "react-native";
+import type { ClaimFocusProps } from "./claim-focus";
 
 /**
  * Web: a pointer press or focus move in the view's DOM claims it, for a workspace pane or an agent
@@ -9,7 +10,7 @@ import type { View, ViewProps } from "react-native";
 export function useClaimFocusProps(
   claim: () => void,
   accepts?: (target: EventTarget | null) => boolean,
-): Pick<ViewProps, "onStartShouldSetResponderCapture"> & { ref?: RefObject<View | null> } {
+): ClaimFocusProps {
   const ref = useRef<View | null>(null);
   useEffect(() => {
     const node: unknown = ref.current;

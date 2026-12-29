@@ -37,6 +37,7 @@ export {
   type MenuCheckboxItemProps,
   type MenuItemProps,
 } from "./menu-item";
+export { useMenuControlsRef, useMenuItemRef } from "./keyboard-navigation";
 export { MENU_ITEM_HEIGHT } from "./menu-geometry";
 export {
   useMenuContext,

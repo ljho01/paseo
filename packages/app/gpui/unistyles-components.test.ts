@@ -37,6 +37,10 @@ function adapterExports(): Set<string> {
   return names;
 }
 
+const COMPONENTS_WITHOUT_STATICS = [...adapterExports()].filter(
+  (name) => !["Image", "StatusBar", "Animated"].includes(name),
+);
+
 async function runAdapterModuleProbe(scriptBody: string) {
   const fakeRnPlugin = {
     name: "fake-react-native",
@@ -47,13 +51,14 @@ async function runAdapterModuleProbe(scriptBody: string) {
         cb: () => { contents: string; loader: "js" },
       ) => void;
     }) {
-      pluginBuild.onResolve({ filter: /^react-native$/ }, () => ({
+      pluginBuild.onResolve({ filter: /^react-native($|\/)/ }, () => ({
         path: "fake-react-native",
         namespace: "fake-rn",
       }));
       pluginBuild.onLoad({ filter: /.*/, namespace: "fake-rn" }, () => ({
         loader: "js",
         contents: `
+          import { createContext } from "react";
           let windowSize = { width: 1280, height: 800 };
           let colorScheme = "dark";
           const dimListeners = new Set();
@@ -81,7 +86,27 @@ async function runAdapterModuleProbe(scriptBody: string) {
             },
           };
           export const PixelRatio = { get: () => 2, getFontScale: () => 1 };
+          // Only the "#rrggbb" form the shadow test uses.
+          export const processColor = (color) =>
+            (0xff000000 | Number.parseInt(color.slice(1), 16)) | 0;
           export const StyleSheet = { create: (obj) => obj, hairlineWidth: 1 };
+          const loader = (method) => (uri) => method + " " + uri;
+          export const Image = Object.assign(() => null, {
+            getSize: loader("getSize"),
+            getSizeWithHeaders: loader("getSizeWithHeaders"),
+            prefetch: loader("prefetch"),
+            prefetchWithMetadata: loader("prefetchWithMetadata"),
+            queryCache: loader("queryCache"),
+            resolveAssetSource: loader("resolveAssetSource"),
+          });
+          ${COMPONENTS_WITHOUT_STATICS.map((name) => `export const ${name} = ({ children }) => children;`).join("\n")}
+          // React Native's View is a forwarded ref, which the adapter calls itself.
+          View.render = () => null;
+          export const unstable_NativeView = "RCTView";
+          export const StatusBar = () => null;
+          export const Animated = { View, Text, ScrollView, Image };
+          // Stands in for every deep import, of which only the text ancestor is read.
+          export default createContext(false);
         `,
       }));
     },
@@ -96,6 +121,7 @@ async function runAdapterModuleProbe(scriptBody: string) {
           UnistylesRuntime,
           __resolveStyle,
           getUnistylesStats,
+          withUnistyles,
         } from "./adapters/unistyles.js";
 
         ${scriptBody}
@@ -130,6 +156,99 @@ test("the GPUI Unistyles adapter exports every component the Unistyles plugin re
   expect(wrapped).toContain("RefreshControl");
   const exported = adapterExports();
   expect(wrapped.filter((name) => !exported.has(name))).toEqual([]);
+});
+
+test("the GPUI Unistyles adapter keeps the image loader on Image", async () => {
+  const out = await runAdapterModuleProbe(`
+    import { Image } from "./adapters/unistyles-components.js";
+
+    const methods = [
+      "getSize",
+      "getSizeWithHeaders",
+      "prefetch",
+      "prefetchWithMetadata",
+      "queryCache",
+      "resolveAssetSource",
+    ];
+    console.log(JSON.stringify(methods.map((method) => Image[method]("a.png"))));
+  `);
+  expect(out).toEqual([
+    "getSize a.png",
+    "getSizeWithHeaders a.png",
+    "prefetch a.png",
+    "prefetchWithMetadata a.png",
+    "queryCache a.png",
+    "resolveAssetSource a.png",
+  ]);
+});
+
+test("the GPUI Unistyles adapter knows every prop that React Native's View translates", () => {
+  const reactNative = path.join(GPUI_DIR, "node_modules/react-native/Libraries/Components/View");
+  const source = readFileSync(path.join(reactNative, "View.js"), "utf8");
+  const taken = source.slice(source.indexOf("const {"), source.indexOf("...otherProps"));
+  const translated = [...taken.matchAll(/^\s+'?([\w-]+)'?[:,]/gm)].map(([, name]) => name);
+  const known = readFileSync(ADAPTER, "utf8").match(/TRANSLATED_VIEW_PROPS = new Set\(\[(.*?)\]/s);
+
+  expect(translated).toContain("aria-label");
+  expect([...known![1].matchAll(/"([^"]+)"/g)].map(([, name]) => name)).toEqual(translated);
+});
+
+test("the GPUI Unistyles adapter draws a plain view without React Native's View", async () => {
+  const out = await runAdapterModuleProbe(`
+    import React from "react";
+    import { act, create } from "react-test-renderer";
+    import { View } from "./adapters/unistyles-components.js";
+
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const calls = [];
+    Native.View.render = (props, ref) => {
+      calls.push({ props, ref: ref === null ? null : "a ref" });
+      return React.createElement("RCTView", { nativeID: props.id });
+    };
+    const mounted = [];
+    const ref = (node) => {
+      mounted.push(node !== null);
+    };
+    let tree;
+    const draw = (props) =>
+      act(() => {
+        const element = React.createElement(View, { testID: "box", ref, ...props });
+        if (tree) tree.update(element);
+        else tree = create(element, { createNodeMock: () => ({}) });
+      });
+    draw({});
+    const plain = tree.toJSON();
+    draw({ id: "named" });
+    const named = tree.toJSON();
+    console.log(JSON.stringify({ plain, named, calls, mounted }));
+  `);
+
+  expect(out.plain).toMatchObject({ type: "RCTView", props: { testID: "box" } });
+  expect(out.named).toMatchObject({ type: "RCTView", props: { nativeID: "named" } });
+  expect(out.calls).toEqual([{ props: { testID: "box", id: "named" }, ref: "a ref" }]);
+});
+
+test("text of one line keeps what comes after a line break, as on web", async () => {
+  const out = await runAdapterModuleProbe(`
+    import { createElement } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    import { Animated, Text } from "./adapters/unistyles-components.js";
+
+    const command = "git add . &&\\n  git commit";
+    const texts = [
+      createElement(Text, { numberOfLines: 1 }, command),
+      createElement(Text, { numberOfLines: 1 }, 2, " files\\n", createElement(Text, null, "a\\nb")),
+      createElement(Animated.Text, { numberOfLines: 1 }, command),
+      createElement(Text, { numberOfLines: 2 }, command),
+    ];
+    console.log(JSON.stringify(texts.map((text) => renderToStaticMarkup(text))));
+  `);
+  expect(out).toEqual([
+    "git add . &amp;&amp; git commit",
+    "2 files a\nb",
+    "git add . &amp;&amp; git commit",
+    "git add . &amp;&amp;\n  git commit",
+  ]);
 });
 
 describe("GPUI Unistyles adapter", () => {
@@ -357,5 +476,60 @@ describe("GPUI Unistyles adapter", () => {
     expect(out.revBumped).toBe(true);
     expect(out.afterManualDarkScheme).toEqual({ backgroundColor: "#ffffff", opacity: 0.9 });
     expect(out.afterReenableAdaptive).toEqual({ backgroundColor: "#111111", opacity: 0.9 });
+  });
+
+  test("draws shadow* as the box shadow Unistyles writes on web", async () => {
+    const out = await runAdapterModuleProbe(`
+      const shadow = {
+        shadowColor: "rgba(0, 0, 0, 0.04)",
+        shadowOffset: { width: 0, height: 4 },
+        shadowRadius: 16,
+      };
+      StyleSheet.configure({
+        themes: { light: { shadow } },
+        breakpoints: { xs: 0, md: 600 },
+        settings: { initialTheme: "light" },
+      });
+
+      const styles = StyleSheet.create((theme) => ({
+        card: { padding: 4, ...theme.shadow, elevation: 4 },
+        lifted: (height) => ({ shadowColor: "#0000ff", shadowOffset: { width: 0, height } }),
+      }));
+      const plain = StyleSheet.create({
+        thumb: { shadowColor: "#102030", shadowOpacity: 0.5, shadowRadius: 2 },
+        off: { boxShadow: "none", shadowOpacity: 0 },
+      });
+
+      console.log(JSON.stringify({
+        card: styles.card,
+        lifted: styles.lifted(3),
+        thumb: plain.thumb,
+        off: plain.off,
+      }));
+    `);
+
+    expect(out.card).toEqual({
+      padding: 4,
+      boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 16, color: "rgba(0, 0, 0, 0.04)" }],
+      elevation: 4,
+    });
+    expect(out.lifted).toEqual({
+      boxShadow: [{ offsetX: 0, offsetY: 3, blurRadius: 0, color: "#0000ff" }],
+    });
+    expect(out.thumb).toEqual({
+      boxShadow: [{ offsetX: 0, offsetY: 0, blurRadius: 2, color: "rgba(16, 32, 48, 0.5)" }],
+    });
+    expect(out.off).toEqual({
+      boxShadow: [{ offsetX: 0, offsetY: 0, blurRadius: 0, color: "rgba(0, 0, 0, 0)" }],
+    });
+  });
+
+  test("withUnistyles returns a component that cannot be taken for a render callback", async () => {
+    const out = await runAdapterModuleProbe(`
+      const Icon = withUnistyles(() => null);
+      console.log(JSON.stringify({ type: typeof Icon, isElement: "type" in Icon }));
+    `);
+
+    expect(out).toEqual({ type: "object", isElement: false });
   });
 });

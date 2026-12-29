@@ -23,4 +23,8 @@ export class LRUCache<K, V> {
     }
     this.map.set(key, value);
   }
+
+  clear(): void {
+    this.map.clear();
+  }
 }

@@ -7,8 +7,10 @@ import {
   type ModalProps as NativeModalProps,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { ownedRequestClose } from "@/components/ui/modal-request-close";
 import { useDismissibleOverlay } from "@/components/ui/overlay-dismissal";
 import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
 // React Native defaults iPhone modals to portrait even when the app supports rotation.
 const orientations: NonNullable<NativeModalProps["supportedOrientations"]> = [
@@ -30,8 +32,17 @@ export function Modal({ children, ...props }: ModalProps) {
   useDismissibleOverlay(visible && onRequestClose !== undefined, onRequestClose ?? noClose);
   const windowFrame = useAndroidWindowFrame();
   const containerStyle = useMemo(() => [windowFrame, style], [windowFrame, style]);
+  const handleRequestClose = useMemo(
+    () => onRequestClose && ownedRequestClose(onRequestClose),
+    [onRequestClose],
+  );
   return (
-    <NativeModal supportedOrientations={orientations} {...props} style={containerStyle}>
+    <NativeModal
+      supportedOrientations={orientations}
+      {...props}
+      style={containerStyle}
+      onRequestClose={handleRequestClose}
+    >
       {isNative ? (
         <GestureHandlerRootView style={styles.gestureRoot}>{children}</GestureHandlerRootView>
       ) : (
@@ -43,7 +54,10 @@ export function Modal({ children, ...props }: ModalProps) {
 
 // A native modal is a separate window above the app's gesture root. Its content gets its own, so
 // gestures recognize there and gesture detectors (a horizontal ScrollView) can mount.
-const styles = StyleSheet.create({ gestureRoot: { flex: 1 } });
+// On the desktop its text can be selected, as in the window below.
+const styles = StyleSheet.create({
+  gestureRoot: { flex: 1, ...(usesDesktopPresentation ? { userSelect: "text" as const } : {}) },
+});
 
 /**
  * On Android, React Native lays out a modal's first frames at the screen size minus the status and

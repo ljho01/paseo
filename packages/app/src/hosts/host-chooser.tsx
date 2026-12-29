@@ -1,8 +1,16 @@
 import { useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { useOpenAddHost } from "@/hosts/add-host";
+import { backdropFocusProps } from "@/components/ui/backdrop-focus";
 import { Modal } from "@/components/ui/modal";
 import { createElement, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type AccessibilityRole,
+  type PressableStateCallbackType,
+} from "react-native";
 import { SearchField } from "@/components/ui/search-field";
 import { scrollActiveOptionIntoView } from "@/components/ui/scroll-active-option";
 import type { EditingTextInputHandle } from "@/components/ui/text-input";
@@ -10,6 +18,7 @@ import { create } from "zustand";
 import { StyleSheet } from "react-native-unistyles";
 import { HostStatusDot } from "@/components/host-status-dot";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { resolveHostIcon } from "@/hosts/appearance";
 import { HostConnectionLine, HostIconGlyph, HostLatencyLabel } from "@/hosts/host-icon";
@@ -101,6 +110,9 @@ export function useHostChooser() {
   );
 }
 
+/** GPUI has this role, which React Native lists neither here nor for the `role` prop. */
+const LISTBOX_ROLE = "listbox" as AccessibilityRole;
+
 function HostChooserRow({
   rowId,
   host,
@@ -136,9 +148,9 @@ function HostChooserRow({
     >
       <Pressable
         nativeID={rowId}
-        tabIndex={isWeb ? -1 : undefined}
-        role={isWeb ? "option" : undefined}
-        accessibilityRole={isWeb ? undefined : "button"}
+        tabIndex={usesDesktopPresentation ? -1 : undefined}
+        role={usesDesktopPresentation ? "option" : undefined}
+        accessibilityRole={usesDesktopPresentation ? undefined : "button"}
         aria-selected={active}
         onPress={handlePress}
         style={rowStyle}
@@ -300,14 +312,24 @@ export function HostChooserModal() {
       { id: listboxId, role: "listbox", "aria-label": request.title },
       optionRows,
     );
+  } else if (usesDesktopPresentation) {
+    renderedOptionRows = (
+      <View collapsable={false} accessibilityRole={LISTBOX_ROLE} aria-label={request.title}>
+        {optionRows}
+      </View>
+    );
   }
 
   const modal = (
     <Modal visible transparent animationType="fade" onRequestClose={dismiss} testID="host-chooser">
       <OverlayLayerProvider layer={modalLayer}>
         <View style={styles.overlay}>
-          <Pressable style={styles.backdrop} onPress={dismiss} />
-          <View ref={overlayHandle.ref} tabIndex={isWeb ? -1 : undefined} style={styles.panel}>
+          <Pressable {...backdropFocusProps} style={styles.backdrop} onPress={dismiss} />
+          <View
+            ref={overlayHandle.ref}
+            tabIndex={usesDesktopPresentation ? -1 : undefined}
+            style={styles.panel}
+          >
             <View style={styles.header}>
               <Text style={styles.title}>{request.title}</Text>
               <View style={styles.searchRow}>
@@ -318,8 +340,8 @@ export function HostChooserModal() {
                   placeholder="Search hosts..."
                   clearAccessibilityLabel="Clear search"
                   fullWidth
-                  role={isWeb ? "combobox" : undefined}
-                  aria-expanded={isWeb ? true : undefined}
+                  role={usesDesktopPresentation ? "combobox" : undefined}
+                  aria-expanded={usesDesktopPresentation ? true : undefined}
                   aria-controls={isWeb ? listboxId : undefined}
                   aria-activedescendant={isWeb ? activeRowId : undefined}
                   testID="host-chooser-search"

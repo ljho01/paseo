@@ -3,6 +3,7 @@ import { defaultHostAppearance } from "@/hosts/appearance";
 import { i18n } from "@/i18n/i18next";
 import {
   MAX_SESSION_DOWNLOAD_BYTES,
+  saveCachedDownload,
   useDownloadStore,
   type Download,
   type DownloadedBytes,
@@ -314,5 +315,38 @@ describe("download store transport selection", () => {
       message: "File transfer incomplete: expected 6 bytes, received 0.",
     });
     expect(saver.savedFiles).toEqual([]);
+  });
+});
+
+describe("saving a cached download", () => {
+  const uri = "file:///cache/report (1).csv";
+
+  function saveTo(path: string | null) {
+    const calls: unknown[] = [];
+    const saved = saveCachedDownload({
+      uri,
+      fileName: "report.csv",
+      save: async (options) => {
+        calls.push(options);
+        return path;
+      },
+      files: {
+        copyAsync: async (copy) => void calls.push(copy),
+        deleteAsync: async (deleted) => void calls.push({ deleted }),
+      },
+    });
+    return saved.then(() => calls);
+  }
+
+  it("suggests the file's own name and leaves no copy in the cache", async () => {
+    expect(await saveTo("/Users/me/Downloads/50% report.csv")).toEqual([
+      { defaultName: "report.csv" },
+      { from: uri, to: "file:///Users/me/Downloads/50%25 report.csv" },
+      { deleted: uri },
+    ]);
+  });
+
+  it("drops the copy when the user cancels", async () => {
+    expect(await saveTo(null)).toEqual([{ defaultName: "report.csv" }, { deleted: uri }]);
   });
 });

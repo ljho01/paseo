@@ -1,4 +1,4 @@
-import { AppearanceText } from "@/appearance/text";
+import { MessageText } from "@/agent-stream/chat-find/message-text";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { MessageAuthor, MessagePreview, MessageSender } from "@/components/user-message";
 import { useStableEvent } from "@/hooks/use-stable-event";
@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useMeasuredWidth, type MeasuredWidthReader } from "@/hooks/use-measured-width";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
@@ -272,7 +273,7 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   container: {
     flexDirection: "row",
     justifyContent: "flex-end",
-    ...(isWeb ? { userSelect: "text" as const } : {}),
+    ...(usesDesktopPresentation ? { userSelect: "text" as const } : {}),
   },
   content: {
     alignItems: "flex-end",
@@ -309,12 +310,8 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
   text: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.content,
-    ...(isWeb
-      ? {
-          lineHeight: Math.round(theme.fontSize.content * 1.4),
-          overflowWrap: "anywhere" as const,
-        }
-      : {}),
+    ...(usesDesktopPresentation ? { lineHeight: Math.round(theme.fontSize.content * 1.4) } : {}),
+    ...(isWeb ? { overflowWrap: "anywhere" as const } : {}),
   },
   attachmentPreviewContainer: {
     flexDirection: "row",
@@ -491,13 +488,14 @@ export const UserMessage = memo(function UserMessage({
               room={attachmentRoom}
             />
             {hasText ? (
-              <AppearanceText
+              <MessageText
+                messageId={itemId}
                 selectable
                 style={userMessageStylesheet.text}
                 dataSet={MESSAGE_TEXT_DATASET}
               >
                 {message}
-              </AppearanceText>
+              </MessageText>
             ) : null}
           </MessagePreview>
         </View>
@@ -764,7 +762,7 @@ interface AssistantMessageProps {
 export const assistantMessageStylesheet = StyleSheet.create((theme) => ({
   container: {
     paddingVertical: theme.spacing[3],
-    ...(isWeb ? { userSelect: "text" as const } : {}),
+    ...(usesDesktopPresentation ? { userSelect: "text" as const } : {}),
   },
   containerCompactTop: {
     paddingTop: 0,
@@ -993,7 +991,7 @@ const expandableBadgeStylesheet = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
     overflow: "hidden",
-    ...(isWeb ? { cursor: "auto" as const, userSelect: "text" as const } : {}),
+    ...(usesDesktopPresentation ? { cursor: "auto" as const, userSelect: "text" as const } : {}),
   },
   pressableExpanded: {
     backgroundColor: theme.colors.surfaceHover,
@@ -1144,7 +1142,9 @@ export const SpeakMessage = memo(function SpeakMessage({
         <ThemedMicVocal size={12} uniProps={foregroundMutedColorMapping} />
         <Text style={speakMessageStylesheet.headerLabel}>{t("message.speak.header")}</Text>
       </View>
-      <Text style={speakMessageStylesheet.text}>{message}</Text>
+      <Text selectable={usesDesktopPresentation} style={speakMessageStylesheet.text}>
+        {message}
+      </Text>
     </View>
   );
 });
@@ -1358,6 +1358,8 @@ const providerSwitchStylesheet = StyleSheet.create((theme) => ({
     minWidth: 0,
     fontFamily: theme.fontFamily.ui,
     fontSize: 13,
+    // On the web it inherits the weight of the button's text around it.
+    ...(usesDesktopPresentation ? { fontWeight: theme.fontWeight.medium } : {}),
     color: theme.colors.foregroundMuted,
   },
   chevronSlot: {

@@ -2864,11 +2864,16 @@ describe("timeline memory lifetime", () => {
       storage,
       prepareAgent: async () => undefined,
     });
+    let warnOfLowMemory: () => void = () => undefined;
     const owner: ViewedTimelineOwner = createViewedTimelineOwner({
       serverId: SERVER_ID,
       replica,
       replaceDemandedAgentIds: () => undefined,
       applyTurnLiveness: () => undefined,
+      onMemoryWarning: (listener) => {
+        warnOfLowMemory = listener;
+        return () => undefined;
+      },
       ports: {
         afterPaint: afterPaintScheduler,
         canCheckFreshness: () => false,
@@ -2910,6 +2915,7 @@ describe("timeline memory lifetime", () => {
       directory,
       workspaces,
       owner,
+      warnOfLowMemory,
       requests,
       get fetches() {
         return requests.map((request) => request.agentId);
@@ -3178,6 +3184,17 @@ describe("timeline memory lifetime", () => {
       } finally {
         database.close();
       }
+    });
+
+    it("releases every hidden chat that nothing uses when memory runs low", async () => {
+      const host = openHost(CHATS);
+      await visitAll(host);
+      const unmount = useSessionStore.getState().mountAgentTimeline(SERVER_ID, CHATS[1]);
+
+      host.warnOfLowMemory();
+
+      await expect.poll(residentAgentIds, { timeout: 3000 }).toEqual([CHATS[1], CHATS.at(-1)]);
+      unmount();
     });
 
     it("keeps a chat that a hidden panel still mounts until its last panel unmounts", async () => {

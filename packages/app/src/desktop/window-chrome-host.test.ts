@@ -200,6 +200,7 @@ describe("window-chrome-host", () => {
   });
 
   it("reads GPUI sync window state, maps OS/CSD chrome modes, subscribes to main-window events, and forwards commands", async () => {
+    let mainWindowId = 1;
     let platformOS = "macos";
     let clientDecorations = true;
     let isFullscreen = false;
@@ -239,6 +240,7 @@ describe("window-chrome-host", () => {
 
     const deps: GpuiWindowChromeDeps = {
       getPlatformOS: () => platformOS,
+      getWindowId: () => mainWindowId,
       getWindowsModule: () => windowsModule,
       getDesktopModule: () => desktopModule,
       getAppMenuModule: () => ({
@@ -355,6 +357,12 @@ describe("window-chrome-host", () => {
       { method: "windowSetChromeAppearance", args: [1, "dark"] },
     ]);
 
+    // JavaScript of another window controls that window
+    mainWindowId = 16777217;
+    calls.length = 0;
+    await linuxHost.minimize();
+    expect(calls).toEqual([{ method: "windowMinimize", args: [16777217] }]);
+
     unsubscribe();
     expect(listeners.get("gpuiDesktop:windowStateChange")?.size).toBe(0);
     expect(listeners.get("gpuiDesktop:windowDecorations")?.size).toBe(0);
@@ -369,6 +377,7 @@ describe("window-chrome-host", () => {
     );
     const host = createGpuiWindowChromeHost({
       getPlatformOS: () => "macos",
+      getWindowId: () => 1,
       getWindowsModule: () => ({
         windowSetBackgroundColor: async () => {
           throw unsupported;

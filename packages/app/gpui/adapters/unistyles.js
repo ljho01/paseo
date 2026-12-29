@@ -1,4 +1,5 @@
-import React, { createContext, use, useSyncExternalStore } from "react";
+import React, { createContext, forwardRef, use, useSyncExternalStore } from "react";
+import { jsx } from "react/jsx-runtime";
 import * as Native from "react-native";
 
 // GPUI has Fabric but no Nitro/Unistyles shadow-tree bindings. StyleSheet.create
@@ -14,6 +15,9 @@ const themeListeners = new Set();
 const breakpointListeners = new Set();
 const ThemeRevisionContext = createContext(null);
 const BreakpointRevisionContext = createContext(null);
+// The interface font the user chose, for text that names no family. `null` while it is the
+// one the themes were configured with, which the renderer draws unnamed text in anyway.
+export const InterfaceFontContext = createContext(null);
 
 let themes = {};
 const themeVersions = Object.create(null);
@@ -24,6 +28,7 @@ let sortedBreakpoints = [];
 let activeBreakpoint;
 let currentColorScheme = Native.Appearance.getColorScheme() ?? "light";
 let configured = false;
+let configuredInterfaceFont;
 let themeRevision = 0;
 let breakpointRevision = 0;
 
@@ -133,6 +138,42 @@ function resolveResponsive(value, width, depState) {
   return next ?? value;
 }
 
+const SHADOW_KEYS = new Set(["shadowColor", "shadowOffset", "shadowOpacity", "shadowRadius"]);
+
+function shadowColor(color, opacity) {
+  if (opacity === 1) return color;
+  const argb = Native.processColor(color) >>> 0;
+  const channel = (shift) => (argb >>> shift) & 0xff;
+  return `rgba(${channel(16)}, ${channel(8)}, ${channel(0)}, ${(channel(24) / 255) * opacity})`;
+}
+
+// Unistyles on web draws `shadow*` as one CSS box shadow, whose opacity is 1 when the style
+// names none; React Native's own default is 0, so the renderer cannot fill it in.
+function withBoxShadow(style) {
+  if (!style || typeof style !== "object") return style;
+  const keys = Object.keys(style);
+  if (!keys.some((key) => SHADOW_KEYS.has(key))) return style;
+  const next = {};
+  for (const key of keys) {
+    if (!SHADOW_KEYS.has(key)) {
+      next[key] = style[key];
+      continue;
+    }
+    next.boxShadow = [
+      {
+        offsetX: style.shadowOffset?.width ?? 0,
+        offsetY: style.shadowOffset?.height ?? 0,
+        blurRadius: style.shadowRadius ?? 0,
+        color: shadowColor(style.shadowColor ?? "#000000", style.shadowOpacity ?? 1),
+      },
+    ];
+  }
+  return next;
+}
+
+const resolveStyleValue = (style, width, depState) =>
+  withBoxShadow(resolveResponsive(style, width, depState));
+
 function tagResolvedStyle(styleObj, resolveLatest, sheetDeps) {
   if (!styleObj || typeof styleObj !== "object" || Array.isArray(styleObj)) return styleObj;
   if (Object.prototype.hasOwnProperty.call(styleObj, RESOLVE_STYLE)) return styleObj;
@@ -162,7 +203,7 @@ function wrapDynamicStyleFn(fn, width, depState, resolveKeyFn, sheetDeps) {
     const key = cacheKeyForArgs(args);
     if (key !== null && callCache.has(key)) return callCache.get(key);
     const resolved = tagResolvedStyle(
-      resolveResponsive(fn(...args), width, depState),
+      resolveStyleValue(fn(...args), width, depState),
       () => resolveKeyFn()(...args),
       sheetDeps,
     );
@@ -215,10 +256,19 @@ export function UnistylesProvider({ children }) {
     getBreakpointSnapshot,
     getBreakpointSnapshot,
   );
+  const interfaceFont = theme()?.fontFamily?.ui;
   return React.createElement(
     ThemeRevisionContext.Provider,
     { value: themeRev },
-    React.createElement(BreakpointRevisionContext.Provider, { value: bpRev }, children),
+    React.createElement(
+      BreakpointRevisionContext.Provider,
+      { value: bpRev },
+      React.createElement(
+        InterfaceFontContext.Provider,
+        { value: interfaceFont === configuredInterfaceFont ? null : interfaceFont },
+        children,
+      ),
+    ),
   );
 }
 
@@ -277,6 +327,7 @@ export const StyleSheet = {
     adaptive = config.settings?.adaptiveThemes ?? false;
     themeName =
       config.settings?.initialTheme ?? (adaptive ? currentColorScheme : Object.keys(themes)[0]);
+    configuredInterfaceFont = theme()?.fontFamily?.ui;
     configured = true;
     emitTheme();
     emitBreakpoint();
@@ -339,7 +390,7 @@ export const StyleSheet = {
           resolved[key] = wrapDynamicStyleFn(value, width, depState, resolveKeyFn, sheetDeps);
         } else {
           const entryTracker = { usesBreakpoint: false };
-          const item = resolveResponsive(value, width, entryTracker);
+          const item = resolveStyleValue(value, width, entryTracker);
           if (entryTracker.usesBreakpoint) depState.usesBreakpoint = true;
           resolved[key] =
             usesTheme || entryTracker.usesBreakpoint || !configured
@@ -381,7 +432,7 @@ export function useUnistyles() {
   return { theme: theme(), rt: runtime() };
 }
 
-function renderThemed(Component, mappings, props) {
+function themedProps(mappings, props) {
   const { uniProps, ...rest } = props;
   const t = theme();
   const rt = runtime();
@@ -394,21 +445,26 @@ function renderThemed(Component, mappings, props) {
   if (merged.contentContainerStyle) {
     merged.contentContainerStyle = resolvePropStyle(merged.contentContainerStyle);
   }
-  return React.createElement(Component, merged);
+  return merged;
 }
 
 function GpuiThemedFallback({ Component, mappings, componentProps }) {
   useSyncExternalStore(subscribeAll, getAllSnapshot, getAllSnapshot);
-  return renderThemed(Component, mappings, componentProps);
+  return jsx(Component, themedProps(mappings, componentProps));
 }
 
-export function withUnistyles(Component, mappings) {
+/** `draw` returns the element for props whose styles are resolved. */
+export function createUnistylesElement(
+  Component,
+  mappings,
+  draw = (props) => jsx(Component, props),
+) {
   return function GpuiThemed(props) {
     if (!mappings && !("uniProps" in props)) {
       const flags = { theme: false, breakpoint: false };
       const hasStyle = inspectStyle(props.style, flags);
       const hasContentStyle = inspectStyle(props.contentContainerStyle, flags);
-      if (!hasStyle && !hasContentStyle) return React.createElement(Component, props);
+      if (!hasStyle && !hasContentStyle) return draw(props);
 
       const themeRev = flags.theme ? use(ThemeRevisionContext) : 0;
       const bpRev = flags.breakpoint ? use(BreakpointRevisionContext) : 0;
@@ -422,14 +478,14 @@ export function withUnistyles(Component, mappings) {
       const nextStyle = resolvePropStyle(props.style);
       const nextContentStyle = resolvePropStyle(props.contentContainerStyle);
       if (nextStyle === props.style && nextContentStyle === props.contentContainerStyle) {
-        return React.createElement(Component, props);
+        return draw(props);
       }
       const nextProps = { ...props };
       if (nextStyle !== props.style) nextProps.style = nextStyle;
       if (nextContentStyle !== props.contentContainerStyle) {
         nextProps.contentContainerStyle = nextContentStyle;
       }
-      return React.createElement(Component, nextProps);
+      return draw(nextProps);
     }
 
     const themeRev = use(ThemeRevisionContext);
@@ -441,8 +497,15 @@ export function withUnistyles(Component, mappings) {
         componentProps: props,
       });
     }
-    return renderThemed(Component, mappings, props);
+    return draw(themedProps(mappings, props));
   };
 }
 
-export const createUnistylesElement = withUnistyles;
+// An object, as Unistyles returns. A function with one parameter is a callback that draws an icon
+// in some places that take a component or such a callback.
+export function withUnistyles(Component, mappings) {
+  const render = createUnistylesElement(Component, mappings);
+  return forwardRef(function GpuiThemedForwardRef(props, ref) {
+    return render(ref === null ? props : { ...props, ref });
+  });
+}

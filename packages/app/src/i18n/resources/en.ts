@@ -1806,6 +1806,16 @@ export const en = {
       },
       advancedSettings: "Advanced settings",
       openAdvancedSettings: "Open advanced daemon settings",
+      otherVersion: {
+        title: "Daemon runs another version",
+        description:
+          "Another app launched this daemon. It runs {{daemonVersion}}, and this app has {{appVersion}}.",
+        replace: "Replace daemon",
+        confirmTitle: "Replace local daemon?",
+        confirmMessage:
+          "Paseo stops this daemon and starts version {{appVersion}}.\nHome: {{home}}\nSupervisor PID: {{pid}}\nRunning agent work will be interrupted.",
+        failed: "Unable to replace daemon",
+      },
       versionMismatch:
         "App and daemon versions don't match. Update both to the same version for the best experience.",
       loadFailed: "Unable to load desktop daemon status.",

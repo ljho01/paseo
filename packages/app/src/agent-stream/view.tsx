@@ -1,3 +1,5 @@
+import { codexVisualize } from "./visualize";
+import { VisualizeCard } from "./visualize-card";
 import { ChatFind, ChatFindExpansion } from "@/agent-stream/chat-find";
 import { permissionRequestTitle } from "@/agent-stream/permission-title";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -93,7 +95,7 @@ import { renderStreamRow, type RenderStreamItem } from "./stream-row";
 import { type NearBottom, useIsNearBottom, useNearBottom } from "./near-bottom";
 import { ChatOutlineRail } from "@/agent-stream/chat-outline/rail";
 import { useChatOutline } from "@/agent-stream/chat-outline/use-chat-outline";
-import { CHAT_COLUMN_RAIL_DATASET, useChatOutlineRail } from "@/chat-rail";
+import { CHAT_COLUMN_RAIL_DATASET, useChatColumnRailStyle, useChatOutlineRail } from "@/chat-rail";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { planTimelineTailFetch } from "@/timeline/timeline-sync-plan";
 import {
@@ -125,6 +127,7 @@ import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store"
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useForkAgent } from "@/hooks/use-fork-agent";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { Theme } from "@/styles/theme";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -402,9 +405,10 @@ function ScrollToBottomButton({
 }) {
   const { t } = useTranslation();
   const isNearBottom = useIsNearBottom(nearBottom);
+  const chatColumnRailStyle = useChatColumnRailStyle();
   const containerStyle = useMemo(
-    () => [stylesheet.scrollToBottomContainer, { bottom: bottomOffset }],
-    [bottomOffset],
+    () => [stylesheet.scrollToBottomContainer, chatColumnRailStyle, { bottom: bottomOffset }],
+    [bottomOffset, chatColumnRailStyle],
   );
   if (isNearBottom && !isTimelineDetached) return null;
   return (
@@ -482,8 +486,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const transformTimelineItem = useInstalledTimelineTransform(resolvedServerId);
 
     const client = useSessionStore((state) => state.sessions[resolvedServerId]?.client ?? null);
+    const isActive = useRetainedPanelActive();
+    // A hidden chat shows its retained head, so incoming text schedules no render here.
     const sessionStreamHead = useSessionStore((state) =>
-      state.sessions[resolvedServerId]?.agentStreamHead?.get(agentId),
+      isActive ? state.sessions[resolvedServerId]?.agentStreamHead?.get(agentId) : undefined,
     );
     const streamHead = providedStreamHead ?? sessionStreamHead;
     const forkAgent = useForkAgent({ serverId: resolvedServerId, toast, readOnly });
@@ -522,7 +528,6 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }
       : agentHistoryPagination;
 
-    const isActive = useRetainedPanelActive();
     const openInlineFile = useStableEvent(
       (location: WorkspaceFileLocation, disposition: OpenFileDisposition) => {
         if (onOpenWorkspaceFile) {
@@ -1027,8 +1032,11 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           case "thought":
             return renderToolCallItem(layoutItem, item);
 
-          case "tool_call":
-            return renderToolCallItem(layoutItem, item);
+          case "tool_call": {
+            const code = codexVisualize(item);
+            const content = renderToolCallItem(layoutItem, item);
+            return code === null ? content : <VisualizeCard code={code}>{content}</VisualizeCard>;
+          }
 
           case "turn_summary":
             return <TurnSummaryLine item={item} onExpandedChange={setTurnExpanded} />;
@@ -1800,7 +1808,11 @@ function PermissionRequestCard({
 
   const footer = (
     <>
-      <Text testID="permission-request-question" style={permissionStyles.question}>
+      <Text
+        testID="permission-request-question"
+        selectable={usesDesktopPresentation}
+        style={permissionStyles.question}
+      >
         {t("agentStream.permission.question")}
       </Text>
 
@@ -1851,9 +1863,15 @@ function PermissionRequestCard({
   return (
     <MarkdownOccurrenceContext.Provider value={occurrenceContext}>
       <View style={permissionStyles.container}>
-        <Text style={permissionStyles.title}>{title}</Text>
+        <Text selectable={usesDesktopPresentation} style={permissionStyles.title}>
+          {title}
+        </Text>
 
-        {description ? <Text style={permissionStyles.description}>{description}</Text> : null}
+        {description ? (
+          <Text selectable={usesDesktopPresentation} style={permissionStyles.description}>
+            {description}
+          </Text>
+        ) : null}
 
         {planMarkdown ? (
           <PlanCard

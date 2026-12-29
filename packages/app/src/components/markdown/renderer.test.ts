@@ -1421,7 +1421,7 @@ it("retries transient image decoding failures instead of caching an unavailable 
         else success(20, 20);
       }),
   });
-  expect(decoded).toBe(true);
+  expect(decoded).toEqual([20, 20]);
   expect(attempts).toBe(2);
   client.clear();
 });
@@ -1445,6 +1445,28 @@ it("keeps the document's first reference definition across every native Mermaid 
   expect(segments[0].source.endsWith(before)).toBe(true);
   expect(segments[2].source.endsWith(after)).toBe(true);
   expect(segments[1]).toEqual({ kind: "mermaid", id: "1", source: "graph TD\nA-->B" });
+});
+
+it("cuts a document only around the blocks with a diagram when the text has room for them", async () => {
+  const { splitMermaidFences } = await import("./fence/mermaid/segments.gpui");
+  const list =
+    "  1. First\n  2. Second\n\n     ```mermaid\n     graph TD\n     ```\n\n     After\n  3. Third";
+  const quote = "> Quote\n>\n> ```Mermaid\n> graph TD\n> ```";
+  const source = `Before [file].\n\n${list}\n\n${quote}\n\nLast.\n\n> [file]: src/file.ts`;
+  const definition = "[file]: <src/file.ts>\n\n";
+  expect(splitMermaidFences(source)).toEqual([
+    { kind: "markdown", id: "0", source: `${definition}Before [file].\n\n` },
+    { kind: "markdown", id: "1", source: definition + list },
+    { kind: "markdown", id: "2", source: definition + quote },
+    { kind: "markdown", id: "3", source: `${definition}\n\nLast.\n\n> [file]: src/file.ts` },
+  ]);
+  for (const whole of [
+    "```mermaid\ngraph TD",
+    "About mermaid.",
+    `\`\`\`md\n\`\`\`mermaid\n\`\`\``,
+  ]) {
+    expect(splitMermaidFences(whole)).toEqual([{ kind: "markdown", id: "0", source: whole }]);
+  }
 });
 
 it("reserves pending image geometry until decode succeeds and collapses only confirmed failures", () => {

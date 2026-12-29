@@ -6,8 +6,11 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ComposerFullscreenBody, ComposerFullscreenFooter } from "@/composer/dock";
 import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
-import { isWeb } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
+import { leaveFocusOnPress } from "@/keyboard/native-focus";
 import {
+  controlIconSize,
   iconSizeFor,
   TOOLBAR_CONTROL_HEIGHT,
   TOOLBAR_CONTROL_SIZES,
@@ -19,6 +22,7 @@ import { resolveGlyphRailOffset } from "./state";
 
 function keepEditorFocused(event: import("react-native").PointerEvent) {
   if (isWeb) event.preventDefault();
+  else leaveFocusOnPress(event.currentTarget);
 }
 
 /**
@@ -70,13 +74,15 @@ export function ComposerInputPresentation({
     controlSize: TOOLBAR_CONTROL_SIZES[controlSizing],
     glyphIconSize: glyphSize,
   });
+  // The button's icon slot is smaller than the glyph. A browser shrinks the glyph into it.
+  const drawnSize = isNative && usesDesktopPresentation ? controlIconSize.sm : glyphSize;
   const maximizeIcon = useCallback(
-    (color: string) => <Maximize2 color={color} size={glyphSize} />,
-    [glyphSize],
+    (color: string) => <Maximize2 color={color} size={drawnSize} />,
+    [drawnSize],
   );
   const minimizeIcon = useCallback(
-    (color: string) => <Minimize2 color={color} size={glyphSize} />,
-    [glyphSize],
+    (color: string) => <Minimize2 color={color} size={drawnSize} />,
+    [drawnSize],
   );
   // Fullscreen controls share the text rail; the toolbar disc owns its separate corner inset.
   const enterStyle = useMemo(() => [styles.enterButton, { right: railOffset }], [railOffset]);

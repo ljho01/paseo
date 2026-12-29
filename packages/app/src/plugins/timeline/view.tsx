@@ -3,6 +3,8 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import React, { type ComponentType, type CSSProperties, useMemo } from "react";
 import { Text } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { codexVisualize } from "@/agent-stream/visualize";
+import { VisualizeCard } from "@/agent-stream/visualize-card";
 import { createAssistantImageOccurrenceKey } from "@/assistant-image/acquisition-cache";
 import { MarkdownOccurrenceContext } from "@/components/markdown/occurrence-context";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -90,7 +92,9 @@ function PluginTimelineItemBody({
       data: parsed.data,
     },
   };
-  const content = <Component {...props} />;
+  const code = codexVisualize(item);
+  const card = <Component {...props} />;
+  const content = code === null ? card : <VisualizeCard code={code}>{card}</VisualizeCard>;
   return (
     <SurfaceErrorBoundary installation={plugin} resetKey={item.data} Surface={Component}>
       <PluginInstallationProvider plugin={plugin}>

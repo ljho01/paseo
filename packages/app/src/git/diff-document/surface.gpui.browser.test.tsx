@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useMemo } from "react";
 import { PortalProvider } from "@gorhom/portal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
@@ -10,10 +10,12 @@ import { ToastApiProvider } from "@/contexts/toast-context";
 import { createRegistriesRoot } from "@/core-actions/testing";
 import { i18n } from "@/i18n/i18next";
 import { ViewportProvider } from "@/shell-layout/viewport-provider";
+import type { DiffDrawing, DiffViewProps } from "../../../../paseo-diff-view/src";
 import { SILENT_TOASTS, surfaceProps } from "./gpui-surface-fixtures";
-import { DiffSurface } from "./surface.gpui";
+import { GpuiDiffSurface, type NativeDiff } from "./gpui/surface";
 import type { DiffScrollState } from "./types";
 import { diffFocusRequestKey } from "./use-focus-request";
+import { createDiffDocumentWorkspaceCache } from "./workspace-cache";
 
 const LINES_PER_FILE = 200;
 const HUNK_HEADER = `@@ -1,0 +1,${LINES_PER_FILE} @@`;
@@ -54,18 +56,134 @@ const LAST_LINE = lineText(4, LINES_PER_FILE - 1);
 
 const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const VIEWPORT_HEIGHT = 600;
-// 600px of 18px rows is 33 rows. The window keeps a few viewports around that, never the document.
-const MAX_MOUNTED_LINES = 200;
+const COLUMN_WIDTH = 7;
+// 600px of 18px rows is 33 rows. The view is sent a few viewports around that, never the document.
+const MAX_MOUNTED_LINES = 300;
+
+/**
+ * Stands in for the native view: shows the rows it is sent as text at their place, and reports
+ * presses and commands as it does.
+ */
+function PaintedDiff({
+  drawing,
+  selection = [],
+  hasSelection,
+  style,
+  testID,
+  onDiffPress,
+  onDiffScroll,
+  onDiffCommand,
+  onPointerMove,
+  onPointerUp,
+}: DiffViewProps) {
+  const { files, rows, width } = useMemo<DiffDrawing>(() => JSON.parse(drawing), [drawing]);
+  const viewStyle = useMemo(
+    () => ({ position: "relative" as const, ...(style as React.CSSProperties) }),
+    [style],
+  );
+  const press = useCallback(
+    (event: React.PointerEvent) => {
+      const { offsetX: x, offsetY: y, button, ctrlKey } = event.nativeEvent;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      clickCount = performance.now() - pressedAt < 300 ? clickCount + 1 : 1;
+      pressedAt = performance.now();
+      onDiffPress?.({ nativeEvent: { x, y, button, clickCount, ctrlKey } } as never);
+    },
+    [onDiffPress],
+  );
+  const command = useCallback(
+    (event: React.KeyboardEvent) => {
+      const name = commandForKey(event, hasSelection === true);
+      if (name) onDiffCommand?.({ nativeEvent: { command: name } } as never);
+    },
+    [hasSelection, onDiffCommand],
+  );
+  painter = {
+    files,
+    scrollSideways: (path, offset) => onDiffScroll?.({ nativeEvent: { path, offset } } as never),
+  };
+  return (
+    <div
+      data-testid={testID}
+      data-selected={selection.length}
+      tabIndex={0}
+      style={viewStyle}
+      onPointerDown={press}
+      onPointerMove={onPointerMove as never}
+      onPointerUp={onPointerUp as never}
+      onKeyDown={command}
+    >
+      {rows.map((row) => (
+        <React.Fragment key={row.top}>
+          {row.cells[0] ? <PaintedLine row={row} side={0} width={width} /> : null}
+          {row.cells[1] ? <PaintedLine row={row} side={1} width={width} /> : null}
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+function PaintedLine({
+  row,
+  side,
+  width,
+}: {
+  row: DiffDrawing["rows"][number];
+  side: 0 | 1;
+  width: number;
+}) {
+  const style = useMemo<React.CSSProperties>(
+    () => ({
+      position: "absolute",
+      top: row.top,
+      left: (side * width) / row.cells.length,
+      height: row.height,
+      pointerEvents: "none",
+      userSelect: "none",
+      whiteSpace: "pre",
+    }),
+    [row, side, width],
+  );
+  return (
+    <div data-testid={`diff-line-${side}`} style={style}>
+      {row.cells[side]?.fragments.map((fragment) => fragment.text).join("")}
+    </div>
+  );
+}
+
+let pressedAt = 0;
+let clickCount = 0;
+let painter: {
+  files: DiffDrawing["files"];
+  scrollSideways: (path: string, offset: number) => void;
+};
+
+function commandForKey(event: React.KeyboardEvent, hasSelection: boolean): string | null {
+  if (event.metaKey && event.key === "a") return "selectAll";
+  if (!hasSelection) return null;
+  if (event.metaKey && event.key === "c") return "copy";
+  return event.key === "Escape" ? "clearSelection" : null;
+}
+
+const NATIVE: NativeDiff = {
+  View: PaintedDiff,
+  text: {
+    measure: (text) => text.length * COLUMN_WIDTH,
+    measureEnds: (_text, ends) => ends.map((end) => end * COLUMN_WIDTH),
+  },
+};
 
 let root: ReturnType<typeof createRegistriesRoot> | null = null;
 let container: HTMLDivElement | null = null;
 let queryClient: QueryClient;
+let cache = createDiffDocumentWorkspaceCache();
 
 beforeEach(async () => {
   vi.stubGlobal("React", React);
   await Clipboard.setStringAsync("");
   await i18n.changeLanguage("en");
   queryClient = new QueryClient();
+  cache = createDiffDocumentWorkspaceCache();
   container = document.createElement("div");
   container.style.cssText = `width: 900px; height: ${VIEWPORT_HEIGHT}px; display: flex; flex-direction: column;`;
   document.body.appendChild(container);
@@ -94,7 +212,7 @@ function render(overrides: Partial<Parameters<typeof surfaceProps>[0]> = {}) {
           <ToastApiProvider api={SILENT_TOASTS}>
             <PortalProvider>
               <React.Profiler id="diff" onRender={countCommit}>
-                <DiffSurface {...props} />
+                <GpuiDiffSurface {...props} native={NATIVE} cache={cache} />
               </React.Profiler>
             </PortalProvider>
           </ToastApiProvider>
@@ -125,6 +243,28 @@ function mountedTexts(): (string | null)[] {
 function offsetInViewport(line: HTMLElement | undefined): number {
   const viewportTop = byTestId("git-diff-scroll").getBoundingClientRect().top;
   return (line?.getBoundingClientRect().top ?? Number.NaN) - viewportTop;
+}
+
+/** The point `column` characters into a painted line, for a click on the view that painted it. */
+function pointOn(line: HTMLElement, column: number): { x: number; y: number } {
+  const row = line.getBoundingClientRect();
+  const view = byTestId("git-diff-canvas").getBoundingClientRect();
+  const gutter = painter.files[0]!.gutterWidth + 8;
+  return {
+    x: row.left - view.left + gutter + column * COLUMN_WIDTH,
+    y: row.top - view.top + 9,
+  };
+}
+
+async function clickLine(
+  line: HTMLElement | undefined,
+  { column = 3, ...options }: Parameters<typeof userEvent.click>[1] & { column?: number } = {},
+) {
+  if (!line) throw new Error("The line is not painted");
+  await userEvent.click(byTestId("git-diff-canvas"), {
+    ...options,
+    position: pointOn(line, column),
+  });
 }
 
 /** The first line that starts inside the viewport, and how far down it starts. */
@@ -172,8 +312,8 @@ async function setViewportWidth(width: number) {
   await layoutSettled();
 }
 
-async function rightClick(element: HTMLElement) {
-  await userEvent.click(element, { button: "right" });
+async function rightClick(line: HTMLElement | undefined) {
+  await clickLine(line, { button: "right" });
   await expect
     .poll(() => document.querySelector('[data-testid="diff-source-context-menu"]'))
     .not.toBeNull();
@@ -181,6 +321,10 @@ async function rightClick(element: HTMLElement) {
 
 async function chooseMenuItem(testId: string) {
   await userEvent.click(byTestId(testId));
+}
+
+function selectedLineCount(): number {
+  return Number(byTestId("git-diff-canvas").dataset.selected);
 }
 
 /** Lines that wrap onto more rows than their character count suggests. */
@@ -219,11 +363,11 @@ describe.each([
     const scrollStateRef = { current: { verticalOffset: 0, horizontalOffsets: {} } };
     render({ wrapLines, scrollStateRef });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
-    // The window moves every half viewport: 1200 to 1499 is one step.
+    // The window moves once per viewport: 1200 to 1799 is one step.
     await scrollTo(1210);
     commits = 0;
 
-    for (const top of [1230, 1300, 1450, 1499, 1201]) {
+    for (const top of [1230, 1300, 1450, 1799, 1201]) {
       byTestId("git-diff-scroll").scrollTop = top;
       await expect.poll(() => scrollStateRef.current.verticalOffset).toBe(top);
     }
@@ -335,15 +479,24 @@ describe("GPUI DiffSurface scrolling", () => {
     expect(last).toBeGreaterThanOrEqual(scroll.getBoundingClientRect().bottom);
   });
 
-  it("keeps an unwrapped file as wide as its longest line before that line is mounted", async () => {
+  it("lets an unwrapped file scroll to the end of its longest line before that line is sent", async () => {
     const lines = Array.from({ length: LINES_PER_FILE }, (_, line) => lineText(0, line));
     lines[LINES_PER_FILE - 1] = `const wide = "${"x".repeat(400)}";`;
     render({ files: [addedFile(0, lines)] });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
     expect(lineElement(lines[LINES_PER_FILE - 1] ?? "")).toBeUndefined();
 
-    const horizontal = byTestId("diff-file-0-horizontal-scroll");
-    expect(horizontal.scrollWidth).toBeGreaterThan(2000);
+    expect(painter.files[0]?.contentWidth).toBeGreaterThan(2000);
+  });
+
+  it("keeps space below the last line for floating controls", async () => {
+    render({ files: [addedFile(0, fileLines(0))], contentInsetBottom: 73 });
+    await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
+    const scroll = byTestId("git-diff-scroll");
+    await scrollTo(scroll.scrollHeight);
+
+    const last = lineElement(lineText(0, LINES_PER_FILE - 1))?.getBoundingClientRect().bottom;
+    expect(scroll.getBoundingClientRect().bottom - (last ?? Number.NaN)).toBeCloseTo(73, 0);
   });
 
   it("mounts only the file headers near the viewport", async () => {
@@ -362,7 +515,7 @@ describe("GPUI DiffSurface source context menu", () => {
     render();
     await expect.poll(() => lineElement(lineText(0, 3))).toBeDefined();
 
-    await rightClick(lineElement(lineText(0, 3))!);
+    await rightClick(lineElement(lineText(0, 3)));
 
     expect(byTestId("diff-source-copy-selection").textContent).toContain("Copy");
     expect(byTestId("diff-source-copy-line").textContent).toContain("Copy line");
@@ -372,23 +525,22 @@ describe("GPUI DiffSurface source context menu", () => {
     await expect.poll(() => Clipboard.getStringAsync()).toBe(lineText(0, 3));
   });
 
-  it("copies the focused line with Copy when nothing is selected", async () => {
+  it("disables Copy when nothing is selected", async () => {
     render();
     await expect.poll(() => lineElement(lineText(0, 5))).toBeDefined();
 
-    await rightClick(lineElement(lineText(0, 5))!);
-    await chooseMenuItem("diff-source-copy-selection");
+    await rightClick(lineElement(lineText(0, 5)));
 
-    await expect.poll(() => Clipboard.getStringAsync()).toBe(lineText(0, 5));
+    expect(byTestId("diff-source-copy-selection").getAttribute("aria-disabled")).toBe("true");
   });
 
   it("copies the source of every expanded file after Select All, including unmounted rows", async () => {
     render({ collapsedFilePaths: new Set(["src/file-1.ts"]) });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
 
-    await rightClick(lineElement(FIRST_LINE)!);
+    await rightClick(lineElement(FIRST_LINE));
     await chooseMenuItem("diff-source-select-all");
-    await rightClick(lineElement(FIRST_LINE)!);
+    await rightClick(lineElement(FIRST_LINE));
     await chooseMenuItem("diff-source-copy-selection");
 
     const expanded = [0, 2, 3, 4].flatMap((file) => [HUNK_HEADER].concat(fileLines(file)));
@@ -396,20 +548,17 @@ describe("GPUI DiffSurface source context menu", () => {
     await expect.poll(() => Clipboard.getStringAsync()).toBe(expected);
   });
 
-  it("keeps Select All through a font size change", async () => {
+  it("drops Select All when the font size changes", async () => {
     const files = [addedFile(0, [FIRST_LINE, LAST_LINE])];
     render({ files });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
-    await rightClick(lineElement(FIRST_LINE)!);
+    await rightClick(lineElement(FIRST_LINE));
     await chooseMenuItem("diff-source-select-all");
+    await expect.poll(selectedLineCount).toBeGreaterThan(0);
 
     render({ files, codeFontSize: 16 });
-    await layoutSettled();
-    await rightClick(lineElement(FIRST_LINE)!);
-    await chooseMenuItem("diff-source-copy-selection");
 
-    const expected = [HUNK_HEADER, FIRST_LINE, LAST_LINE].join("\n");
-    await expect.poll(() => Clipboard.getStringAsync()).toBe(expected);
+    await expect.poll(selectedLineCount).toBe(0);
   });
 
   // macOS Ctrl+click opens the menu without reporting a press.
@@ -420,13 +569,13 @@ describe("GPUI DiffSurface source context menu", () => {
     render({ files: [addedFile(0, [FIRST_LINE, LAST_LINE])] });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
     if (earlier === "right") {
-      await rightClick(lineElement(FIRST_LINE)!);
+      await rightClick(lineElement(FIRST_LINE));
       await userEvent.keyboard("{Escape}");
       await expect
         .poll(() => document.querySelector('[data-testid="diff-source-context-menu"]'))
         .toBeNull();
     } else {
-      await userEvent.click(lineElement(FIRST_LINE)!);
+      await clickLine(lineElement(FIRST_LINE));
     }
 
     lineElement(LAST_LINE)!.dispatchEvent(
@@ -441,15 +590,14 @@ describe("GPUI DiffSurface source context menu", () => {
   it("drops Select All when the diff is replaced", async () => {
     render({ files: [addedFile(0, [FIRST_LINE])] });
     await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
-    await rightClick(lineElement(FIRST_LINE)!);
+    await rightClick(lineElement(FIRST_LINE));
     await chooseMenuItem("diff-source-select-all");
+    await expect.poll(selectedLineCount).toBeGreaterThan(0);
 
     render({ files: [addedFile(0, [LAST_LINE])] });
     await expect.poll(() => lineElement(LAST_LINE)).toBeDefined();
-    await rightClick(lineElement(LAST_LINE)!);
-    await chooseMenuItem("diff-source-copy-selection");
 
-    await expect.poll(() => Clipboard.getStringAsync()).toBe(LAST_LINE);
+    await expect.poll(selectedLineCount).toBe(0);
   });
 
   it("disables Copy Line when the press is not on a line", async () => {
@@ -462,6 +610,72 @@ describe("GPUI DiffSurface source context menu", () => {
 
     expect(byTestId("diff-source-copy-line").getAttribute("aria-disabled")).toBe("true");
     expect(byTestId("diff-source-copy-selection").getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("GPUI DiffSurface selection", () => {
+  it("selects with a double click and copies with the keyboard, without rendering the diff", async () => {
+    render();
+    await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
+    await layoutSettled();
+
+    const point = pointOn(lineElement(FIRST_LINE)!, 9);
+    await userEvent.dblClick(byTestId("git-diff-canvas"), { position: point });
+    await expect.poll(selectedLineCount).toBe(1);
+    await userEvent.keyboard("{Meta>}c{/Meta}");
+
+    await expect.poll(() => Clipboard.getStringAsync()).toBe("const");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(selectedLineCount).toBe(0);
+  });
+
+  it("finds the character under the pointer after code scrolled sideways", async () => {
+    render();
+    await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
+    painter.scrollSideways("src/file-0.ts", 13 * COLUMN_WIDTH);
+
+    const point = pointOn(lineElement(FIRST_LINE)!, 1);
+    await userEvent.dblClick(byTestId("git-diff-canvas"), { position: point });
+    await userEvent.keyboard("{Meta>}c{/Meta}");
+
+    await expect.poll(() => Clipboard.getStringAsync()).toBe("value_0_0");
+  });
+});
+
+describe("GPUI DiffSurface review", () => {
+  function workingMode(started: string[]): Parameters<typeof surfaceProps>[0]["mode"] {
+    return {
+      kind: "working",
+      reviewActions: {
+        commentsByTarget: new Map(),
+        editor: null,
+        onStartComment: (target) => started.push(target.content),
+        onEditComment: () => {},
+        onCancelEditor: () => {},
+        onChangeEditorBody: () => {},
+        onSaveEditor: () => {},
+        onDeleteComment: () => {},
+      },
+    };
+  }
+
+  it("offers a comment on the line under the pointer until the diff scrolls", async () => {
+    const started: string[] = [];
+    render({ mode: workingMode(started) });
+    await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
+    const addButton = () =>
+      document.querySelector<HTMLElement>(`[aria-label="${i18n.t("review.comment.add")}"]`);
+    expect(addButton()).toBeNull();
+
+    await userEvent.hover(byTestId("git-diff-canvas"), {
+      position: pointOn(lineElement(FIRST_LINE)!, 3),
+    });
+    await expect.poll(addButton).not.toBeNull();
+    await userEvent.click(addButton()!);
+    expect(started).toEqual([FIRST_LINE]);
+
+    await scrollTo(40);
+    expect(addButton()).toBeNull();
   });
 });
 
@@ -555,6 +769,19 @@ describe("GPUI DiffSurface sticky file headers", () => {
     await expect.poll(() => lineElement(lineText(2, 0))).toBeDefined();
     await layoutSettled();
     expect(Math.abs(offsetInViewport(byTestId("diff-file-2")))).toBeLessThan(2);
+  });
+
+  it("scrolls back to a file whose rows never left the measured window", async () => {
+    const focusOn = (focusPath: string, focusRequestId: number) =>
+      render({ mode: { kind: "working", focusPath, focusRequestId } });
+    const files = Array.from({ length: 3 }, (_, index) => addedFile(index, fileLines(index)));
+    render({ files });
+    await expect.poll(() => lineElement(FIRST_LINE)).toBeDefined();
+    await scrollTo(VIEWPORT_HEIGHT + 100);
+
+    focusOn("src/file-0.ts", 44);
+
+    await expect.poll(() => byTestId("git-diff-scroll").scrollTop).toBe(0);
   });
 
   it("scrolls to a requested focusPath when the target file arrives on a later render", async () => {

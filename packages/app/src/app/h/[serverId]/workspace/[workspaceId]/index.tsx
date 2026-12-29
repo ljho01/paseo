@@ -5,6 +5,7 @@ import { RetainedPanel } from "@/components/retained-panel";
 import { ShellLayoutFreezeBoundary } from "@/shell-layout/provider";
 import { useHasHydratedWorkspaces, useWorkspaceExists } from "@/stores/session-store-hooks";
 import { useDirectoryDemand } from "@/hooks/use-directory-demand";
+import { useRouteLocationSelector } from "@/navigation/route-location";
 import { WorkspaceScreen } from "@/screens/workspace/workspace-screen";
 import { useHostWorkspaceRoute } from "@/screens/workspace/use-host-workspace-route";
 import {
@@ -20,6 +21,7 @@ import {
   resolveWorkspaceDeckSlots,
   type WorkspaceDeckSlots,
 } from "@/screens/workspace/workspace-deck-slots";
+import { onMemoryWarning } from "@/utils/memory-warning";
 import type { WorkspaceRef } from "@/workspace/ref";
 import { useWorkspaceScreenModels, type WorkspaceScreenModel } from "@/workspace/screen-model";
 import { RenderProfile } from "@/utils/render-profiler";
@@ -130,6 +132,22 @@ function WorkspaceDeck({
     return () => clearTimeout(timeout);
   }, [activeSelection, currentRetainedSelections, reconciliationNow, slots]);
 
+  useEffect(
+    () =>
+      onMemoryWarning(() => {
+        setRetentionState((current) => ({
+          ...current,
+          entries: reconcileRetainedWorkspaceSelections({
+            currentEntries: current.entries,
+            activeSelection,
+            now: Date.now(),
+            maxMountedWorkspaces: 1,
+          }),
+        }));
+      }),
+    [activeSelection],
+  );
+
   return (
     <RenderProfile id="WorkspaceDeck">
       <View style={styles.deck}>
@@ -166,6 +184,11 @@ function WorkspaceDeckEntry({
 }) {
   const hasHydratedWorkspaces = useHasHydratedWorkspaces(workspace.serverId);
   const workspaceExists = useWorkspaceExists(workspace.serverId, workspace.workspaceId);
+  // The shell follows the route one commit after the navigator. In between it still has the layout
+  // of the screen before: without sidebars after settings, whose width mounts the tab strip anew.
+  const shellFollowed = useRouteLocationSelector(
+    (location) => location.activeWorkspaceRef === workspace,
+  );
   const shouldKeepMounted = shouldKeepWorkspaceDeckEntryMounted({
     isActive: active,
     hasHydratedWorkspaces,
@@ -194,7 +217,9 @@ function WorkspaceDeckEntry({
       active={active}
       testID={`workspace-deck-entry-${workspace.serverId}:${workspace.workspaceId}`}
     >
-      <ShellLayoutFreezeBoundary frozen={!active}>{workspaceScreen}</ShellLayoutFreezeBoundary>
+      <ShellLayoutFreezeBoundary frozen={!active || !shellFollowed}>
+        {workspaceScreen}
+      </ShellLayoutFreezeBoundary>
     </RetainedPanel>
   );
 }

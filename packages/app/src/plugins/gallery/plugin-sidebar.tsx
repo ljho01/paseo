@@ -13,6 +13,7 @@ import {
 import { formatPluginInstallation } from "@getpaseo/protocol/plugin-source-reference";
 import { SettingsCard } from "@/components/settings";
 import { ExternalLink } from "@/components/ui/external-link";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { FundingButton } from "./funding-button";
 import {
   formatPluginDate,
@@ -24,8 +25,10 @@ import {
 import { AuthorAvatar } from "./plugin-row";
 
 function DetailValue({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
+  // On the desktop the interface font holds here: these values are not marked as code.
+  const usesMono = mono && !usesDesktopPresentation;
   return (
-    <Text style={[styles.detailValue, mono && styles.detailValueMono]} numberOfLines={1}>
+    <Text style={[styles.detailValue, usesMono && styles.detailValueMono]} numberOfLines={1}>
       {children}
     </Text>
   );

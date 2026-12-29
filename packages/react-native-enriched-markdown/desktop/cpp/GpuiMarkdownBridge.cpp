@@ -4,6 +4,7 @@
 #include "GpuiMarkdownBridge.h"
 #include "GpuiMarkdownCache.h"
 #include "GpuiModules.h"
+#include "JsRegex.h"
 
 #include "CodeBlockHighlighter.hpp"
 #include "CodeBlockLanguages.hpp"
@@ -13,7 +14,6 @@
 
 #include <react/renderer/components/EnrichedMarkdownTextSpec/Props.h>
 
-#include <boost/regex.hpp>
 #include <folly/dynamic.h>
 #include <folly/hash/SpookyHashV2.h>
 #include <folly/json.h>
@@ -38,6 +38,8 @@
 #include <vector>
 
 namespace {
+
+using rngpui::markdown::JsRegex;
 
 std::atomic<RnGpuiMarkdownMeasureFn> gMeasureFn{nullptr};
 
@@ -116,70 +118,6 @@ const char* nodeTypeName(Markdown::NodeType type) {
   return "Unknown";
 }
 
-void utf8ToWideWithUtf16Offsets(
-    std::string_view utf8,
-    std::wstring& wide,
-    std::vector<size_t>& utf16ByWideIdx) {
-  wide.clear();
-  utf16ByWideIdx.clear();
-  wide.reserve(utf8.size());
-  utf16ByWideIdx.reserve(utf8.size() + 1);
-
-  size_t i = 0;
-  size_t u16 = 0;
-  const unsigned char* bytes = reinterpret_cast<const unsigned char*>(utf8.data());
-  const size_t n = utf8.size();
-
-  auto pushCodepoint = [&](uint32_t cp) {
-    uint32_t units = cp > 0xFFFF ? 2u : 1u;
-    if constexpr (sizeof(wchar_t) == 2) {
-      if (cp <= 0xFFFF) {
-        utf16ByWideIdx.push_back(u16);
-        wide.push_back(static_cast<wchar_t>(cp));
-      } else {
-        uint32_t v = cp - 0x10000;
-        utf16ByWideIdx.push_back(u16);
-        wide.push_back(static_cast<wchar_t>(0xD800 + (v >> 10)));
-        utf16ByWideIdx.push_back(u16 + 1);
-        wide.push_back(static_cast<wchar_t>(0xDC00 + (v & 0x3FF)));
-      }
-    } else {
-      utf16ByWideIdx.push_back(u16);
-      wide.push_back(static_cast<wchar_t>(cp));
-    }
-    u16 += units;
-  };
-
-  while (i < n) {
-    unsigned char c = bytes[i];
-    if (c < 0x80) {
-      pushCodepoint(c);
-      i += 1;
-    } else if ((c & 0xE0) == 0xC0 && i + 1 < n && (bytes[i + 1] & 0xC0) == 0x80) {
-      uint32_t cp = ((c & 0x1F) << 6) | (bytes[i + 1] & 0x3F);
-      pushCodepoint(cp);
-      i += 2;
-    } else if (
-        (c & 0xF0) == 0xE0 && i + 2 < n && (bytes[i + 1] & 0xC0) == 0x80 &&
-        (bytes[i + 2] & 0xC0) == 0x80) {
-      uint32_t cp = ((c & 0x0F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F);
-      pushCodepoint(cp);
-      i += 3;
-    } else if (
-        (c & 0xF8) == 0xF0 && i + 3 < n && (bytes[i + 1] & 0xC0) == 0x80 &&
-        (bytes[i + 2] & 0xC0) == 0x80 && (bytes[i + 3] & 0xC0) == 0x80) {
-      uint32_t cp = ((c & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) |
-                    ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F);
-      pushCodepoint(cp);
-      i += 4;
-    } else {
-      pushCodepoint(0xFFFD);
-      i += 1;
-    }
-  }
-  utf16ByWideIdx.push_back(u16);
-}
-
 std::vector<size_t> utf16ToUtf8Bytes(std::string_view utf8) {
   std::vector<size_t> bytes;
   bytes.reserve(utf8.size() + 1);
@@ -201,33 +139,29 @@ std::vector<size_t> utf16ToUtf8Bytes(std::string_view utf8) {
   return bytes;
 }
 
-boost::regex_constants::syntax_option_type boostFlagsForJs(bool caseInsensitive, bool dotAll) {
-  auto syntax = boost::regex_constants::perl | boost::regex_constants::no_mod_s |
-                boost::regex_constants::no_mod_m;
-  if (caseInsensitive) {
-    syntax |= boost::regex_constants::icase;
-  }
-  if (dotAll) {
-    syntax &= ~boost::regex_constants::no_mod_s;
-  }
-  return syntax;
-}
-
-std::optional<boost::wregex> compileJsRegex(
-    std::string_view pattern,
+/// The compiled pattern, kept: a streaming reply is encoded again for every
+/// token, always with the same few patterns, and compiling them costs more than
+/// the rest of the encoding.
+std::shared_ptr<const JsRegex> compileJsRegex(
+    const std::string& pattern,
     bool caseInsensitive,
     bool dotAll) {
   if (pattern.empty()) {
-    return std::nullopt;
+    return nullptr;
   }
-  try {
-    std::wstring widePattern;
-    std::vector<size_t> dummy;
-    utf8ToWideWithUtf16Offsets(pattern, widePattern, dummy);
-    return boost::wregex(widePattern, boostFlagsForJs(caseInsensitive, dotAll));
-  } catch (...) {
-    return std::nullopt;
+  static markdown_cache::LruCache<std::string, std::shared_ptr<const JsRegex>> compiled(16, 0);
+  std::string key(pattern);
+  key.push_back(caseInsensitive ? '1' : '0');
+  key.push_back(dotAll ? '1' : '0');
+  if (auto found = compiled.get(key)) {
+    return *found;
   }
+  std::shared_ptr<const JsRegex> regex;
+  if (auto made = JsRegex::compile(pattern, caseInsensitive, dotAll)) {
+    regex = std::make_shared<const JsRegex>(std::move(*made));
+  }
+  compiled.put(key, regex, 0);
+  return regex;
 }
 
 /** A highlighted span: start byte, end byte, `HighlightTokenType`. */
@@ -277,7 +211,8 @@ std::vector<HighlightTriple> highlightUtf8(const std::string& code, const std::s
   return spans;
 }
 
-void collectCodeHighlights(const Markdown::MarkdownASTNode& node, HighlightMap& out) {
+/// Finds every code block. `highlight` runs the bundled grammars over them.
+void collectCode(const Markdown::MarkdownASTNode& node, bool highlight, HighlightMap& out) {
   if (node.type == Markdown::NodeType::CodeBlock) {
     std::string code = extractCodeText(node);
     std::string lang;
@@ -286,7 +221,9 @@ void collectCodeHighlights(const Markdown::MarkdownASTNode& node, HighlightMap& 
     }
     HighlightedCodeEntry entry;
     if (!code.empty()) {
-      entry.tokens = highlightUtf8(code, lang);
+      if (highlight) {
+        entry.tokens = highlightUtf8(code, lang);
+      }
       entry.code = std::move(code);
     }
     out.emplace(&node, std::move(entry));
@@ -294,7 +231,7 @@ void collectCodeHighlights(const Markdown::MarkdownASTNode& node, HighlightMap& 
   }
   for (const auto& child : node.children) {
     if (child) {
-      collectCodeHighlights(*child, out);
+      collectCode(*child, highlight, out);
     }
   }
 }
@@ -309,32 +246,17 @@ folly::dynamic tokensToDynamic(const std::vector<HighlightTriple>& spans) {
 
 folly::dynamic astToDynamic(
     const Markdown::MarkdownASTNode& node,
-    const std::vector<std::optional<boost::wregex>>& linkVariants,
-    const HighlightMap* prehighlighted) {
+    const std::vector<std::shared_ptr<const JsRegex>>& linkVariants,
+    const HighlightMap& code) {
   folly::dynamic obj = folly::dynamic::object("type", nodeTypeName(node.type));
 
   if (node.type == Markdown::NodeType::CodeBlock) {
-    if (prehighlighted != nullptr) {
-      if (auto it = prehighlighted->find(&node); it != prehighlighted->end()) {
-        if (!it->second.code.empty()) {
-          obj["content"] = it->second.code;
-        }
-        if (!it->second.tokens.empty()) {
-          obj["tokens"] = tokensToDynamic(it->second.tokens);
-        }
+    if (auto it = code.find(&node); it != code.end()) {
+      if (!it->second.code.empty()) {
+        obj["content"] = it->second.code;
       }
-    } else {
-      std::string code = extractCodeText(node);
-      if (!code.empty()) {
-        obj["content"] = code;
-        std::string lang;
-        if (auto it = node.attributes.find("language"); it != node.attributes.end()) {
-          lang = it->second;
-        }
-        const auto spans = highlightUtf8(code, lang);
-        if (!spans.empty()) {
-          obj["tokens"] = tokensToDynamic(spans);
-        }
+      if (!it->second.tokens.empty()) {
+        obj["tokens"] = tokensToDynamic(it->second.tokens);
       }
     }
   } else if (!node.content.empty()) {
@@ -356,20 +278,10 @@ folly::dynamic astToDynamic(
     }
     if (node.type == Markdown::NodeType::Link && !linkVariants.empty()) {
       if (auto it = node.attributes.find("url"); it != node.attributes.end() && !it->second.empty()) {
-        std::wstring wideUrl;
-        std::vector<size_t> dummy;
-        utf8ToWideWithUtf16Offsets(it->second, wideUrl, dummy);
         for (size_t idx = 0; idx < linkVariants.size(); idx++) {
-          if (!linkVariants[idx]) {
-            continue;
-          }
-          try {
-            boost::wsmatch m;
-            if (boost::regex_search(wideUrl, m, *linkVariants[idx])) {
-              attrs["linkVariant"] = std::to_string(idx);
-              break;
-            }
-          } catch (...) {
+          if (linkVariants[idx] && linkVariants[idx]->matches(it->second)) {
+            attrs["linkVariant"] = std::to_string(idx);
+            break;
           }
         }
       }
@@ -383,7 +295,7 @@ folly::dynamic astToDynamic(
     folly::dynamic children = folly::dynamic::array();
     for (const auto& child : node.children) {
       if (child) {
-        children.push_back(astToDynamic(*child, linkVariants, prehighlighted));
+        children.push_back(astToDynamic(*child, linkVariants, code));
       }
     }
     obj["children"] = std::move(children);
@@ -535,6 +447,33 @@ folly::dynamic styleToDynamic(const PropsT& props) {
       "marginBottom", st.image.marginBottom);
 
   out["inlineImage"] = folly::dynamic::object("size", st.inlineImage.size);
+
+  out["video"] = folly::dynamic::object(
+      "marginTop", st.video.marginTop)(
+      "marginBottom", st.video.marginBottom)(
+      "borderRadius", st.video.borderRadius)(
+      "aspectRatio", st.video.aspectRatio)(
+      "backgroundColor", static_cast<int64_t>(colorInt(st.video.backgroundColor)));
+
+  out["superscript"] = folly::dynamic::object(
+      "fontScale", st.superscript.fontScale)(
+      "baselineOffsetScale", st.superscript.baselineOffsetScale);
+
+  out["subscript"] = folly::dynamic::object(
+      "fontScale", st.subscript.fontScale)(
+      "baselineOffsetScale", st.subscript.baselineOffsetScale);
+
+  out["math"] = folly::dynamic::object(
+      "fontSize", st.math.fontSize)(
+      "color", static_cast<int64_t>(colorInt(st.math.color)))(
+      "backgroundColor", static_cast<int64_t>(colorInt(st.math.backgroundColor)))(
+      "padding", st.math.padding)(
+      "marginTop", st.math.marginTop)(
+      "marginBottom", st.math.marginBottom)(
+      "textAlign", st.math.textAlign);
+
+  out["inlineMath"] = folly::dynamic::object(
+      "color", static_cast<int64_t>(colorInt(st.inlineMath.color)));
 
   out["thematicBreak"] = folly::dynamic::object(
       "color", static_cast<int64_t>(colorInt(st.thematicBreak.color)))(
@@ -691,6 +630,8 @@ SharedSnapshot encodeSnapshot(
   key.push_back('\0');
   key.append(props.writingDirection);
   key.push_back('\0');
+  key.append(props.desktop);
+  key.push_back('\0');
   key.append(styleJson);
 
   const SnapshotKey digest = digestOf(key);
@@ -725,49 +666,22 @@ SharedSnapshot encodeSnapshot(
                                props.linkRecognition.text.pattern,
                                props.linkRecognition.text.caseInsensitive,
                                props.linkRecognition.text.dotAll)
-                         : std::nullopt;
+                         : nullptr;
     auto codeRegex = codeActive
                          ? compileJsRegex(
                                props.linkRecognition.inlineCode.pattern,
                                props.linkRecognition.inlineCode.caseInsensitive,
                                props.linkRecognition.inlineCode.dotAll)
-                         : std::nullopt;
+                         : nullptr;
     if (textRegex || codeRegex) {
       Markdown::TextLinkMatchers matchers;
       if (textRegex) {
         matchers.text = [&textRegex](const std::vector<std::string_view>& runs) {
-          std::vector<std::vector<Markdown::TextRange>> out;
-          out.reserve(runs.size());
-          std::wstring wide;
-          std::vector<size_t> utf16Map;
-          for (std::string_view run : runs) {
-            std::vector<Markdown::TextRange> matches;
-            if (!run.empty()) {
-              utf8ToWideWithUtf16Offsets(run, wide, utf16Map);
-              try {
-                boost::wsregex_iterator it(wide.begin(), wide.end(), *textRegex);
-                boost::wsregex_iterator end;
-                size_t lastEnd = 0;
-                for (; it != end; ++it) {
-                  if ((*it).length() <= 0) {
-                    continue;
-                  }
-                  size_t ws = static_cast<size_t>((*it).position());
-                  size_t we = ws + static_cast<size_t>((*it).length());
-                  if (ws >= utf16Map.size() || we >= utf16Map.size()) {
-                    continue;
-                  }
-                  size_t u16Start = utf16Map[ws];
-                  size_t u16End = utf16Map[we];
-                  if (u16Start >= lastEnd && u16End > u16Start) {
-                    matches.push_back({u16Start, u16End});
-                    lastEnd = u16End;
-                  }
-                }
-              } catch (...) {
-              }
+          std::vector<std::vector<Markdown::TextRange>> out(runs.size());
+          for (size_t idx = 0; idx < runs.size(); idx++) {
+            for (const auto& [start, end] : textRegex->findAll(runs[idx])) {
+              out[idx].push_back({start, end});
             }
-            out.push_back(std::move(matches));
           }
           return out;
         };
@@ -775,20 +689,8 @@ SharedSnapshot encodeSnapshot(
       if (codeRegex) {
         matchers.inlineCode = [&codeRegex](const std::vector<std::string_view>& spans) {
           std::vector<uint8_t> out(spans.size(), 0);
-          std::wstring wide;
-          std::vector<size_t> utf16Map;
           for (size_t idx = 0; idx < spans.size(); idx++) {
-            if (spans[idx].empty()) {
-              continue;
-            }
-            utf8ToWideWithUtf16Offsets(spans[idx], wide, utf16Map);
-            try {
-              boost::wsmatch m;
-              if (boost::regex_search(wide, m, *codeRegex) && m.length() > 0) {
-                out[idx] = 1;
-              }
-            } catch (...) {
-            }
+            out[idx] = !spans[idx].empty() && codeRegex->matches(spans[idx]);
           }
           return out;
         };
@@ -797,7 +699,7 @@ SharedSnapshot encodeSnapshot(
     }
   }
 
-  std::vector<std::optional<boost::wregex>> variantRegexes;
+  std::vector<std::shared_ptr<const JsRegex>> variantRegexes;
   variantRegexes.reserve(props.markdownStyle.linkVariants.size());
   for (const auto& entry : props.markdownStyle.linkVariants) {
     variantRegexes.push_back(compileJsRegex(entry.pattern, false, false));
@@ -805,7 +707,11 @@ SharedSnapshot encodeSnapshot(
 
   folly::dynamic snapshot = folly::dynamic::object();
   if (ast) {
-    snapshot["ast"] = astToDynamic(*ast, variantRegexes, nullptr);
+    HighlightMap code;
+    // An app that sends tokens has highlighted every block already.
+    const bool isHighlighted = props.desktop.find("\"codeTokens\":") != std::string::npos;
+    collectCode(*ast, !isHighlighted, code);
+    snapshot["ast"] = astToDynamic(*ast, variantRegexes, code);
   } else {
     snapshot["ast"] = folly::dynamic::object("type", "Document");
   }
@@ -825,8 +731,15 @@ SharedSnapshot encodeSnapshot(
   uint64_t contentHash = digest.low >> 1;
   snapshot["contentHash"] = static_cast<int64_t>(contentHash);
 
+  std::string json = folly::toJson(snapshot);
+  if (!props.desktop.empty()) {
+    // Already JSON, and the code tokens in it can be longer than the message.
+    json.pop_back();
+    json.append(",\"desktop\":").append(props.desktop).push_back('}');
+  }
+
   auto encoded = std::make_shared<const EncodedSnapshot>(
-      EncodedSnapshot{folly::toJson(snapshot), contentHash});
+      EncodedSnapshot{std::move(json), contentHash});
   contentCache().put(digest, encoded, encoded->json.capacity());
   return encoded;
 }
@@ -850,7 +763,8 @@ SharedSnapshot snapshotFor(const std::shared_ptr<const PropsT>& props) {
 template <typename PropsT>
 facebook::react::Size measureMarkdownImpl(
     const std::shared_ptr<const PropsT>& props,
-    const facebook::react::LayoutConstraints& layoutConstraints) {
+    const facebook::react::LayoutConstraints& layoutConstraints,
+    facebook::react::SurfaceId surfaceId) {
   auto fn = gMeasureFn.load(std::memory_order_acquire);
   if (!fn) {
     return layoutConstraints.clamp({0.0f, 0.0f});
@@ -866,7 +780,15 @@ facebook::react::Size measureMarkdownImpl(
       : std::numeric_limits<float>::infinity();
   float outW = 0.0f;
   float outH = 0.0f;
-  fn(snapshot->json.c_str(), snapshot->contentHash, minW, minH, maxW, maxH, &outW, &outH);
+  fn(snapshot->json.c_str(),
+     snapshot->contentHash,
+     surfaceId,
+     minW,
+     minH,
+     maxW,
+     maxH,
+     &outW,
+     &outH);
   return layoutConstraints.clamp({outW, outH});
 }
 
@@ -893,6 +815,7 @@ extern "C" int rn_gpui_markdown_bench_stages(
   Markdown::Md4cFlags mdFlags;
   mdFlags.admonitions = is_gfm;
   mdFlags.hardSoftBreaks = true;
+  mdFlags.latexMath = true;
 
   auto t0 = clock::now();
   Markdown::MD4CParser parser;
@@ -901,14 +824,14 @@ extern "C" int rn_gpui_markdown_bench_stages(
 
   HighlightMap highlights;
   if (ast) {
-    collectCodeHighlights(*ast, highlights);
+    collectCode(*ast, true, highlights);
   }
   auto t2 = clock::now();
 
   folly::dynamic styleDyn = folly::parseJson(style_json);
-  std::vector<std::optional<boost::wregex>> noVariants;
+  std::vector<std::shared_ptr<const JsRegex>> noVariants;
   folly::dynamic snapshot = folly::dynamic::object();
-  snapshot["ast"] = ast ? astToDynamic(*ast, noVariants, &highlights)
+  snapshot["ast"] = ast ? astToDynamic(*ast, noVariants, highlights)
                         : folly::dynamic::object("type", "Document");
   snapshot["style"] = std::move(styleDyn);
   snapshot["isGFM"] = is_gfm;
@@ -963,14 +886,16 @@ std::string serializePropsJson(
 
 facebook::react::Size measureMarkdown(
     const std::shared_ptr<const facebook::react::EnrichedMarkdownProps>& props,
-    const facebook::react::LayoutConstraints& layoutConstraints) {
-  return measureMarkdownImpl(props, layoutConstraints);
+    const facebook::react::LayoutConstraints& layoutConstraints,
+    facebook::react::SurfaceId surfaceId) {
+  return measureMarkdownImpl(props, layoutConstraints, surfaceId);
 }
 
 facebook::react::Size measureMarkdown(
     const std::shared_ptr<const facebook::react::EnrichedMarkdownTextProps>& props,
-    const facebook::react::LayoutConstraints& layoutConstraints) {
-  return measureMarkdownImpl(props, layoutConstraints);
+    const facebook::react::LayoutConstraints& layoutConstraints,
+    facebook::react::SurfaceId surfaceId) {
+  return measureMarkdownImpl(props, layoutConstraints, surfaceId);
 }
 
 } // namespace rngpui::markdown

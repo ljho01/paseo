@@ -3,6 +3,8 @@ import type { WorkspaceLayout } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import {
   createWorkspaceTabDragSession,
+  findTabDropTarget,
+  findTabKeyTarget,
   type WorkspaceTabDragContextInput,
   type WorkspaceTabDropRects,
 } from "./workspace-tab-drag-session";
@@ -64,6 +66,62 @@ const rightPane = { kind: "split-pane-drop", paneId: "right" };
 const IDLE = { activeDragTabId: null, dropPreview: null, tabDropPreview: null };
 const rightEdge = { activeRect: pointer(1190, 300), overRect: PANE_RECT };
 const middle = { activeRect: pointer(900, 300), overRect: PANE_RECT };
+
+describe("findTabDropTarget", () => {
+  const strip = (left: number) => ({ left, top: 0, width: 100, height: 30 });
+  const targets = [
+    { data: rightPane, rect: { left: 0, top: 0, width: 600, height: 400 } },
+    { data: { ...tabA, tabId: "a" }, rect: strip(0) },
+    { data: { ...tabA, tabId: "b" }, rect: strip(100) },
+  ];
+  const find = (x: number, y: number, dragged = pointer(x, y)) =>
+    findTabDropTarget(targets, { x, y }, dragged)?.data;
+
+  it("prefers the tab under the pointer to the pane around it", () => {
+    expect(find(150, 10)).toEqual({ ...tabA, tabId: "b" });
+    expect(find(150, 200)).toEqual(rightPane);
+  });
+
+  it("falls back to the target closest to the dragged tab", () => {
+    expect(find(700, 10, strip(120))).toEqual({ ...tabA, tabId: "b" });
+    expect(findTabDropTarget([], { x: 0, y: 0 }, strip(0))).toBeNull();
+  });
+});
+
+describe("findTabKeyTarget", () => {
+  const strip = (left: number, width: number) => ({ left, top: 0, width, height: 30 });
+  const targets = [
+    { data: rightPane, rect: { left: 0, top: 30, width: 600, height: 400 } },
+    { data: tabA, rect: strip(0, 100) },
+    { data: { ...tabA, tabId: "b" }, rect: strip(100, 60) },
+    { data: { ...tabA, tabId: "c" }, rect: strip(160, 80) },
+  ];
+  const [, a, b, c] = targets;
+
+  it("steps along the tabs and stays at the last one", () => {
+    const from = (left: number, over: (typeof targets)[number]) => ({
+      dragged: strip(left, 100),
+      over,
+    });
+    expect(findTabKeyTarget(targets, "ArrowRight", from(0, a))).toBe(b);
+    expect(findTabKeyTarget(targets, "ArrowRight", from(100, b))).toBe(c);
+    expect(findTabKeyTarget(targets, "ArrowRight", from(160, c))).toBeNull();
+    expect(findTabKeyTarget(targets, "ArrowLeft", from(160, c))).toBe(b);
+  });
+
+  it("skips the target the tab is over already when there is another", () => {
+    expect(findTabKeyTarget(targets, "ArrowRight", { dragged: strip(90, 100), over: b })).toBe(c);
+    expect(findTabKeyTarget(targets, "ArrowRight", { dragged: strip(150, 100), over: c })).toBe(c);
+  });
+
+  it("goes down to the pane and back up to the tabs", () => {
+    expect(findTabKeyTarget(targets, "ArrowDown", { dragged: strip(0, 100), over: a })?.data).toBe(
+      rightPane,
+    );
+    const inPane = { dragged: { left: 0, top: 30, width: 100, height: 30 }, over: null };
+    expect(findTabKeyTarget(targets, "ArrowUp", inPane)).toBe(a);
+  });
+});
 
 describe("dragging a workspace tab", () => {
   it("splits the pane when the tab is dropped near its edge", () => {

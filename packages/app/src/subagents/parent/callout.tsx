@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import CornerUpLeft from "lucide-react-native/icons/corner-up-left";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { CHAT_COLUMN_RAIL_DATASET } from "@/chat-rail";
+import { CHAT_COLUMN_RAIL_DATASET, useChatColumnRailStyle } from "@/chat-rail";
 import { StatusIcon } from "@/components/status-icon";
 import { Button } from "@/components/ui/button";
 import { FOOTER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
@@ -37,9 +37,10 @@ export function ParentAgentCallout({
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
   const parent = useParentAgent(serverId, parentAgentId);
+  const chatColumnRailStyle = useChatColumnRailStyle();
 
   return (
-    <View style={styles.rail} dataSet={CHAT_COLUMN_RAIL_DATASET}>
+    <View style={[styles.rail, chatColumnRailStyle]} dataSet={CHAT_COLUMN_RAIL_DATASET}>
       <View
         style={[styles.callout, isCompact ? styles.calloutCompact : styles.calloutWide]}
         testID="parent-agent-callout"

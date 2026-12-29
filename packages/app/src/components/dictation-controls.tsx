@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { VolumeMeter } from "./volume-meter";
 import { FOOTER_HEIGHT } from "@/constants/layout";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { awaitsDictationDecision, type DictationStatus } from "@/hooks/use-dictation";
 import type { DictationEmptyReason } from "@/dictation/result";
 
@@ -404,7 +405,9 @@ const overlayStyles = StyleSheet.create((theme) => ({
     flex: 1,
     flexDirection: "column",
     alignItems: "center",
-    justifyContent: "center",
+    // The container centres this column as tall as its content. Yoga makes a centred column that
+    // does not fit too short, which moves the meter up.
+    justifyContent: usesDesktopPresentation ? "flex-start" : "center",
     gap: theme.spacing[2],
   },
   meterRow: {

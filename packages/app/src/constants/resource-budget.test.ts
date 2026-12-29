@@ -18,16 +18,16 @@ describe("resource budget per target", () => {
     });
   });
 
-  it("caps retained workspaces at 3 on GPUI while keeping desktop source-file budgets", () => {
+  it("keeps as many workspaces and chats on GPUI as in Electron", () => {
     expect({
       workspaceDeckRetentionLimit: gpuiBudget.workspaceDeckRetentionLimit,
       mountedTabsPerPane: gpuiBudget.mountedTabsPerPane,
       hiddenTimelineRetentionLimit: gpuiBudget.hiddenTimelineRetentionLimit,
       sourceFileBudgets: gpuiBudget.sourceFileBudgets,
     }).toEqual({
-      workspaceDeckRetentionLimit: 3,
+      workspaceDeckRetentionLimit: 10,
       mountedTabsPerPane: 3,
-      hiddenTimelineRetentionLimit: 6,
+      hiddenTimelineRetentionLimit: 8,
       sourceFileBudgets: { highlighted: 10 * 1024 * 1024, plain: 50 * 1024 * 1024 },
     });
     expect("resolveResourceBudgets" in gpuiBudget).toBe(false);

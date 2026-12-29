@@ -39,6 +39,7 @@ export function useOverlayFlatListScrollbar<ItemT>(
 
   return {
     enabled: options.enabled,
+    persistent: false,
     onContentSizeChange,
     onLayout,
     onScroll,

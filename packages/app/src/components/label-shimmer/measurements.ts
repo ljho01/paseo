@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
-import { isNative, isWeb } from "@/constants/platform";
+import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import type { LabelMeasurements, LabelRowSize, LabelSpan } from "./sweep";
 
 type LayoutHandler = (event: LayoutChangeEvent) => void;
@@ -26,8 +27,8 @@ function isSameSpan(previous: LabelSpan, x: number, width: number): boolean {
 }
 
 /**
- * Measures a label row for its shimmer. The web highlight follows the two pieces of text; the
- * native one crosses the whole row.
+ * Measures a label row for its shimmer. The desktop highlight follows the two pieces of text; the
+ * phone one crosses the whole row.
  */
 export function useLabelMeasurements(shimmering: boolean): LabelMeasuring {
   const [rowSize, setRowSize] = useState(UNMEASURED_ROW_SIZE);
@@ -61,7 +62,7 @@ export function useLabelMeasurements(shimmering: boolean): LabelMeasuring {
     onRowLayout: isNative && shimmering ? handleRowLayout : undefined,
     // React Native Web only observes a node when onLayout exists at mount. Measure while idle too,
     // so a retained row has its dimensions when it starts shimmering.
-    onLabelLayout: isWeb ? handleLabelLayout : undefined,
-    onSecondaryLayout: isWeb ? handleSecondaryLayout : undefined,
+    onLabelLayout: usesDesktopPresentation ? handleLabelLayout : undefined,
+    onSecondaryLayout: usesDesktopPresentation ? handleSecondaryLayout : undefined,
   };
 }

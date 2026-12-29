@@ -11,6 +11,8 @@ export {
 export { getFocusedEditor } from "./focus-scope";
 export { hasFocusedTextInput, registerFocusedTextInput } from "./internal/focused-text-input";
 export { useKeyboardFocusSurface } from "./internal/use-focus-surface";
+export { useKeyboardFocusSurfaceWithin } from "./internal/use-focus-surface-within";
+export { useClaimedInputKeys } from "./internal/claimed-input-keys";
 export { KeyboardRoot } from "./internal/keyboard-root";
 export {
   subscribeHardwareKeyboard,

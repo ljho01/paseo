@@ -1,6 +1,8 @@
 import { ActionScope } from "@/actions";
 import { hasSoftwareKeyboard, useOverlayRegistration, type KeyboardInputEvent } from "@/keyboard";
 import { useSettledKeyboardHeight } from "@/keyboard/shift";
+import { isPressableFocused } from "@/keyboard/native-focus";
+import { backdropFocusProps } from "@/components/ui/backdrop-focus";
 import { Modal } from "@/components/ui/modal";
 import {
   createContext,
@@ -25,6 +27,7 @@ import {
   Platform,
   StatusBar,
   useWindowDimensions,
+  type AccessibilityRole,
   type LayoutChangeEvent,
   type PressableStateCallbackType,
   type StyleProp,
@@ -36,7 +39,10 @@ import { useTranslation } from "react-i18next";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { useRetainedPanelActive } from "@/components/retained-panel";
+import {
+  useRetainedPanelActive,
+  useRetainedPanelActiveWhileOpen,
+} from "@/components/retained-panel";
 import { BottomSheetScrollView, type BottomSheetBackgroundProps } from "@gorhom/bottom-sheet";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import Check from "lucide-react-native/icons/check";
@@ -59,6 +65,7 @@ import {
 } from "./combobox-options";
 import type { ComboboxOptionModel } from "./combobox-options";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import {
   IsolatedBottomSheetModal,
   SheetVisibleFrame,
@@ -83,6 +90,13 @@ import { buildDesktopFrameStyle } from "./combobox-frame-style";
 export { buildDesktopFrameStyle } from "./combobox-frame-style";
 
 const IS_WEB = isWeb;
+/** GPUI has this role, which React Native does not list and Android throws on. */
+const LISTBOX_ROLE =
+  usesDesktopPresentation && !isWeb ? ("listbox" as AccessibilityRole) : undefined;
+// A popup is as wide as its content. CSS counts what a flexible child holds, Yoga only its basis.
+const SIZES_POPUP_BY_BASIS = usesDesktopPresentation && !isWeb;
+// The room for 20 characters that a browser gives an input without a width, for a font size of 1.
+const INPUT_WIDTH = 156 / 14;
 const TRAILING_ACTION_DATASET = { comboboxTrailingAction: true };
 const FOOTER_DATASET = { comboboxFooter: true };
 const FOCUSED_COMBOBOX_ACTION_SELECTOR =
@@ -622,7 +636,7 @@ interface DesktopPositionResult {
 function shouldUseMeasuredTopStart(input: DesktopPositionInput): boolean {
   return (
     !input.isDesktopAboveSearch &&
-    IS_WEB &&
+    usesDesktopPresentation &&
     !input.isMobile &&
     input.desktopPlacement === "top-start" &&
     input.referenceTop !== null &&
@@ -803,7 +817,7 @@ function useActiveIndexSync(
 ) {
   useEffect(() => {
     if (!isOpen) return;
-    if (!IS_WEB && isMobile) return;
+    if (!usesDesktopPresentation && isMobile) return;
     setActiveIndex(
       remoteSearchPending
         ? -1
@@ -1034,7 +1048,7 @@ function resolveIsDesktopAboveSearch(
   isMobile: boolean,
   effectiveOptionsPosition: "below-search" | "above-search",
 ): boolean {
-  return !isMobile && isWeb && effectiveOptionsPosition === "above-search";
+  return !isMobile && usesDesktopPresentation && effectiveOptionsPosition === "above-search";
 }
 
 function maybePinDesktopOptionsToBottom(
@@ -1071,8 +1085,8 @@ function buildFloatingMiddleware(input: FloatingMiddlewareInput) {
     bottom: collisionPadding + keyboardHeight,
   };
   return [
-    floatingOffset(isWeb ? 5 : 4),
-    ...(isWeb ? [] : [flip({ padding })]),
+    floatingOffset(usesDesktopPresentation ? 5 : 4),
+    ...(usesDesktopPresentation ? [] : [flip({ padding })]),
     ...(isDesktopAboveSearch ? [] : [shift({ padding })]),
     floatingSize({
       padding,
@@ -1105,7 +1119,10 @@ function dispatchDesktopKey(
   if (key === "Enter") {
     // Consume the shortcut but keep the browser's default button activation when the user moved
     // keyboard focus onto a trailing action or footer button inside the combobox.
-    if (isWeb && document.activeElement?.matches(FOCUSED_COMBOBOX_ACTION_SELECTOR)) {
+    if (
+      isPressableFocused() ||
+      (isWeb && document.activeElement?.matches(FOCUSED_COMBOBOX_ACTION_SELECTOR))
+    ) {
       return true;
     }
     if (input.orderedVisibleOptions.length === 0) return false;
@@ -1384,7 +1401,7 @@ function DesktopComboboxOptionsBody(props: {
       onSelect={props.handleSelect}
       renderOption={props.renderOption}
       optionIdPrefix={props.optionIdPrefix}
-      rowTabIndex={IS_WEB ? -1 : undefined}
+      rowTabIndex={usesDesktopPresentation ? -1 : undefined}
     />
   );
   let renderedList: ReactNode = list;
@@ -1398,10 +1415,23 @@ function DesktopComboboxOptionsBody(props: {
       },
       list,
     );
+  } else if (usesDesktopPresentation && props.isSearchOwned) {
+    renderedList = (
+      <View
+        collapsable={false}
+        accessibilityRole={LISTBOX_ROLE}
+        style={
+          SIZES_POPUP_BY_BASIS && !props.orderedVisibleOptions.length ? styles.emptyList : undefined
+        }
+        aria-label={props.header?.title ?? props.searchPlaceholder}
+      >
+        {list}
+      </View>
+    );
   }
   const resolvedHeader = useMemo(() => {
     if (!props.header) return undefined;
-    if (!IS_WEB || !props.hasHeaderSearch || !props.header.search) {
+    if (!usesDesktopPresentation || !props.hasHeaderSearch || !props.header.search) {
       return props.header;
     }
     return {
@@ -1410,7 +1440,7 @@ function DesktopComboboxOptionsBody(props: {
         ...props.header.search,
         role: "combobox" as const,
         ariaExpanded: true,
-        ariaControls: props.listboxId,
+        ariaControls: IS_WEB ? props.listboxId : undefined,
         ariaActiveDescendant: props.activeOptionId,
       },
     };
@@ -1430,8 +1460,8 @@ function DesktopComboboxOptionsBody(props: {
           onSubmitEditing={props.handleSubmitSearch}
           autoFocus
           useBottomSheetInput={false}
-          role={IS_WEB ? "combobox" : undefined}
-          ariaExpanded={IS_WEB ? true : undefined}
+          role={usesDesktopPresentation ? "combobox" : undefined}
+          ariaExpanded={usesDesktopPresentation ? true : undefined}
           ariaControls={IS_WEB ? props.listboxId : undefined}
           ariaActiveDescendant={props.activeOptionId}
         />
@@ -1463,6 +1493,20 @@ function DesktopComboboxOptionsBody(props: {
   );
 }
 
+/** Without a search field the popover itself is the listbox, and holds focus. */
+function isContainerListbox(input: {
+  hasChildren: boolean;
+  searchable: boolean;
+  header: SheetHeader | undefined;
+}): boolean {
+  return !input.hasChildren && !(input.header ? input.header.search : input.searchable);
+}
+
+// Web finds the listbox by its role.
+function resolveInitialFocus(input: Parameters<typeof isContainerListbox>[0]) {
+  return !isWeb && isContainerListbox(input) ? "container" : undefined;
+}
+
 function resolveDesktopComboboxAria(
   input: {
     hasChildren: boolean;
@@ -1477,7 +1521,7 @@ function resolveDesktopComboboxAria(
   const hasBuiltInSearch = !input.hasChildren && input.searchable && !input.header;
   const hasHeaderSearch = !input.hasChildren && Boolean(input.header?.search);
   const isSearchOwned = hasBuiltInSearch || hasHeaderSearch;
-  const containerIsListbox = !input.hasChildren && !isSearchOwned;
+  const containerIsListbox = isContainerListbox(input);
   const hasValidOption =
     !input.hasChildren && input.activeIndex >= 0 && input.activeIndex < input.optionCount;
   const activeOptionId = hasValidOption
@@ -1547,7 +1591,11 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement | null {
           isWeb ? { zIndex: props.overlayLayer } : null,
         ]}
       >
-        <Pressable style={styles.desktopBackdrop} onPress={props.handleClose} />
+        <Pressable
+          {...backdropFocusProps}
+          style={styles.desktopBackdrop}
+          onPress={props.handleClose}
+        />
         <FloatingSurface
           testID="combobox-desktop-container"
           entering={props.shouldUseDesktopFade ? FadeIn.duration(100) : undefined}
@@ -1557,6 +1605,7 @@ function DesktopComboboxBody(props: DesktopBodyProps): ReactElement | null {
           ref={setFloatingRef}
           collapsable={false}
           role={containerIsListbox ? undefined : "dialog"}
+          accessibilityRole={containerIsListbox ? LISTBOX_ROLE : undefined}
           aria-modal={containerIsListbox ? undefined : true}
           aria-activedescendant={containerActiveDescendant}
           tabIndex={-1}
@@ -1675,7 +1724,6 @@ export function Combobox({
   const resolvedEmptyText = emptyText ?? t("common.empty.noOptionsMatchSearch");
   const resolvedTitle = title ?? t("common.actions.select");
   const isMobile = useIsCompactFormFactor();
-  const active = useRetainedPanelActive();
   const floatingLayer = useOverlayLayer("floating");
   const titleColor = theme.colors.foreground;
   const effectiveOptionsPosition = resolveEffectiveOptionsPosition(isMobile, optionsPosition);
@@ -1697,6 +1745,7 @@ export function Combobox({
 
   const [internalOpen, setInternalOpen] = useState(false);
   const { isControlled, isOpen } = resolveControlledOpen(open, internalOpen);
+  const active = useRetainedPanelActiveWhileOpen(isOpen);
 
   const setOpen = useCallback(
     (nextOpen: boolean) => applySetOpen(isControlled, setInternalOpen, onOpenChange, nextOpen),
@@ -1737,7 +1786,7 @@ export function Combobox({
   );
 
   const { refs, floatingStyles, update } = useFloating({
-    placement: isWeb ? desktopPlacement : "bottom-start",
+    placement: usesDesktopPresentation ? desktopPlacement : "bottom-start",
     middleware,
     sameScrollView: false,
     elements: {
@@ -1990,6 +2039,7 @@ export function Combobox({
     keys: overlayKeys,
     onKeyDown: handleOverlayKeyDown,
     restoreFocusRef,
+    initialFocus: resolveInitialFocus({ hasChildren, searchable, header }),
   });
 
   const effectiveSearchPlaceholder = searchPlaceholder ?? resolvedPlaceholder;
@@ -2090,7 +2140,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface1,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
-    ...(IS_WEB ? {} : { marginHorizontal: theme.spacing[1] }),
+    ...(usesDesktopPresentation ? {} : { marginHorizontal: theme.spacing[1] }),
   },
   toolbar: {
     flexDirection: "row",
@@ -2102,10 +2152,11 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[2],
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
-    ...(IS_WEB ? {} : { marginHorizontal: theme.spacing[1] }),
+    ...(usesDesktopPresentation ? {} : { marginHorizontal: theme.spacing[1] }),
   },
   searchInput: {
     flex: 1,
+    ...(SIZES_POPUP_BY_BASIS && { flexBasis: Math.round(INPUT_WIDTH * theme.fontSize.base) }),
     paddingVertical: theme.spacing[3],
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
@@ -2120,7 +2171,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
     paddingVertical: theme.spacing[2],
     borderRadius: 0,
-    ...(IS_WEB
+    ...(usesDesktopPresentation
       ? {}
       : {
           marginHorizontal: theme.spacing[1],
@@ -2177,7 +2228,7 @@ const styles = StyleSheet.create((theme) => ({
     marginLeft: "auto",
   },
   comboboxItemContent: {
-    flex: 1,
+    ...(SIZES_POPUP_BY_BASIS ? { flexGrow: 1 } : { flex: 1 }),
     flexShrink: 1,
   },
   comboboxItemContentInline: {
@@ -2215,6 +2266,11 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[2],
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.base,
+  },
+  // On the web the text is inline in the listbox, which leaves its vertical padding out.
+  emptyList: {
+    marginTop: 2 - theme.spacing[2],
+    marginBottom: -theme.spacing[2],
   },
   footer: {
     borderTopWidth: 1,

@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
-import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 
-/** The native viewport reserves top clearance under the overlay; web stays in flow. */
-export const supportsStreamTopOverlay = isNative;
+/** The phone viewport reserves top clearance under the overlay; desktop stays in flow. */
+export const supportsStreamTopOverlay = !usesDesktopPresentation;
 
 const StreamTopOverlayContext = createContext(0);
 

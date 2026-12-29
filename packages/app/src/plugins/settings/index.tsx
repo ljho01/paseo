@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { router } from "expo-router";
 import type { PluginHostProps } from "@getpaseo/plugin/client";
@@ -14,6 +14,7 @@ import { PluginIconView } from "../icons";
 import { useInstalledPlugin } from "../registry";
 import type { InstalledPlugin } from "../types";
 import { PluginInstallationProvider } from "../installation-provider";
+import { resolvePluginPlatform } from "../platform";
 import { SurfaceErrorBoundary } from "../surface-error-boundary";
 import { toPluginTheme } from "../theme";
 
@@ -111,10 +112,9 @@ function SettingsContent({
     }),
     [hosts, serverId],
   );
-  const platform = Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web";
   const layout = useMemo<PluginHostProps["layout"]>(
-    () => ({ compact, platform }),
-    [compact, platform],
+    () => ({ compact, platform: resolvePluginPlatform() }),
+    [compact],
   );
   // COMPAT(pluginSettings): added in v0.8, remove after 2027-03-05.
   if (!plugin || !screen) {

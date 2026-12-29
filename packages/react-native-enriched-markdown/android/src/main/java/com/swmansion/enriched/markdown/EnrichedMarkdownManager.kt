@@ -330,6 +330,14 @@ class EnrichedMarkdownManager internal constructor(
     // No-op for GFM — see setNumberOfLines.
   }
 
+  @ReactProp(name = "desktop")
+  override fun setDesktop(
+    view: EnrichedMarkdown?,
+    value: String?,
+  ) {
+    // Options of the GPUI desktop renderer.
+  }
+
   @ReactProp(name = "linkContextMenuItems")
   override fun setLinkContextMenuItems(
     view: EnrichedMarkdown?,

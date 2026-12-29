@@ -7,8 +7,11 @@ use std::ptr;
 
 use crate::error::{check, expect, present, Error};
 use crate::ffi;
-use crate::selectors::{CellData, CellsData, FrameData, RowData, RowOption};
+use crate::selectors::{
+    CellData, CellsData, FrameData, GridRowData, RowData, RowOption, TerminalData,
+};
 use crate::terminal::Rgb;
+use crate::tiles::{TiledPicture, Tiles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dirty {
@@ -80,6 +83,19 @@ pub enum CellWidth {
     SpacerHead,
 }
 
+impl CellWidth {
+    pub(crate) fn of(cell: ffi::GhosttyCell) -> CellWidth {
+        let mut wide: ffi::GhosttyCellWide = 0;
+        read_cell(cell, CellData::WIDE, &mut wide);
+        match wide {
+            ffi::GHOSTTY_CELL_WIDE_WIDE => CellWidth::Wide,
+            ffi::GHOSTTY_CELL_WIDE_SPACER_TAIL => CellWidth::SpacerTail,
+            ffi::GHOSTTY_CELL_WIDE_SPACER_HEAD => CellWidth::SpacerHead,
+            _ => CellWidth::Narrow,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Underline {
     #[default]
@@ -112,6 +128,7 @@ pub(crate) struct RenderState {
     raw: ffi::GhosttyRenderState,
     rows: ffi::GhosttyRenderStateRowIterator,
     cells: ffi::GhosttyRenderStateRowCells,
+    pub(crate) images: ffi::GhosttyRenderStateImageIterator,
     colors: Colors,
 }
 
@@ -121,6 +138,7 @@ impl RenderState {
             raw: ptr::null_mut(),
             rows: ptr::null_mut(),
             cells: ptr::null_mut(),
+            images: ptr::null_mut(),
             colors: Colors {
                 foreground: Rgb::default(),
                 background: Rgb::default(),
@@ -139,6 +157,10 @@ impl RenderState {
                 ptr::null(),
                 &mut state.cells,
             ))?;
+            check(ffi::ghostty_render_state_image_iterator_new(
+                ptr::null(),
+                &mut state.images,
+            ))?;
         }
         Ok(state)
     }
@@ -147,13 +169,9 @@ impl RenderState {
     ///
     /// `terminal` must be live, and always the same one: updating consumes its
     /// change tracking.
-    pub(crate) unsafe fn update(
-        &mut self,
-        terminal: ffi::GhosttyTerminal,
-    ) -> Result<Frame<'_>, Error> {
+    pub(crate) unsafe fn update(&mut self, terminal: ffi::GhosttyTerminal) -> Result<(), Error> {
         // SAFETY: the caller vouches for the terminal.
-        check(unsafe { ffi::ghostty_render_state_update(self.raw, terminal) })?;
-        Ok(self.captured())
+        check(unsafe { ffi::ghostty_render_state_update(self.raw, terminal) })
     }
 
     /// The handle, for capturing from a callback.
@@ -162,7 +180,16 @@ impl RenderState {
     }
 
     /// The frame of the last update.
-    pub(crate) fn captured(&mut self) -> Frame<'_> {
+    ///
+    /// # Safety
+    ///
+    /// `terminal` must be the one updated from, and stay as it is while the frame
+    /// lives.
+    pub(crate) unsafe fn captured<'a>(
+        &'a mut self,
+        terminal: ffi::GhosttyTerminal,
+        tiles: &'a Tiles,
+    ) -> Frame<'a> {
         let mut colors = ffi::GhosttyRenderStateColors {
             size: std::mem::size_of::<ffi::GhosttyRenderStateColors>(),
             ..Default::default()
@@ -174,10 +201,14 @@ impl RenderState {
             cursor: colors.cursor_has_value.then(|| colors.cursor.into()),
             palette: colors.palette.map(Rgb::from),
         };
-        Frame { state: self }
+        Frame {
+            state: self,
+            terminal,
+            tiles,
+        }
     }
 
-    fn read<T>(&self, data: FrameData<T>, out: &mut T) {
+    pub(crate) fn read<T>(&self, data: FrameData<T>, out: &mut T) {
         let out = ptr::from_mut(out).cast();
         // SAFETY: the selector fixes `T`.
         expect(unsafe { ffi::ghostty_render_state_get(self.raw, data.raw(), out) });
@@ -188,6 +219,7 @@ impl Drop for RenderState {
     fn drop(&mut self) {
         // SAFETY: the handles are owned here; freeing NULL is a no-op.
         unsafe {
+            ffi::ghostty_render_state_image_iterator_free(self.images);
             ffi::ghostty_render_state_row_cells_free(self.cells);
             ffi::ghostty_render_state_row_iterator_free(self.rows);
             ffi::ghostty_render_state_free(self.raw);
@@ -197,9 +229,35 @@ impl Drop for RenderState {
 
 pub struct Frame<'a> {
     state: &'a mut RenderState,
+    terminal: ffi::GhosttyTerminal,
+    tiles: &'a Tiles,
 }
 
 impl Frame<'_> {
+    pub(crate) fn state(&self) -> &RenderState {
+        self.state
+    }
+
+    /// Where the terminal keeps its images, or `None` where it keeps none.
+    pub(crate) fn graphics(&self) -> Option<ffi::GhosttyKittyGraphics> {
+        let mut graphics: ffi::GhosttyKittyGraphics = ptr::null_mut();
+        let data = TerminalData::KITTY_GRAPHICS.raw();
+        let out = ptr::from_mut(&mut graphics).cast();
+        // SAFETY: the terminal is live, and the selector fixes the type.
+        let found = present(unsafe { ffi::ghostty_terminal_get(self.terminal, data, out) });
+        found
+            .then_some(graphics)
+            .filter(|graphics| !graphics.is_null())
+    }
+
+    /// The picture that a [`Tile`] is part of, or `None` if it had to make room
+    /// for others.
+    ///
+    /// [`Tile`]: crate::Tile
+    pub fn tiled_picture(&self, number: u32) -> Option<&TiledPicture> {
+        self.tiles.picture(number)
+    }
+
     pub fn dirty(&self) -> Dirty {
         let mut dirty: ffi::GhosttyRenderStateDirty = 0;
         self.state.read(FrameData::DIRTY, &mut dirty);
@@ -322,6 +380,18 @@ impl Row<'_> {
             .then_some((selection.start_x, selection.end_x))
     }
 
+    /// Whether any of its cells is part of a hyperlink. It may say so when none
+    /// is any more. See [`Cell::is_hyperlink`].
+    pub fn may_have_hyperlinks(&self) -> bool {
+        let mut row: ffi::GhosttyRow = 0;
+        self.read(RowData::RAW, &mut row);
+        let mut linked = false;
+        let out = ptr::from_mut(&mut linked).cast();
+        // SAFETY: the selector fixes the type.
+        expect(unsafe { ffi::ghostty_row_get(row, GridRowData::HAS_HYPERLINK.raw(), out) });
+        linked
+    }
+
     /// The row's cells, left to right.
     pub fn cells(&mut self) -> Cells<'_> {
         let mut cells = self.state.cells;
@@ -411,22 +481,51 @@ impl Cell<'_> {
     }
 
     pub fn width(&self) -> CellWidth {
-        let mut cell: ffi::GhosttyCell = 0;
-        self.read(CellsData::RAW, &mut cell);
-        let mut wide: ffi::GhosttyCellWide = 0;
-        read_cell(cell, CellData::WIDE, &mut wide);
-        match wide {
-            ffi::GHOSTTY_CELL_WIDE_WIDE => CellWidth::Wide,
-            ffi::GHOSTTY_CELL_WIDE_SPACER_TAIL => CellWidth::SpacerTail,
-            ffi::GHOSTTY_CELL_WIDE_SPACER_HEAD => CellWidth::SpacerHead,
-            _ => CellWidth::Narrow,
-        }
+        CellWidth::of(self.raw())
     }
 
-    /// The text color, before bold, faint or inverse are applied.
+    /// Whether the cell is part of a hyperlink (OSC 8). [`Terminal::line`]
+    /// says where it leads.
+    ///
+    /// [`Terminal::line`]: crate::Terminal::line
+    pub fn is_hyperlink(&self) -> bool {
+        let mut linked = false;
+        read_cell(self.raw(), CellData::HAS_HYPERLINK, &mut linked);
+        linked
+    }
+
+    /// The text color, before faint or inverse are applied. Bold text in one of
+    /// the eight normal ANSI colors takes the bright one.
     pub fn foreground(&self) -> Rgb {
-        self.color(CellsData::FG_COLOR)
+        let color = self.color(CellsData::FG_COLOR);
+        self.bright_foreground()
+            .or(color)
             .unwrap_or(self.colors.foreground)
+    }
+
+    fn bright_foreground(&self) -> Option<Rgb> {
+        let mut styled = false;
+        self.read(CellsData::HAS_STYLING, &mut styled);
+        if !styled {
+            return None;
+        }
+        let mut style = ffi::GhosttyStyle::default();
+        self.read(CellsData::STYLE, &mut style);
+        let bold = style.flags & ffi::GHOSTTY_STYLE_FLAG_BOLD != 0;
+        let palette =
+            ffi::GhosttyStyleColorTag::from(style.fg_color.tag) == ffi::GHOSTTY_STYLE_COLOR_PALETTE;
+        if !bold || !palette {
+            return None;
+        }
+        // SAFETY: the tag says which union member the library wrote.
+        let index = unsafe { style.fg_color.value.palette };
+        (index < 8).then(|| self.colors.palette[usize::from(index) + 8])
+    }
+
+    fn raw(&self) -> ffi::GhosttyCell {
+        let mut cell: ffi::GhosttyCell = 0;
+        self.read(CellsData::RAW, &mut cell);
+        cell
     }
 
     /// `None` when the cell has the terminal's own background.
@@ -495,7 +594,7 @@ impl Cell<'_> {
     }
 }
 
-fn read_cell<T>(cell: ffi::GhosttyCell, data: CellData<T>, out: &mut T) {
+pub(crate) fn read_cell<T>(cell: ffi::GhosttyCell, data: CellData<T>, out: &mut T) {
     let out = ptr::from_mut(out).cast();
     // SAFETY: the selector fixes `T`.
     expect(unsafe { ffi::ghostty_cell_get(cell, data.raw(), out) });

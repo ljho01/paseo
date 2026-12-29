@@ -1,4 +1,3 @@
-import { Text, View } from "react-native";
 import {
   forwardRef,
   useCallback,
@@ -14,24 +13,19 @@ import {
   type LinkRendererProps,
   type MarkdownRenderers,
 } from "react-native-enriched-markdown";
-import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { buildInternalLinkRoute } from "@getpaseo/protocol/internal-link";
-import { classifyLink } from "@getpaseo/protocol/link-classification";
-import { isExternalHref, parseFileProtocolUrl } from "@/assistant-file-links/parse";
-import { useFileLink } from "@/assistant-file-links";
+import { withUnistyles } from "react-native-unistyles";
 import {
   MARKDOWN_COPY_LINK_TITLE_ATTRIBUTE,
   MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE,
 } from "@/assistant-selection-copy/markup";
-import { getIsElectron } from "@/constants/platform";
-import { useForgeShorthand } from "@/git/forge-shorthand";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import type { Theme } from "@/styles/theme";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useOpenLinkMenu } from "./link-menu";
 import { MermaidFence } from "./fence/mermaid";
-import { isRecognizedLink, markdownLinkSource } from "./source";
+import { LinkTooltipBody, useLinkDestination } from "./link-destination";
+import { isRecognizedLink } from "./source";
 import { PENDING_MARKDOWN_LINK } from "./streaming";
 import { MarkdownStreamingContext } from "./streaming-context";
 import { WebBlockquote } from "./quote-block.web";
@@ -72,134 +66,14 @@ function WebLink(props: LinkRendererProps) {
   return <InteractiveWebLink {...props} />;
 }
 
-function resolveWebAnchorHref(rawHref: string | undefined): string | undefined {
-  if (!rawHref) return undefined;
-  if (parseFileProtocolUrl(rawHref) || /^[A-Za-z]:[\\/]/.test(rawHref)) {
-    return rawHref;
-  }
-  const classified = classifyLink(rawHref);
-  if (classified.kind === "block") {
-    // Blocked schemes and unroutable paseo:// links become inert spans.
-    // Non-URL strings (reason === "invalid") stay intact for relative/workspace file paths.
-    return classified.reason === "invalid" ? rawHref : undefined;
-  }
-  if (classified.kind === "internal") {
-    // On plain browser Web, rewrite navigable paseo:// links to their in-app route so
-    // middle-click opens a new Paseo Web tab instead of launching Desktop. On Electron,
-    // keep paseo:// so setWindowOpenHandler routes it through the desktop opener.
-    return getIsElectron() ? rawHref : buildInternalLinkRoute(classified.target);
-  }
-  return rawHref;
-}
-
-function matchesLinkDestination(
-  text: string | null,
-  rawDestination: string | undefined,
-  destination: string,
-  isWebUrl: boolean,
-): boolean {
-  const trimmed = text?.trim();
-  if (!trimmed) return false;
-  if (trimmed === rawDestination || trimmed === destination) return true;
-  if (!isWebUrl) return false;
-  const classified = classifyLink(trimmed);
-  return classified.kind === "web" && classified.url === destination;
-}
-
-interface WebLinkTooltipState {
-  skipTooltip: boolean;
-  title: string | null;
-  destination: string | null;
-}
-
-function resolveWebLinkTooltip(input: {
-  forgeUrl: string | null | undefined;
-  tooltipPath: string | null;
-  rawDestination: string | undefined;
-  rawTitle: string | undefined;
-  visibleText: string | null;
-}): WebLinkTooltipState {
-  const { forgeUrl, tooltipPath, rawDestination, rawTitle, visibleText } = input;
-  const knownDestination = forgeUrl ?? tooltipPath ?? null;
-  // File tokens like `README.md:10` or `C:\Users\Me\App.ts` parse as valid schemes in `new URL`;
-  // require `isExternalHref` so unresolved file links do not show a lowercased pseudo-URL.
-  const classified =
-    !knownDestination && rawDestination && isExternalHref(rawDestination)
-      ? classifyLink(rawDestination)
-      : null;
-  const destination =
-    knownDestination ?? (classified && classified.kind !== "block" ? classified.url : null);
-  const title = rawTitle?.trim() || null;
-  const isWebUrl = classified?.kind === "web";
-
-  if (
-    !knownDestination &&
-    !title &&
-    destination !== null &&
-    matchesLinkDestination(visibleText, rawDestination, destination, isWebUrl)
-  ) {
-    return { skipTooltip: true, title: null, destination: null };
-  }
-
-  const showDestination =
-    destination !== null && !matchesLinkDestination(title, rawDestination, destination, isWebUrl);
-
-  return {
-    skipTooltip: false,
-    title,
-    destination: showDestination ? destination : null,
-  };
-}
-
-function WebLinkTooltipBody({
-  title,
-  destination,
-}: {
-  title: string | null;
-  destination: string | null;
-}) {
-  if (title && destination) {
-    return (
-      <View style={styles.tooltipBody}>
-        <Text selectable={false} style={styles.tooltipTitle}>
-          {title}
-        </Text>
-        <Text selectable={false} style={styles.tooltipDestination}>
-          {destination}
-        </Text>
-      </View>
-    );
-  }
-  return (
-    <Text selectable={false} style={styles.tooltipPath}>
-      {title ?? destination}
-    </Text>
-  );
-}
-
 function InteractiveWebLink({ link, anchorProps, plainText, children }: LinkRendererProps) {
-  const forgeShorthand = useForgeShorthand();
-  // A forge reference like `#12` carries its web URL so hover, copy and new-tab opens work.
-  const forgeUrl = link.sourceType === "text" ? forgeShorthand?.resolve(link.url) : null;
-  const { tooltipPath, onHoverIn } = useFileLink(
-    forgeUrl ? markdownLinkSource(forgeUrl) : markdownLinkSource(link.url, link.sourceType),
-  );
-  const rawDestination = forgeUrl ?? anchorProps.href;
-  const resolvedHref = resolveWebAnchorHref(rawDestination);
-  const visibleText = plainText ?? null;
-  const tooltipState = useMemo(
-    () =>
-      resolveWebLinkTooltip({
-        forgeUrl,
-        tooltipPath,
-        rawDestination,
-        rawTitle: anchorProps.title,
-        visibleText,
-      }),
-    [anchorProps.title, forgeUrl, rawDestination, tooltipPath, visibleText],
-  );
-  const hasTooltipContent =
-    !tooltipState.skipTooltip && (tooltipState.title !== null || tooltipState.destination !== null);
+  const { resolvedHref, tooltip, skipTooltip, prefetch } = useLinkDestination({
+    url: link.url,
+    sourceType: link.sourceType,
+    href: anchorProps.href,
+    title: anchorProps.title,
+    text: plainText ?? null,
+  });
   const [hovered, setHovered] = useState(false);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
   const handleMouseLeave = useCallback(() => setHovered(false), []);
@@ -215,7 +89,7 @@ function InteractiveWebLink({ link, anchorProps, plainText, children }: LinkRend
   const recognized = isRecognizedLink(link);
   const copyAnchorProps = useMemo(() => {
     const base =
-      hasTooltipContent && anchorProps.title !== undefined
+      tooltip && anchorProps.title !== undefined
         ? {
             ...anchorProps,
             title: undefined,
@@ -223,7 +97,7 @@ function InteractiveWebLink({ link, anchorProps, plainText, children }: LinkRend
           }
         : anchorProps;
     return recognized ? { ...base, [MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE]: "true" } : base;
-  }, [anchorProps, hasTooltipContent, recognized]);
+  }, [anchorProps, recognized, tooltip]);
   const openLinkMenu = useOpenLinkMenu();
   const handleContextMenu = useStableEvent((event: MouseEvent) => {
     const point = { x: event.pageX, y: event.pageY };
@@ -246,17 +120,17 @@ function InteractiveWebLink({ link, anchorProps, plainText, children }: LinkRend
       {children}
     </a>
   );
-  if (tooltipState.skipTooltip) {
+  if (skipTooltip) {
     return anchor;
   }
   return (
     <Tooltip delayDuration={400}>
-      <TooltipTrigger asChild onHoverIn={onHoverIn} onFocus={onHoverIn}>
+      <TooltipTrigger asChild onHoverIn={prefetch} onFocus={prefetch}>
         <InlineLinkTrigger>{anchor}</InlineLinkTrigger>
       </TooltipTrigger>
-      {hasTooltipContent ? (
+      {tooltip ? (
         <TooltipContent side="top" align="start" maxWidth={520}>
-          <WebLinkTooltipBody title={tooltipState.title} destination={tooltipState.destination} />
+          <LinkTooltipBody {...tooltip} />
         </TooltipContent>
       ) : null}
     </Tooltip>
@@ -284,27 +158,6 @@ const InlineLinkTrigger = forwardRef<HTMLSpanElement, ComponentProps<"span">>(
     );
   },
 );
-const styles = StyleSheet.create((theme) => ({
-  tooltipBody: {
-    gap: theme.spacing[0.5],
-  },
-  tooltipPath: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.normal,
-  },
-  tooltipTitle: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.medium,
-  },
-  tooltipDestination: {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.normal,
-  },
-}));
-
 registerKaTeXStyleLoader(async () => {
   const mod = await import("./katex-styles.web");
   mod.ensureKaTeXStyles();

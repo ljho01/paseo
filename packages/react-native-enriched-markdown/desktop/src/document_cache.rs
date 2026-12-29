@@ -1,6 +1,7 @@
 //! The parsed and laid-out messages. Measuring, on the layout thread, and
 //! rendering, on the UI thread, share them.
 
+use crate::inline::device_scale;
 use crate::layout::{layout_document, LaidOutDocument};
 use crate::model::{AstNode, MarkdownSnapshot};
 use std::collections::{HashMap, VecDeque};
@@ -19,14 +20,22 @@ thread_local! {
     pub(crate) static LAYOUT_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// What a layout is for: a width, the room a scroll bar takes, and the device scale.
+pub(crate) type LayoutKey = (u64, u64, u32);
+
 /// Two widths this close lay out the same.
-pub(crate) fn width_key(width: Option<f32>) -> u64 {
-    width.map(|w| (w * 10.0).round() as u64).unwrap_or(u64::MAX)
+pub(crate) fn layout_key(width: Option<f32>, scroll_bar: f32) -> LayoutKey {
+    let key = |length: f32| (length * 10.0).round() as u64;
+    (
+        width.map_or(u64::MAX, key),
+        key(scroll_bar),
+        device_scale().to_bits(),
+    )
 }
 
-type LaidOutWidths = VecDeque<(u64, Arc<LaidOutDocument>)>;
+type LaidOutWidths = VecDeque<(LayoutKey, Arc<LaidOutDocument>)>;
 
-fn laid_out_at(widths: &LaidOutWidths, key: u64) -> Option<Arc<LaidOutDocument>> {
+fn laid_out_at(widths: &LaidOutWidths, key: LayoutKey) -> Option<Arc<LaidOutDocument>> {
     let found = widths.iter().find(|(width, _)| *width == key);
     found.map(|(_, layout)| layout.clone())
 }
@@ -47,14 +56,14 @@ impl Document {
         }
     }
 
-    pub(crate) fn layout(&self, max_width: Option<f32>) -> Arc<LaidOutDocument> {
-        let key = width_key(max_width);
+    pub(crate) fn layout(&self, max_width: Option<f32>, scroll_bar: f32) -> Arc<LaidOutDocument> {
+        let key = layout_key(max_width, scroll_bar);
         if let Some(kept) = laid_out_at(&self.widths(), key) {
             return kept;
         }
         #[cfg(test)]
         LAYOUT_PASSES.set(LAYOUT_PASSES.get() + 1);
-        let layout = Arc::new(layout_document(&self.snapshot, max_width));
+        let layout = Arc::new(layout_document(&self.snapshot, max_width, scroll_bar));
 
         // Either thread may have kept this width while the other was laying out.
         let mut widths = self.widths();
@@ -66,6 +75,16 @@ impl Document {
         }
         widths.push_back((key, layout.clone()));
         layout
+    }
+
+    pub(crate) fn snapshot(&self) -> &MarkdownSnapshot {
+        &self.snapshot
+    }
+
+    /// Names what this is a part of, when a selection of it copies as Markdown.
+    pub(crate) fn source_group(&self) -> Option<&str> {
+        let group = self.snapshot.desktop.copy_group.as_str();
+        (!group.is_empty()).then_some(group)
     }
 
     fn widths(&self) -> MutexGuard<'_, LaidOutWidths> {

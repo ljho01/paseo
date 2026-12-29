@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Field notes</title>
+    <link rel="icon" href="icon.png" />
+    <style>
+      body {
+        margin: 0;
+        font:
+          16px/1.5 -apple-system,
+          sans-serif;
+        background: #fff;
+        color: #1c1c1e;
+      }
+      header {
+        padding: 24px;
+        background: #20744a;
+        color: #fff;
+      }
+      main {
+        padding: 24px;
+        display: grid;
+        gap: 16px;
+      }
+      .card {
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        padding: 16px;
+      }
+      .wide {
+        width: 2400px;
+        height: 24px;
+        background: linear-gradient(90deg, #20744a, #d9a441, #b0413e);
+      }
+      input,
+      textarea,
+      button {
+        font: inherit;
+      }
+      .tall {
+        height: 1600px;
+      }
+    </style>
+  </head>
+  <body>
+    <header><h1 id="title">Field notes</h1></header>
+    <main>
+      <p>
+        A page for the browser captures. It is <a id="plain" href="plain.html">linked</a> to a
+        <a id="blank" href="plain.html" target="_blank">second one</a>, and has
+        <a id="file" href="notes.csv" download>a file</a>.
+      </p>
+      <div class="card" id="card">한국어 문장과 English text in one card.</div>
+      <input id="field" placeholder="Type here" />
+      <textarea id="area" rows="2"></textarea>
+      <input id="upload" type="file" />
+      <button id="popup" onclick="open('plain.html', 'popup', 'width=420,height=320')">
+        Popup
+      </button>
+      <button id="ask" onclick="answer.textContent = String(confirm('Keep the notes?'))">
+        Ask
+      </button>
+      <output id="answer"></output>
+      <div class="wide"></div>
+      <div class="tall"></div>
+      <p id="end">The end.</p>
+    </main>
+    <script>
+      let ticks = 0;
+      setInterval(() => {
+        ticks += 1;
+      }, 100);
+      const keys = [];
+      addEventListener("keydown", (event) =>
+        keys.push(`${event.metaKey ? "cmd-" : ""}${event.key}`),
+      );
+    </script>
+  </body>
+</html>

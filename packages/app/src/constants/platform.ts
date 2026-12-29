@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { isElectronRuntime, isElectronRuntimeMac } from "@/desktop/host";
+import { getDesktopHost, isElectronRuntime, isElectronRuntimeMac } from "@/desktop/host";
 
 // ---------------------------------------------------------------------------
 // Runtime environment constants
@@ -11,7 +11,8 @@ import { isElectronRuntime, isElectronRuntimeMac } from "@/desktop/host";
 //   isWeb      → DOM APIs (document, window, <div>, addEventListener)
 //   isNative   → Native-only APIs (Haptics, StatusBar, push tokens, camera)
 //   isDev      → Development-only diagnostics and instrumentation
-//   isElectron → Desktop wrapper features (file dialogs, titlebar, updates)
+//   isElectron → What only Chromium-in-Electron has (webview tag, preload DOM APIs)
+//   hasDesktopHost → Desktop wrapper features (file dialogs, daemon, updates), Electron or GPUI
 //
 // For layout decisions, use useIsCompactFormFactor() from constants/layout.ts.
 // For hover-tracking, see docs/hover.md — the short answer is `onPointerEnter`/
@@ -26,7 +27,7 @@ export const isWeb = Platform.OS === "web";
 export const isNative = Platform.OS !== "web";
 
 /** Platforms with an alpha-mask compositor for decorative shimmer effects. */
-export const supportsMaskedEffects = ["web", "ios", "android"].includes(Platform.OS);
+export const supportsMaskedEffects = ["web", "ios", "android", "macos"].includes(Platform.OS);
 
 /** Development build/runtime — true in Metro dev bundles, false in production. */
 export const isDev = Boolean((globalThis as { __DEV__?: boolean }).__DEV__);
@@ -55,4 +56,12 @@ export function getIsElectronMac(): boolean {
   const result = isElectronRuntimeMac();
   if (result) _isElectronMacCached = true;
   return result;
+}
+
+/**
+ * A desktop shell with a host bridge: Electron or the GPUI app. Gate desktop features on this, or
+ * on the bridge member they call; `getIsElectron()` is for what only Chromium provides.
+ */
+export function hasDesktopHost(): boolean {
+  return getDesktopHost() !== null;
 }

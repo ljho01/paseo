@@ -1,9 +1,8 @@
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { isNative } from "@/constants/platform";
 import { WorkspaceTabPresentationResolver } from "@/screens/workspace/workspace-tab-presentation";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import type { WorkspaceRef } from "@/workspace/ref";
+import { useWindowTitle } from "./window-title";
 
 function DocumentTitleEffect({
   label,
@@ -13,16 +12,11 @@ function DocumentTitleEffect({
   titleState: "ready" | "loading";
 }) {
   const { t } = useTranslation();
-  useEffect(() => {
-    if (isNative || typeof document === "undefined") {
-      return;
-    }
-    const resolvedLabel = label.trim();
-    document.title =
-      titleState === "loading"
-        ? t("workspace.tabs.loading")
-        : resolvedLabel || t("workspace.tabs.fallback.workspace");
-  }, [label, titleState, t]);
+  useWindowTitle(
+    titleState === "loading"
+      ? t("workspace.tabs.loading")
+      : label.trim() || t("workspace.tabs.fallback.workspace"),
+  );
 
   return null;
 }

@@ -1,4 +1,5 @@
-import { afterPaintScheduler, type AfterPaintScheduler } from "@/utils/after-paint-scheduler";
+import type { AfterPaintScheduler } from "@/utils/after-paint-scheduler";
+import { publicationScheduler } from "./publication-scheduler";
 
 export class AfterPaintPublication<T> {
   private pending: T | null = null;
@@ -6,7 +7,7 @@ export class AfterPaintPublication<T> {
 
   constructor(
     private readonly publish: (value: T) => void,
-    private readonly scheduler: AfterPaintScheduler = afterPaintScheduler,
+    private readonly scheduler: AfterPaintScheduler = publicationScheduler,
   ) {}
 
   stage(value: T): void {

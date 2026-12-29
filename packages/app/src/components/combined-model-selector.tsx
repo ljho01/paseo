@@ -25,6 +25,8 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
 import { ICON_SIZE } from "@/styles/theme";
 import {
+  TOOLBAR_FOCUS_RING,
+  TOOLBAR_FOCUS_RING_OUTSIDE,
   TOOLBAR_GLYPH_SIZES,
   toolbarContentSlot,
   type ToolbarGlyph,
@@ -523,6 +525,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: "transparent",
     gap: theme.spacing[1],
     ...toolbarContentSlot(),
+    ...TOOLBAR_FOCUS_RING,
     borderRadius: theme.borderRadius.full,
   },
   triggerHovered: {
@@ -556,6 +559,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: 0,
     paddingVertical: 0,
     height: "auto",
+    ...TOOLBAR_FOCUS_RING_OUTSIDE,
   },
   triggerFill: {
     alignSelf: "stretch",

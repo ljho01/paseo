@@ -13,6 +13,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { Shortcut } from "@/components/ui/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isWeb } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useTimeAgo } from "@/hooks/use-time-ago";
 import { HostRefusalEmptyState } from "@/hosts/host-refusal-alert";
 import { formatConnectionStatus } from "@/utils/daemons";
@@ -32,7 +33,7 @@ import type {
 
 const ARCHIVED_GLYPH_SIZE = 40;
 const ARCHIVED_GLYPH_STROKE = 1.25;
-const ENTER_HINT = isWeb ? <Shortcut keys={["Enter"]} /> : undefined;
+const ENTER_HINT = isWeb || usesDesktopPresentation ? <Shortcut keys={["Enter"]} /> : undefined;
 
 export interface WorkspaceRouteStateActions {
   onRetryHost: () => void;
@@ -193,7 +194,11 @@ function ArchivedWorkspaceScreen({
         {branch ? (
           <View style={styles.fact} testID="workspace-archived-branch">
             <Text style={styles.factLabel}>{t("workspace.route.recovery.branch")}</Text>
-            <Text style={styles.factValue} numberOfLines={1} ellipsizeMode="middle">
+            <Text
+              style={styles.factValue}
+              numberOfLines={1}
+              ellipsizeMode={usesDesktopPresentation ? "tail" : "middle"}
+            >
               {branch}
             </Text>
           </View>

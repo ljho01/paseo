@@ -1,4 +1,5 @@
 import type { StyleProp, ViewStyle } from "react-native";
+import { isWeb } from "@/constants/platform";
 import { ICON_SIZE, ICON_STROKE_WIDTH, type Theme } from "@/styles/theme";
 import { FLOATING_CAPSULE_PITCH } from "./floating-control";
 import {
@@ -65,6 +66,12 @@ const CONTROL_FOCUS_RING_OFFSET = 1;
  * full-width control inside one needs this much padding around it.
  */
 export const CONTROL_FOCUS_RING_EXTENT = CONTROL_FOCUS_RING_OFFSET + CONTROL_FOCUS_RING_WIDTH;
+
+/**
+ * For a control with no role on the web, where only a role gives a focus ring. Desktop clients that
+ * draw rings natively know the role, so its style has to say that it has none.
+ */
+export const NO_FOCUS_RING = { outlineWidth: 0, outlineColor: "transparent" } as const;
 const FIELD_TEXT_LINE_HEIGHT_RATIO = 1.4;
 
 /**
@@ -128,6 +135,15 @@ export function toolbarSlot(): { width: LayoutValue; height: LayoutValue } {
 export function toolbarContentSlot(): { height: LayoutValue; paddingHorizontal: number } {
   return { height: TOOLBAR_DISC_SIZE, paddingHorizontal: TOOLBAR_LABEL_PADDING };
 }
+
+/**
+ * The composer toolbar clips overflow at the height of its controls, so their keyboard focus ring
+ * is drawn inside the frame. On the web public/index.html does this for the whole toolbar.
+ */
+export const TOOLBAR_FOCUS_RING = isWeb ? {} : { outlineOffset: -2 };
+
+/** Puts the ring of a toolbar control back around its frame where the control is used elsewhere. */
+export const TOOLBAR_FOCUS_RING_OUTSIDE = isWeb ? {} : { outlineOffset: 2 };
 
 /**
  * Glyph sizes. Pointer glyphs sit beside 13-14pt text; touch glyphs sit beside iOS's 17pt body

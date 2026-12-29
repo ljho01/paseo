@@ -34,7 +34,11 @@ import {
   hasSynchronousInitialStreamPlacement,
   type AgentStreamViewHandle,
 } from "@/agent-stream/view";
-import { CHAT_COLUMN_RAIL_DATASET, ChatColumnRailSurface } from "@/chat-rail";
+import {
+  CHAT_COLUMN_RAIL_DATASET,
+  ChatColumnRailSurface,
+  useChatColumnRailStyle,
+} from "@/chat-rail";
 import { ArchivedAgentCallout } from "@/components/archived-agent-callout";
 import { ComposerDock } from "@/composer/dock";
 import { FileDropZone } from "@/components/file-drop/file-drop-zone";
@@ -68,7 +72,8 @@ import {
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
 import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
-import { isNative, isWeb } from "@/constants/platform";
+import { isNative } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { hasSoftwareKeyboard } from "@/keyboard";
 import { useAgentAttentionClear } from "@/hooks/use-agent-attention-clear";
 import { useCommittedKeyGuard } from "@/hooks/use-committed-key-guard";
@@ -1807,8 +1812,12 @@ function TimelineSyncErrorCallout({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
+  const chatColumnRailStyle = useChatColumnRailStyle();
   return (
-    <View style={styles.timelineSyncCalloutRail} dataSet={CHAT_COLUMN_RAIL_DATASET}>
+    <View
+      style={[styles.timelineSyncCalloutRail, chatColumnRailStyle]}
+      dataSet={CHAT_COLUMN_RAIL_DATASET}
+    >
       <View style={styles.timelineSyncCalloutContent}>
         <View style={styles.timelineSyncCallout} testID="agent-timeline-sync-error">
           <View style={styles.timelineSyncCalloutCopy}>
@@ -2433,7 +2442,7 @@ const styles = StyleSheet.create((theme) => ({
   contentContainer: {
     flex: 1,
     overflow: "hidden",
-    ...(isWeb ? { userSelect: "none" as const } : {}),
+    ...(usesDesktopPresentation ? { userSelect: "none" as const } : {}),
   },
   timelineSyncCalloutRail: {
     width: "100%",

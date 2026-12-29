@@ -3,7 +3,11 @@
   "options": {
     "typeAware": false
   },
-  "ignorePatterns": [".dev/**", "packages/react-native-enriched-markdown/**"],
+  "ignorePatterns": [
+    ".dev/**",
+    "packages/paseo-mermaid/desktop/src/runtime.gen.js",
+    "packages/react-native-enriched-markdown/**"
+  ],
   "plugins": ["react", "react-perf", "unicorn", "typescript", "oxc", "import", "promise"],
   "jsPlugins": ["./scripts/oxlint/paseo-plugin.mjs"],
   "categories": {
@@ -1330,7 +1334,7 @@
         "packages/app/src/command-center/command-center.tsx",
         "packages/app/src/components/adaptive-modal-sheet.tsx",
         "packages/app/src/components/file-explorer-pane.tsx",
-        "packages/app/src/desktop/browser/pane/index.electron.tsx",
+        "packages/app/src/desktop/browser/pane/toolbar.tsx",
         "packages/app/src/pane-find/index.tsx",
         "packages/app/src/plugins/react-native/text-input.tsx",
         "packages/app/src/rich-text/prompt/prompt-editor.tsx",
@@ -1350,7 +1354,7 @@
         "packages/app/src/**/*.{test,spec}.{ts,tsx}",
         "packages/app/src/agent-profiles/settings/agent-profile-appearance-field.tsx",
         "packages/app/src/agent-skills/selection-sheet.tsx",
-        "packages/app/src/agent-stream/chat-outline/rail.web.tsx",
+        "packages/app/src/agent-stream/chat-outline/rail-slot.tsx",
         "packages/app/src/agent-stream/view.tsx",
         "packages/app/src/command-center/command-center.tsx",
         "packages/app/src/components/add-project-flow.tsx",
@@ -1369,7 +1373,7 @@
         "packages/app/src/components/import-session-sheet.tsx",
         "packages/app/src/components/left-sidebar.tsx",
         "packages/app/src/components/markdown/fence/mermaid/host.native.tsx",
-        "packages/app/src/components/markdown/fence/mermaid/host.web.tsx",
+        "packages/app/src/components/markdown/fence/mermaid/source-view.tsx",
         "packages/app/src/components/message.tsx",
         "packages/app/src/components/model-browser.tsx",
         "packages/app/src/components/plan-card.tsx",
@@ -1398,7 +1402,8 @@
         "packages/app/src/composer/draft/import-pill.tsx",
         "packages/app/src/composer/index.tsx",
         "packages/app/src/composer/tracks.tsx",
-        "packages/app/src/desktop/browser/pane/index.electron.tsx",
+        "packages/app/src/desktop/browser/pane/annotation-card.tsx",
+        "packages/app/src/desktop/browser/pane/toolbar.tsx",
         "packages/app/src/git/actions-split-button.tsx",
         "packages/app/src/git/commits-section/commit-row.tsx",
         "packages/app/src/git/commits-section/commits-section.tsx",

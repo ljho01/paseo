@@ -4,12 +4,29 @@ import MaskedView from "@react-native-masked-view/masked-view";
 import Svg, { Defs, Rect, Stop, LinearGradient as SvgLinearGradient } from "react-native-svg";
 import { useIndicatorMotion } from "@/components/indicator-motion";
 import { supportsMaskedEffects } from "@/constants/platform";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { sharedIndicatorClock, useRunningClock } from "@/components/indicator-motion/clock";
-import { type LabelShimmerProps, getRowSweep, getShimmerCycle } from "./sweep";
+import { type LabelShimmerProps, getRowSweep, getShimmerCycle, getTextSweep } from "./sweep";
 
 export { useLabelMeasurements } from "./measurements";
 
 const MASK_TEXT = { color: "#000000", opacity: 1 };
+
+// Where the band's white is how strong, from its left edge. The desktop's is the web's.
+const BAND_STOPS = usesDesktopPresentation
+  ? [
+      { offset: "0%", opacity: 0 },
+      { offset: "24%", opacity: 0.45 },
+      { offset: "40%", opacity: 1 },
+      { offset: "60%", opacity: 1 },
+      { offset: "76%", opacity: 0.45 },
+      { offset: "100%", opacity: 0 },
+    ]
+  : [
+      { offset: "0%", opacity: 0 },
+      { offset: "50%", opacity: 1 },
+      { offset: "100%", opacity: 0 },
+    ];
 
 // Plain React Native styles: the band is an `Animated.View` the native animation driver writes to,
 // and a theme-tracked style on the same node gives it two writers. See docs/unistyles.md.
@@ -60,7 +77,7 @@ export const LabelShimmer = memo(function LabelShimmer({
   secondaryLabelStyle,
   measurements,
 }: LabelShimmerProps) {
-  const { rowSize } = measurements;
+  const { rowSize, labelSpan, secondarySpan } = measurements;
   // Without an alpha-mask compositor the band would paint as a bare white bar.
   const measured = supportsMaskedEffects && rowSize.width > 0 && rowSize.height > 0;
   const motion = useIndicatorMotion();
@@ -72,7 +89,9 @@ export const LabelShimmer = memo(function LabelShimmer({
   useRunningClock(sharedIndicatorClock, motion === "moving" && measured);
 
   const { durationMs, steps } = getShimmerCycle(label, secondaryLabel);
-  const { peakWidth, fromX, toX } = getRowSweep(rowSize.width);
+  const { peakWidth, fromX, toX } = usesDesktopPresentation
+    ? getTextSweep({ labelSpan, secondarySpan: secondaryLabel ? secondarySpan : null })
+    : getRowSweep(rowSize.width);
   const { width, height } = rowSize;
 
   const trackStyle = useMemo(() => [styles.track, { width, height }], [height, width]);
@@ -119,7 +138,7 @@ export const LabelShimmer = memo(function LabelShimmer({
   }
 
   return (
-    <View style={styles.overlay} pointerEvents="none">
+    <View style={styles.overlay} pointerEvents="none" testID="label-shimmer">
       <MaskedView pointerEvents="none" style={trackStyle} maskElement={maskElement}>
         <View pointerEvents="none" style={trackStyle}>
           <Animated.View pointerEvents="none" style={bandStyle}>
@@ -136,9 +155,9 @@ function BandGradient({ id }: { id: string }) {
     <Svg width="100%" height="100%" preserveAspectRatio="none">
       <Defs>
         <SvgLinearGradient id={id} x1="0%" y1="0%" x2="100%" y2="0%">
-          <Stop offset="0%" stopColor="#ffffff" stopOpacity={0} />
-          <Stop offset="50%" stopColor="#ffffff" stopOpacity={1} />
-          <Stop offset="100%" stopColor="#ffffff" stopOpacity={0} />
+          {BAND_STOPS.map(({ offset, opacity }) => (
+            <Stop key={offset} offset={offset} stopColor="#ffffff" stopOpacity={opacity} />
+          ))}
         </SvgLinearGradient>
       </Defs>
       <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />

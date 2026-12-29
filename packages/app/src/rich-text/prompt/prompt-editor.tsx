@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,8 @@ import {
   type TextStyle,
 } from "react-native";
 import { EditingTextInput, type EditingTextInputHandle } from "@/components/ui/text-input";
+import { usesDesktopPresentation } from "@/constants/presentation";
+import { useStableEvent } from "@/hooks/use-stable-event";
 import type {
   PromptEditorHandle,
   PromptEditorProps,
@@ -24,8 +27,9 @@ import type {
 } from "./types";
 import { useKeyPress, useResetKey } from "./plain-input";
 
-// Plain implementation: the platform text input. It ignores `tokenize` and `renderToken` and
-// cannot measure character offsets. Caret and selection keep the platform's colors.
+// Plain implementation: the platform text input. It shows pills only where that input draws them,
+// from `tokenPill`, and cannot measure character offsets. The caret keeps the platform's color, and
+// so does the selection outside the desktop.
 
 const LINE_MEASUREMENT_STYLE: TextStyle = {
   position: "absolute",
@@ -71,23 +75,33 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
     onFocus,
     onBlur,
     onRenderedLinesChange,
+    tokenize,
+    tokenPill,
     testID,
   } = props;
   const inputRef = useRef<EditingTextInputHandle | null>(null);
   const selectionRef = useRef(endOf(initialText));
-  // Native text inputs report no line count, so an invisible copy of the text reports it.
+  // Native text inputs report no line count, so an invisible copy of the text reports it. Without
+  // a caller that asks for the count there is no copy, and typing renders nothing here.
   const [measuredText, setMeasuredText] = useState(initialText);
+  const countsLines = onRenderedLinesChange !== undefined;
+  const measureText = useStableEvent((text: string) => {
+    if (countsLines) setMeasuredText(text);
+  });
+  useLayoutEffect(() => {
+    if (countsLines) setMeasuredText(inputRef.current?.getText() ?? "");
+  }, [countsLines]);
 
   const replaceText = useCallback(
     (text: string, selection?: PromptSelection, options?: PromptReplaceOptions) => {
       // Reloading the text already shown leaves the native caret, and so the snapshot, where it is.
       const reloadsShownText = selection === undefined && text === inputRef.current?.getText();
       if (!reloadsShownText) selectionRef.current = selection ?? endOf(text);
-      setMeasuredText(text);
+      measureText(text);
       // Without a requested selection the native input keeps its own caret, as it did before the seam.
       inputRef.current?.replaceText(text, selection, options);
     },
-    [],
+    [measureText],
   );
 
   const getSnapshot = useCallback(
@@ -103,28 +117,35 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
       isFocused: () => inputRef.current?.isFocused() ?? false,
       getText: () => inputRef.current?.getText() ?? "",
       getSnapshot,
-      replaceText,
+      replaceText: (text, selection, options) =>
+        replaceText(text, selection, { undoable: options?.undoable !== false }),
       setSelection: (selection) => {
         selectionRef.current = selection;
         inputRef.current?.setSelection(selection);
       },
       reset: () => {
         selectionRef.current = endOf("");
-        setMeasuredText("");
+        measureText("");
         inputRef.current?.reset();
       },
     }),
-    [getSnapshot, replaceText],
+    [getSnapshot, measureText, replaceText],
   );
 
   useResetKey({ resetKey, initialText, replaceText });
 
+  // A browser takes the focus of an editor that stops being editable. A native input keeps it, and
+  // keys typed while something covers the editor would reach it once it is editable again.
+  useLayoutEffect(() => {
+    if (usesDesktopPresentation && !editable) inputRef.current?.blur();
+  }, [editable]);
+
   const handleChangeText = useCallback(
     (text: string) => {
-      setMeasuredText(text);
+      measureText(text);
       onChangeText(text);
     },
-    [onChangeText],
+    [measureText, onChangeText],
   );
 
   const handleSelectionChange = useCallback(
@@ -140,7 +161,7 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
   // Key presses cannot be cancelled here, so `submitBehavior` reserves Enter instead.
   const handleKeyPress = useKeyPress({ getSnapshot, onKeyPress });
 
-  // The platform pastes text itself and reports only files.
+  // iOS and Android paste text themselves and report only files.
   const handlePasteImages = useCallback(
     (files: readonly PromptLocalFile[]) => {
       onPaste?.({
@@ -152,14 +173,20 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
     [onPaste],
   );
 
+  const handlePasteText = useCallback(
+    (paste: { text: string; html: string }) =>
+      onPaste ? onPaste({ ...paste, files: [] }) : paste.text,
+    [onPaste],
+  );
+
   const handleTextLayout = useCallback(
     (event: TextLayoutEvent) => onRenderedLinesChange?.(event.nativeEvent.lines.length),
     [onRenderedLinesChange],
   );
 
-  // No lineHeight: React Native applies it as a span over the text, and an empty trailing line is
-  // laid out from the font's own metrics on some devices, so the input jumps when the first
-  // character lands on a new line. The font's natural line box is the same for every line.
+  // No lineHeight on iOS and Android: React Native applies it as a span over the text, and an empty
+  // trailing line is laid out from the font's own metrics on some devices, so the input jumps when
+  // the first character lands on a new line. The font's natural line box is the same for every line.
   const textStyle = useMemo(
     () => [
       {
@@ -169,6 +196,8 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
         color: appearance.textColor,
         fontFamily: appearance.fontFamily,
         fontSize: appearance.fontSize,
+        // The frame around the prompt shows the focus.
+        ...(usesDesktopPresentation && { lineHeight: appearance.lineHeight, outlineWidth: 0 }),
       },
       fullscreen
         ? { flex: 1, height: "100%" as const, textAlignVertical: "top" as const }
@@ -177,6 +206,13 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
     ],
     [appearance, fullscreen, maxHeight, minHeight, trailingInset],
   );
+  const readPills = useMemo(() => {
+    if (!tokenize || !tokenPill) return undefined;
+    return (text: string) =>
+      tokenize(text).map(({ start, end, ...token }) =>
+        Object.assign(tokenPill(token), { start, end }),
+      );
+  }, [tokenPill, tokenize]);
   const usesIntrinsicHeight = Platform.OS === "android" && !fullscreen;
   const intrinsicHeight = useMemo(() => ({ minHeight, maxHeight }), [maxHeight, minHeight]);
 
@@ -199,9 +235,17 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
         initialValue={initialText}
         placeholder={placeholder}
         placeholderTextColor={appearance.placeholderColor}
+        {...(usesDesktopPresentation && {
+          selectionColor: appearance.selectionColor,
+          scrollbarGutter: "stable" as const,
+          // The web editor leaves the spaces around a deleted or dragged word as they are.
+          smartInsertDelete: false,
+          contentEditable: true,
+        })}
         accessibilityLabel={accessibilityLabel}
         testID={testID}
         style={textStyle}
+        {...(readPills && { tokenize: readPills })}
         {...(usesIntrinsicHeight && {
           androidIntrinsicHeight: intrinsicHeight,
           textAlignVertical: "top" as const,
@@ -215,6 +259,7 @@ function DocumentEditor(props: PromptEditorProps): ReactElement {
         onSelectionChange={handleSelectionChange}
         onKeyPress={onKeyPress ? handleKeyPress : undefined}
         onPasteImages={onPaste ? handlePasteImages : undefined}
+        onPasteText={onPaste ? handlePasteText : undefined}
         onPasteError={onPasteError}
         onFocus={onFocus}
         onBlur={onBlur}

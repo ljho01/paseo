@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { usesDesktopPresentation } from "@/constants/presentation";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { buildSelectableProviderSelectorProviders } from "@/provider-selection/provider-selection";
@@ -100,7 +101,8 @@ function MetadataInstructionsSheet({
         autoFocus
         editable={!isSaving}
         invalid={error !== null}
-        style={styles.instructionsInput}
+        // The web build drops this style, so the desktop shows the field without it.
+        style={usesDesktopPresentation ? undefined : styles.instructionsInput}
         testID="metadata-generation-instructions-input"
       />
       {error ? (

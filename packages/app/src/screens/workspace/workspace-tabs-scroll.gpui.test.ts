@@ -89,15 +89,18 @@ describe("createWorkspaceTabsScrollController (GPUI)", () => {
     expect(calls).toEqual([200]);
   });
 
-  it("scrolls the active tab back into view when the viewport shrinks or re-enters overflow", () => {
+  it("leaves the strip where it is when its layout changes, and reveals on re-entering overflow", () => {
     const { controller, calls } = createRecorder();
     controller.sync({ enabled: true, activeTabKey: "tab-3", itemKeys: ["tab-3"] });
     controller.setViewport({ x: 0, width: 500 });
     controller.setItemBounds("tab-3", { x: 300, width: 120 });
+    controller.settle();
     expect(calls).toEqual([]);
 
     controller.setViewport({ x: 0, width: 320 });
-    expect(calls).toEqual([100]);
+    controller.setItemBounds("tab-3", { x: 340, width: 120 });
+    controller.setItemBounds("tab-3", { x: 300, width: 120 });
+    expect(calls).toEqual([]);
 
     calls.length = 0;
     controller.sync({ enabled: false, activeTabKey: "tab-3", itemKeys: ["tab-3"] });
@@ -105,6 +108,18 @@ describe("createWorkspaceTabsScrollController (GPUI)", () => {
 
     controller.sync({ enabled: true, activeTabKey: "tab-3", itemKeys: ["tab-3"] });
     controller.setViewport({ x: 0, width: 320 });
+    expect(calls).toEqual([100]);
+  });
+
+  it("reveals once when the measurements come after the frames given to them", () => {
+    const { controller, calls } = createRecorder();
+    controller.sync({ enabled: true, activeTabKey: "tab-3", itemKeys: ["tab-3"] });
+    controller.settle();
+    controller.setItemBounds("tab-3", { x: 300, width: 120 });
+    controller.setViewport({ x: 0, width: 320 });
+    expect(calls).toEqual([100]);
+
+    controller.setViewport({ x: 100, width: 200 });
     expect(calls).toEqual([100]);
   });
 
@@ -142,5 +157,23 @@ describe("createWorkspaceTabsScrollController (GPUI)", () => {
 
     controller.setItemBounds("tab-2", { x: 130, width: 120 });
     expect(calls).toEqual([50]);
+  });
+
+  it("scrolls an overflowing strip with a vertical wheel and stops at its ends", () => {
+    const { controller, calls } = createRecorder();
+    const down = { deltaX: 0, deltaY: 1, deltaMode: 1, shiftKey: false, ctrlKey: false };
+    controller.sync({ enabled: true, activeTabKey: null, itemKeys: ["tab-1"] });
+    controller.setViewport({ x: 0, width: 300 });
+    controller.setContentWidth(360);
+
+    expect(controller.wheel(down)).toBe(true);
+    // The strip has not reported its new offset yet when the next notch arrives.
+    expect(controller.wheel(down)).toBe(true);
+    expect(calls).toEqual([40, 60]);
+    expect(controller.wheel(down)).toBe(false);
+
+    controller.setViewport({ x: 60, width: 300 });
+    expect(controller.wheel({ ...down, deltaY: -1 })).toBe(true);
+    expect(calls).toEqual([40, 60, 20]);
   });
 });

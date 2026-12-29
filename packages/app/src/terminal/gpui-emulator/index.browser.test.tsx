@@ -10,7 +10,13 @@ import type {
 } from "@/components/terminal-emulator-contract";
 import { i18n } from "@/i18n/i18next";
 import type { ClaimedShortcut } from "@/keyboard";
-import type { InputModeChange, SessionConfig } from "../../../../paseo-ghostty-terminal/src";
+import type {
+  ClipboardWrite,
+  InputModeChange,
+  ProgramReply,
+  SessionConfig,
+} from "../../../../paseo-ghostty-terminal/src";
+import type { TerminalFile } from "../file-paste";
 import { createGpuiTerminalEmulator, type GhosttySurfaceHandle, type GhosttySurfaceProps } from ".";
 
 // A different color for each, so that one in another's place shows.
@@ -43,6 +49,8 @@ const THEME = {
 function createTerminalHost() {
   const calls: unknown[][] = [];
   const modeListeners = new Set<(change: InputModeChange) => void>();
+  const clipboardListeners = new Set<(write: ClipboardWrite) => void>();
+  const replyListeners = new Set<(reply: ProgramReply) => void>();
   const shortcutListeners = new Set<(shortcuts: readonly ClaimedShortcut[]) => void>();
   let surface: GhosttySurfaceProps | null = null;
   let selection = "";
@@ -59,6 +67,10 @@ function createTerminalHost() {
     focus: record("focus"),
     blur: record("blur"),
     paste: record("paste"),
+    setLinks: (line, links) => {
+      calls.push(["setLinks", line, links.map(({ start, end }) => [start, end])]);
+    },
+    setFindField: record("setFindField"),
   };
 
   function Surface(props: GhosttySurfaceProps) {
@@ -92,11 +104,22 @@ function createTerminalHost() {
       replayEnd: record("replayEnd"),
       resize: record("resize"),
       setTheme: record("setTheme"),
+      setScrollback: record("setScrollback"),
       clear: record("clear"),
       getSelection: async () => selection,
+      find: record("find"),
+      endFind: record("endFind"),
       onInputModeChange: (listener) => {
         modeListeners.add(listener);
         return () => void modeListeners.delete(listener);
+      },
+      onClipboardWrite: (listener) => {
+        clipboardListeners.add(listener);
+        return () => void clipboardListeners.delete(listener);
+      },
+      onReply: (listener) => {
+        replyListeners.add(listener);
+        return () => void replyListeners.delete(listener);
       },
     },
     Surface,
@@ -105,6 +128,7 @@ function createTerminalHost() {
       listener([]);
       return () => shortcutListeners.delete(listener);
     },
+    writeClipboard: async (text) => void calls.push(["writeClipboard", text]),
   });
 
   return {
@@ -142,10 +166,17 @@ function createTerminalHost() {
         });
       }
     },
+    copyFromProgram(write: ClipboardWrite) {
+      for (const listener of clipboardListeners) listener(write);
+    },
+    reply(reply: ProgramReply) {
+      for (const listener of replyListeners) listener(reply);
+    },
     bindShortcuts(shortcuts: readonly ClaimedShortcut[]) {
       for (const listener of shortcutListeners) listener(shortcuts);
     },
-    listeners: () => modeListeners.size + shortcutListeners.size,
+    listeners: () =>
+      modeListeners.size + clipboardListeners.size + replyListeners.size + shortcutListeners.size,
   };
 }
 
@@ -183,6 +214,12 @@ function mount(initial: Partial<TerminalEmulatorProps> = {}) {
     onFocus: () => void events.push(["focus"]),
     onInputModeChange: (state) => void events.push(["modes", state]),
     onSelectionChange: (hasSelection) => void events.push(["selection", hasSelection]),
+    onFindRequest: () => void events.push(["findRequest"]),
+    onFindResult: (result) => void events.push(["findResult", result]),
+    onFilePaste: (file) => void events.push(["filePaste", file]),
+    onOpenExternalUrl: (url) => void events.push(["openUrl", url]),
+    onOpenLocalFileLink: (target, disposition) =>
+      void events.push(["openFile", { path: target.path, disposition }]),
     ...initial,
   };
   let active = true;
@@ -396,6 +433,134 @@ describe("GPUI terminal emulator", () => {
     });
 
     expect(terminal.named("selection")).toEqual([true, false]);
+  });
+
+  it("finds text in its own terminal and passes the result on", async () => {
+    const terminal = mount();
+    await terminal.render();
+    await terminal.measure(80, 24);
+    const id = terminal.host.surface().sessionId;
+    terminal.host.calls.length = 0;
+    const result = { resultIndex: 1, resultCount: 3, limited: false, placement: "top" } as const;
+
+    act(() => {
+      const { find } = terminal.handle();
+      find?.setWidgetSize({ width: 240, height: 44 });
+      find?.search("needle");
+      find?.search("needle", "previous");
+      find?.clear();
+      terminal.host.surface().onFindRequest();
+      terminal.host.surface().onFindResult(result);
+    });
+
+    expect(terminal.host.calls).toEqual([
+      ["setFindField", { width: 240, height: 44 }],
+      ["find", id, "needle", ""],
+      ["find", id, "needle", "previous"],
+      ["endFind", id],
+    ]);
+    expect(terminal.events.filter(([name]) => name === "findRequest")).toHaveLength(1);
+    expect(terminal.named("findResult")).toEqual([result]);
+  });
+
+  it("offers the web addresses and files of a line and opens the one clicked", async () => {
+    const terminal = mount({
+      onResolveLocalFileLink: async ({ path }) =>
+        path === "src/a.ts" ? { raw: path, path: `/repo/${path}` } : null,
+    });
+    await terminal.render();
+    const text = "see https://example.test/a?b=1. and src/a.ts:3, not src/b.ts or https://no:port";
+
+    await act(async () => terminal.host.surface().onLinkText(7, text));
+
+    const url = [4, 30];
+    const file = [36, 46];
+    expect(terminal.host.named("setLinks")).toEqual([
+      ["setLinks", 7, [url]],
+      ["setLinks", 7, [url, file]],
+    ]);
+    act(() => {
+      const { onLinkOpen } = terminal.host.surface();
+      onLinkOpen({ line: 7, index: 0, aside: false });
+      onLinkOpen({ line: 7, index: 1, aside: false });
+      onLinkOpen({ line: 7, index: 1, aside: true });
+      // A click that crossed with the next line's links.
+      onLinkOpen({ line: 6, index: 0, aside: false });
+      onLinkOpen({ uri: "https://example.test/hidden", aside: false });
+    });
+    expect(terminal.named("openUrl")).toEqual([
+      "https://example.test/a?b=1",
+      "https://example.test/hidden",
+    ]);
+    expect(terminal.named("openFile")).toEqual([
+      { path: "/repo/src/a.ts", disposition: "main" },
+      { path: "/repo/src/a.ts", disposition: "side" },
+    ]);
+  });
+
+  it("does not answer about a line the pointer has left", async () => {
+    let finish = (_target: null) => {};
+    const terminal = mount({
+      onResolveLocalFileLink: () => new Promise<null>((resolve) => (finish = resolve)),
+    });
+    await terminal.render();
+
+    await act(async () => terminal.host.surface().onLinkText(1, "src/a.ts"));
+    await act(async () => terminal.host.surface().onLinkText(2, "https://example.test"));
+    await act(async () => finish(null));
+
+    expect(terminal.host.named("setLinks")).toEqual([["setLinks", 2, [[0, 20]]]]);
+  });
+
+  it("hands pasted files on", async () => {
+    const terminal = mount();
+    await terminal.render();
+    const file = Promise.resolve<TerminalFile | null>(null);
+
+    act(() => terminal.host.surface().onFilePaste(file));
+
+    expect(terminal.named("filePaste")).toEqual([file]);
+  });
+
+  it("puts what its own program copies on the clipboard", async () => {
+    const terminal = mount();
+    await terminal.render();
+    const { sessionId } = terminal.host.surface();
+
+    act(() => {
+      terminal.host.copyFromProgram({ sessionId: "another", text: "theirs" });
+      terminal.host.copyFromProgram({ sessionId, text: "ours" });
+    });
+
+    expect(terminal.host.named("writeClipboard")).toEqual([["writeClipboard", "ours"]]);
+  });
+
+  it("answers its own program", async () => {
+    const inputs: unknown[] = [];
+    const terminal = mount({ onInput: (input) => void inputs.push(input) });
+    await terminal.render();
+    const { sessionId } = terminal.host.surface();
+
+    act(() => {
+      terminal.host.reply({ sessionId: "another", data: "theirs" });
+      terminal.host.reply({ sessionId, data: "ours" });
+    });
+
+    expect(inputs).toEqual([{ data: "ours", source: "terminal" }]);
+  });
+
+  it("changes the scrollback of the terminal it has", async () => {
+    const terminal = mount();
+    await terminal.render();
+    expect(terminal.host.surface().scrollbar).toBe(true);
+    await terminal.measure(80, 24);
+    const { sessionId } = terminal.host.surface();
+
+    await terminal.update({ scrollbackLines: 0 });
+
+    expect(terminal.host.surface()).toMatchObject({ sessionId, scrollbar: false });
+    expect(terminal.host.named("setScrollback").at(-1)).toEqual(["setScrollback", sessionId, 0]);
+    expect(terminal.host.named("createSession")).toHaveLength(1);
   });
 
   it("gives the terminal the theme's selection colors", async () => {

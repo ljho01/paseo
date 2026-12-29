@@ -1,6 +1,7 @@
 {
-  "identifier": "sh.paseo.gpui",
   "icon": "../../../desktop/assets/icon.png",
+  "urlSchemes": ["paseo"],
+  "singleInstance": true,
   "window": {
     "title": "Paseo",
     "width": 1200,
@@ -9,10 +10,13 @@
     "menuBar": false
   },
   "bundle": {
+    "copyright": "Copyright © 2026 Mohamed Boudra",
+    "category": "DeveloperTool",
     "macos": {
       "minimumSystemVersion": "15.0",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Paseo uses the microphone to dictate prompts and voice commands."
+        "NSMicrophoneUsageDescription": "Paseo uses the microphone to dictate prompts and voice commands.",
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoadsInWebContent": true }
       }
     }
   }

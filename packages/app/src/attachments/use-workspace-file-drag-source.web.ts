@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState, type RefCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { View } from "react-native";
 import { createWorkspaceFileAttachment } from "./workspace-file";
 import { serializeWorkspaceFileDragPayload, WORKSPACE_FILE_DRAG_MIME } from "./workspace-file-drag";
-import type { WorkspaceFileDragSourceInput } from "./workspace-file-drag-source.types";
+import type {
+  WorkspaceFileDragSourceInput,
+  WorkspaceFileDragSourceProps,
+} from "./workspace-file-drag-source.types";
 
 export function useWorkspaceFileDragSource({
   enabled,
@@ -11,7 +14,7 @@ export function useWorkspaceFileDragSource({
   workspaceId,
   path,
   selection,
-}: WorkspaceFileDragSourceInput): RefCallback<View> {
+}: WorkspaceFileDragSourceInput): WorkspaceFileDragSourceProps {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const dragSourceRef = useCallback((node: View | null) => {
     setElement(node as unknown as HTMLElement | null);
@@ -50,5 +53,5 @@ export function useWorkspaceFileDragSource({
     };
   }, [disabled, element, enabled, path, selection, serverId, workspaceId]);
 
-  return dragSourceRef;
+  return useMemo(() => ({ ref: dragSourceRef }), [dragSourceRef]);
 }

@@ -78,6 +78,7 @@ uint64_t snapshotContentHash(const char* snapshotJson) {
 void measureFn(
     const char* snapshotJson,
     uint64_t contentHash,
+    int32_t /*surfaceId*/,
     float /*minWidth*/,
     float /*minHeight*/,
     float maxWidth,

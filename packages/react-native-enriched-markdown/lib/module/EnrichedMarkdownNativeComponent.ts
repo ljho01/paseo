@@ -297,6 +297,49 @@ export interface LinkContextMenuEvent {
   pageY: CodegenTypes.Double;
 }
 
+export interface FindResultEvent {
+  request: CodegenTypes.Double;
+  count: CodegenTypes.Int32;
+  top: CodegenTypes.Double;
+  height: CodegenTypes.Double;
+}
+
+export interface LinkHoverEvent {
+  link?: {
+    url: string;
+    sourceType: string;
+    title: string;
+    text: string;
+    x: CodegenTypes.Double;
+    y: CodegenTypes.Double;
+    width: CodegenTypes.Double;
+    height: CodegenTypes.Double;
+    focused: boolean;
+  };
+}
+
+export interface BlockHoverEvent {
+  blocks: {
+    id: CodegenTypes.Int32;
+    kind: string;
+    text: string;
+    x: CodegenTypes.Double;
+    y: CodegenTypes.Double;
+    width: CodegenTypes.Double;
+    height: CodegenTypes.Double;
+  }[];
+}
+
+export interface BlockPressEvent {
+  id: CodegenTypes.Int32;
+  kind: string;
+  text: string;
+  x: CodegenTypes.Double;
+  y: CodegenTypes.Double;
+  width: CodegenTypes.Double;
+  height: CodegenTypes.Double;
+}
+
 export interface ImagePressEvent {
   url: string;
   altText: string;
@@ -499,6 +542,29 @@ export interface NativeProps extends ViewProps {
    * Only the GPUI desktop renderer emits it.
    */
   onLinkContextMenu?: CodegenTypes.BubblingEventHandler<LinkContextMenuEvent>;
+  /**
+   * Answers the `find` command. Only the GPUI desktop renderer has it.
+   */
+  onFindResult?: CodegenTypes.DirectEventHandler<FindResultEvent>;
+  /**
+   * Fired when the pointer enters a link, and without one when it leaves.
+   * Only the GPUI desktop renderer emits it.
+   */
+  onLinkHover?: CodegenTypes.DirectEventHandler<LinkHoverEvent>;
+  /**
+   * Fired with the code blocks and quotes under the pointer when they change.
+   * Only the GPUI desktop renderer emits it.
+   */
+  onBlockHover?: CodegenTypes.DirectEventHandler<BlockHoverEvent>;
+  /**
+   * Fired when the control of a code block or quote is pressed with the keyboard
+   * or by assistive technology. Only the GPUI desktop renderer emits it.
+   */
+  onBlockPress?: CodegenTypes.DirectEventHandler<BlockPressEvent>;
+  /**
+   * `DesktopOptions` as JSON. Only the GPUI desktop renderer reads it.
+   */
+  desktop?: string;
   /**
    * Callback fired when a rendered image is tapped.
    * Receives the image URL and its alt text (empty string when the image has

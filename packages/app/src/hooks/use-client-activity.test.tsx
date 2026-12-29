@@ -8,10 +8,16 @@ import type { HeartbeatPayload } from "./client-activity-tracker";
 import { reportNativeUserActivity } from "./native-user-activity";
 import { useClientActivity } from "./use-client-activity";
 
+const desktop = vi.hoisted(() => ({ present: false, idleMs: 0 }));
+
 vi.mock("@/constants/platform", () => ({
   isWeb: false,
   isNative: true,
-  getIsElectron: () => false,
+  hasDesktopHost: () => desktop.present,
+}));
+
+vi.mock("@/desktop/electron/idle", () => ({
+  readDesktopSystemIdleTimeMs: async () => desktop.idleMs,
 }));
 
 const START_MS = new Date("2026-10-28T10:00:00.000Z").getTime();
@@ -37,6 +43,21 @@ describe("useClientActivity on native", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    desktop.present = false;
+  });
+
+  it("reports the computer's activity while a desktop app is not in use itself", async () => {
+    desktop.present = true;
+    desktop.idleMs = 2_000;
+    const { client, heartbeats } = createConnectedClient();
+    renderHook(() =>
+      useClientActivity({ client, focusedAgentId: "agent-1", focusedTerminalId: null }),
+    );
+
+    await vi.advanceTimersByTimeAsync(READING_WITHOUT_NAVIGATING_MS);
+
+    const lastActivityAt = Date.parse(heartbeats.at(-1)?.lastActivityAt ?? "");
+    expect(lastActivityAt).toBeGreaterThan(START_MS + READING_WITHOUT_NAVIGATING_MS - 30_000);
   });
 
   it("keeps a client reading one agent present while the user touches or types", () => {

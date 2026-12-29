@@ -2,6 +2,7 @@
 //! mouse, and otherwise the selection's.
 
 use std::num::NonZeroU32;
+use std::time::{Duration, Instant};
 
 use gpui::{Modifiers, Pixels, Point, Size};
 use paseo_ghostty_vt::{
@@ -9,8 +10,13 @@ use paseo_ghostty_vt::{
     SurfaceGeometry, Terminal,
 };
 
+use super::cursor::arrows_to;
 use super::{encoded, mods, Platform, TerminalInput};
+use crate::links::Link;
 use crate::session::{Pressed, TerminalSession};
+
+/// The longest an Option+click takes that moves the program's cursor.
+const CURSOR_CLICK: Duration = Duration::from_millis(500);
 
 /// The pointer doing something over the grid.
 #[derive(Clone, Copy, Debug)]
@@ -22,6 +28,7 @@ pub struct Mouse {
     pub cell: Size<Pixels>,
     /// Device pixels per logical one.
     pub scale: f32,
+    pub time: Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +48,13 @@ pub enum Action {
 
 /// Who the held button belongs to, decided when it went down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Press {
+pub(super) enum Held {
     Program(MouseButton),
-    Selection,
+    Selection {
+        since: Instant,
+        /// Whether it selects a rectangle, which Option does.
+        block: bool,
+    },
 }
 
 /// A position over the grid as Ghostty takes it: in whole device pixels, with
@@ -101,16 +112,32 @@ impl GridPointer {
     }
 }
 
+/// Selects what a press that opens the context menu is on: a link, or a word. A
+/// selection that is already there stays.
+pub fn select_word(session: &TerminalSession, mouse: &Mouse, link: Option<&Link>) {
+    session.select(|selection| {
+        let at = GridPointer::at(selection.grid(), mouse);
+        let cells = link.and_then(|link| {
+            let (first, last) = (link.cells.first()?, link.cells.last()?);
+            Some(((first.0, first.1.start), (last.0, last.1.end - 1)))
+        });
+        match cells {
+            Some(_) if selection.contains(at.pointer, &at.geometry) => {}
+            Some((first, last)) => selection.select_cells(first, last),
+            None => selection.select_word(at.pointer, &at.geometry),
+        }
+    });
+}
+
 fn tracks_mouse(terminal: &Terminal) -> bool {
     terminal.input_modes().mouse_tracking != MouseTracking::None
 }
 
 impl TerminalInput {
     /// Whether a program that tracks the mouse gets the pointer. Shift takes it
-    /// back, to select or to open the menu, and so does Option on macOS.
-    pub fn program_has_mouse(&self, terminal: &Terminal, modifiers: Modifiers) -> bool {
-        let overridden = modifiers.shift || (self.platform == Platform::Mac && modifiers.alt);
-        tracks_mouse(terminal) && !overridden
+    /// back, to select.
+    fn program_has_mouse(terminal: &Terminal, modifiers: Modifiers) -> bool {
+        tracks_mouse(terminal) && !modifiers.shift
     }
 
     /// Selects, or returns what to tell a program that tracks the mouse.
@@ -118,19 +145,19 @@ impl TerminalInput {
         match mouse.action {
             Action::Down { button, clicks } => self.mouse_down(session, mouse, button, clicks),
             Action::Move => match self.press {
-                Some(Press::Program(button)) => {
+                Some(Held::Program(button)) => {
                     self.report(session, mouse, MouseAction::Motion(Some(button)), true)
                 }
-                Some(Press::Selection) => {
+                Some(Held::Selection { block, .. }) => {
                     session.select(|selection| {
                         let at = GridPointer::at(selection.grid(), mouse);
-                        selection.drag(at.pointer, &at.geometry, false);
+                        selection.drag(at.pointer, &at.geometry, block);
                     });
                     Vec::new()
                 }
                 None => session
                     .read(|terminal| {
-                        if !self.program_has_mouse(terminal, mouse.modifiers) {
+                        if !Self::program_has_mouse(terminal, mouse.modifiers) {
                             return Vec::new();
                         }
                         self.encode_mouse(terminal, mouse, MouseAction::Motion(None), false)
@@ -138,25 +165,29 @@ impl TerminalInput {
                     .unwrap_or_default(),
             },
             Action::Up { button } => match self.press {
-                Some(Press::Program(pressed)) if pressed == button => {
+                Some(Held::Program(pressed)) if pressed == button => {
                     self.press = None;
                     self.report(session, mouse, MouseAction::Release(button), false)
                 }
-                Some(Press::Selection) if button == MouseButton::Left => {
+                Some(Held::Selection { since, .. }) if button == MouseButton::Left => {
                     self.press = None;
                     session.select(|selection| selection.release());
-                    Vec::new()
+                    if mouse.modifiers.alt && mouse.time.duration_since(since) < CURSOR_CLICK {
+                        self.bring_cursor(session, mouse)
+                    } else {
+                        Vec::new()
+                    }
                 }
                 _ => Vec::new(),
             },
             Action::Autoscroll => {
-                if self.press == Some(Press::Selection) {
+                if let Some(Held::Selection { block, .. }) = self.press {
                     session.select(|selection| {
                         if selection.autoscroll().is_none() {
                             return;
                         }
                         let at = GridPointer::at(selection.grid(), mouse);
-                        selection.autoscroll_tick(at.pointer, &at.geometry, false);
+                        selection.autoscroll_tick(at.pointer, &at.geometry, block);
                     });
                 }
                 Vec::new()
@@ -173,17 +204,23 @@ impl TerminalInput {
     ) -> Vec<u8> {
         self.press = None;
         session.press(|terminal| {
-            if self.program_has_mouse(terminal, mouse.modifiers) {
-                self.press = Some(Press::Program(button));
+            if Self::program_has_mouse(terminal, mouse.modifiers) {
+                self.press = Some(Held::Program(button));
                 let action = MouseAction::Press(button);
-                return Pressed::Report(self.encode_mouse(terminal, mouse, action, true));
+                return Pressed::Report {
+                    bytes: self.encode_mouse(terminal, mouse, action, true),
+                    clears: button != MouseButton::Right,
+                };
             }
             // Control and a click is how macOS asks for the context menu.
             let menu = self.platform == Platform::Mac && mouse.modifiers.control;
             if button != MouseButton::Left || menu {
                 return Pressed::Ignored;
             }
-            self.press = Some(Press::Selection);
+            self.press = Some(Held::Selection {
+                since: mouse.time,
+                block: mouse.modifiers.alt,
+            });
             // Over a program that tracks the mouse, Shift only takes the
             // pointer back, so there it starts a selection like a plain press.
             let extends = mouse.modifiers.shift && clicks == 1 && !tracks_mouse(terminal);
@@ -200,6 +237,32 @@ impl TerminalInput {
                 selection.press(at.pointer, &at.geometry, click);
             })
         })
+    }
+
+    /// Moves the program's cursor to where the mouse is with arrow keys, unless
+    /// the click selected something or the screen the cursor is on is scrolled
+    /// away.
+    fn bring_cursor(&mut self, session: &TerminalSession, mouse: &Mouse) -> Vec<u8> {
+        let selected = session.selected_text().unwrap_or_default();
+        if selected.chars().nth(1).is_some() {
+            return Vec::new();
+        }
+        session.clear_selection();
+        session
+            .read(|terminal| {
+                if !terminal.is_at_bottom() {
+                    return Vec::new();
+                }
+                let grid = (terminal.cols(), terminal.rows());
+                let at = GridPointer::at(grid, mouse).clamped();
+                let row = at.pointer.y as u32 / at.geometry.cell_height;
+                let column = at.pointer.x as u32 / at.geometry.cell_width;
+                arrows_to(terminal, (row as u16, column as u16))
+                    .into_iter()
+                    .flat_map(|(arrow, count)| self.arrows(terminal, arrow, count))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn report(

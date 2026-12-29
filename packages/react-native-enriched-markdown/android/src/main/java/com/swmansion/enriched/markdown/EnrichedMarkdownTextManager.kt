@@ -305,6 +305,14 @@ class EnrichedMarkdownTextManager :
     view?.setMarkdownEllipsizeMode(value ?: "tail")
   }
 
+  @ReactProp(name = "desktop")
+  override fun setDesktop(
+    view: EnrichedMarkdownText?,
+    value: String?,
+  ) {
+    // Options of the GPUI desktop renderer.
+  }
+
   @ReactProp(name = "linkContextMenuItems")
   override fun setLinkContextMenuItems(
     view: EnrichedMarkdownText?,
