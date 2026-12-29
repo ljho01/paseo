@@ -6,7 +6,9 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 # Lanes share the slots of the main copy.
-slots=${root%/lanes/*}/build/slots
+main=${root%/lanes/*}
+[ -d "$main/app" ] && [ -d "$main/tools" ] || main=$root
+slots=$main/build/slots
 if [ -z "${PASEO_BUILD_SLOT:-}" ]; then
   mkdir -p "$slots"
   while true; do

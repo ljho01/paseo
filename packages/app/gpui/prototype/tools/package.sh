@@ -7,7 +7,9 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 # Lanes share the slots of the main copy.
-slots=${root%/lanes/*}/build/slots
+main=${root%/lanes/*}
+[ -d "$main/app" ] && [ -d "$main/tools" ] || main=$root
+slots=$main/build/slots
 if [ -z "${PASEO_BUILD_SLOT:-}" ]; then
   mkdir -p "$slots"
   while true; do
@@ -27,9 +29,9 @@ export RN_GPUI_NATIVE_DEPS_CACHE=$root/app/.artifacts/gpui/macos/native-deps
 unset EXPO_PUBLIC_LOCAL_DAEMON PASEO_GPUI_RELEASED PASEO_GPUI_RELEASE_CONFIG
 export TMPDIR=$root/tmp/
 mkdir -p "$TMPDIR"
-node=$(node -p 'JSON.parse(require("fs").readFileSync("packages/app/gpui/desktop/release.json")).node.version')
+version=$(node -p 'JSON.parse(require("fs").readFileSync("packages/app/gpui/desktop/release.json")).node.version')
 # The Node that goes into the app: the one of fnm, or PASEO_PACKAGE_NODE.
-node=${PASEO_PACKAGE_NODE:-$HOME/.local/share/fnm/node-versions/v$node/installation/bin/node}
+node=${PASEO_PACKAGE_NODE:-$HOME/.local/share/fnm/node-versions/v$version/installation/bin/node}
 case "${1:-}" in
   server)
     npm run build:server
@@ -46,13 +48,27 @@ case "${1:-}" in
       --features test-driver,visual-capture --out "$root/build/package-test.noindex"
     ;;
   release)
+    # Found out now, not after the long build.
+    ours=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
+    theirs=$(plutil -extract CFBundleShortVersionString raw /Applications/Paseo.app/Contents/Info.plist) || {
+      echo "no Paseo in /Applications to take the daemon from" >&2
+      exit 1
+    }
+    [ "$ours" = "$theirs" ] || { echo "/Applications/Paseo.app is $theirs, this is $ours" >&2; exit 1; }
+    [ "$("$node" --version)" = "v$version" ] || { echo "$node is not Node $version" >&2; exit 1; }
     "$root/tools/sync-forks.sh"
     export CARGO_TARGET_DIR=$root/build/target-final PASEO_GPUI_RELEASED=1
-    node scripts/gpui.mjs package-macos --node "$node" --out "$root/build/package.noindex"
+    # Until the last check passes, the app may still carry the daemon that migrates ~/.paseo.
+    unfinished=$root/build/unfinished.noindex
+    rm -rf "$unfinished"
+    trap 'rm -rf "$unfinished"' EXIT
+    node scripts/gpui.mjs package-macos --node "$node" --out "$unfinished"
     # The daemon of the Paseo in /Applications, so that both apps open the same ~/.paseo.
-    node "$root/tools/released-daemon.mjs" "$root/build/package.noindex/Paseo GPUI.app" \
+    node "$root/tools/released-daemon.mjs" "$unfinished/Paseo GPUI.app" \
       /Applications/Paseo.app "$root/build/installed-daemon.noindex"
-    node packages/app/gpui/verify-macos-package.mjs "$root/build/package.noindex/Paseo GPUI.app"
+    node packages/app/gpui/verify-macos-package.mjs "$unfinished/Paseo GPUI.app"
+    rm -rf "$root/build/package.noindex"
+    mv "$unfinished" "$root/build/package.noindex"
     ;;
   *) echo "package.sh server|test|release" >&2; exit 1 ;;
 esac

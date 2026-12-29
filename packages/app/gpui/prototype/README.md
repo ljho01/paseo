@@ -71,10 +71,10 @@ They expect one folder with this snapshot as `app/`, the patched renderer checko
 
 - `sync-forks.sh` is step 3 as a script, and `build.sh` makes a development build.
 - `lane.sh` makes a separate copy of the whole folder, so that packaging does not disturb a development build. It uses APFS clones and Git worktrees.
-- `package.sh server`, then `package.sh release`, make the app. It takes the Node of [fnm](https://github.com/Schniz/fnm) unless `PASEO_PACKAGE_NODE` names another.
+- `package.sh server`, then `package.sh release`, make the app. It takes the Node of [fnm](https://github.com/Schniz/fnm) unless `PASEO_PACKAGE_NODE` names another. That must be the official nodejs.org build of the version in `desktop/release.json`, in its unpacked folder. The app appears in `build/package.noindex` only after every check passed.
 - `released-daemon.mjs` is a part of `package.sh release`. It replaces the daemon of this snapshot with the one of the Paseo in `/Applications`, which must have the same version number. Without it, the first start would migrate `~/.paseo` and the installed Paseo could no longer open it. This was only used with Paseo 0.22.4.
 - `release-smoke.mjs` starts a copy of the result with its own home folder and port. Run it before anything touches your own data.
-- `install-files.sh` updates an app that is already in `/Applications`, keeps the old one and puts it back when a check fails. For the first install, copy the app there yourself.
+- `install-files.sh` updates an app that is already in `/Applications`, keeps the old one and puts it back when a check fails. It refuses when more than the program, the JavaScript bundle and the icons differ, for example after the installed Paseo and so the daemon changed. In that case, and for the first install, quit the app, make sure its daemon has ended, and copy the new app there yourself.
 
 After the machine paths were taken out, the daemon, smoke and install scripts were run on copies of the packaged app, and the others with stand-in commands. A full package has not been built again with these versions.
 

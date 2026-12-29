@@ -6,7 +6,7 @@
 //
 // The app is the output of `package.sh release` unless given. With a projects folder it also shows
 // whether the daemon of the package leaves those records as they are.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -74,6 +74,9 @@ try {
   console.log("daemon listens on", lock.listen);
   await sleep(8000);
   if (!isAlive(child.pid)) throw new Error("The app ended by itself");
+  const sockets = ["-nP", "-a", "-iTCP", "-p", String(child.pid)];
+  const open = spawnSync("lsof", sockets, { encoding: "utf8" }).stdout;
+  console.log("connections of the app:", open.trim() || "none");
   child.kill("SIGTERM");
   await until("the app ends", () => !isAlive(child.pid), 30_000);
   await sleep(1500);

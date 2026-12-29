@@ -5,15 +5,18 @@
 # lane.sh rm <name>     deletes the lane
 # No commits are made: a lane remembers the git tree it started from.
 set -euo pipefail
-main=$(cd "$(dirname "$0")/.." && pwd)
-main=${main%/lanes/*}
+root=$(cd "$(dirname "$0")/.." && pwd)
+main=${root%/lanes/*}
+[ -d "$main/app" ] && [ -d "$main/tools" ] || main=$root
 lane=$main/lanes/${2:?lane name}
 repos="app forks/react-native-gpui forks/react-native-gpui-modules forks/gpui-fast"
+# Build output that the repository does not ignore.
+skip=":(exclude).artifacts"
 
 snapshot() { # the working tree as a git tree id, without touching the real index
   local index; index=$(mktemp -u)
   GIT_INDEX_FILE=$index git -C "$1" read-tree HEAD
-  GIT_INDEX_FILE=$index git -C "$1" add -A
+  GIT_INDEX_FILE=$index git -C "$1" add -A -- . "$skip"
   GIT_INDEX_FILE=$index git -C "$1" write-tree
   rm -f "$index"
 }
@@ -33,7 +36,7 @@ case $1 in
     done
     cp -cRp "$main/tools" "$lane/tools"
     cp "$main/.cargo/config.toml" "$lane/.cargo/"
-    cp -cRp "$main/build/target" "$lane/build/target"
+    [ ! -d "$main/build/target" ] || cp -cRp "$main/build/target" "$lane/build/target"
     # CMake refuses a build folder that moved.
     rm -rf "$lane"/build/target/release/build/rn-gpui-sys-*
     ;;
@@ -54,7 +57,7 @@ case $1 in
       index=$(mktemp -u)
       # A temporary index that matches the working tree, so --3way can merge into it.
       GIT_INDEX_FILE=$index git -C "$main/$repo" read-tree HEAD
-      GIT_INDEX_FILE=$index git -C "$main/$repo" add -A
+      GIT_INDEX_FILE=$index git -C "$main/$repo" add -A -- . "$skip"
       GIT_INDEX_FILE=$index git -C "$main/$repo" apply --3way --whitespace=nowarn "$patch" \
         2>&1 | grep -vE "cleanly|Falling back" || true
       GIT_INDEX_FILE=$index git -C "$main/$repo" diff --name-only --diff-filter=U | sed 's/^/CONFLICT /'
