@@ -1,3 +1,43 @@
+diff --git a/example/desktop/Cargo.lock b/example/desktop/Cargo.lock
+index 862b5725387463abb5bb2efd1810523a77dcf8f6..2de95b4d55ab1ab52d93a095620370e15179fb99 100644
+--- a/example/desktop/Cargo.lock
++++ b/example/desktop/Cargo.lock
+@@ -6753,6 +6753,7 @@ dependencies = [
+  "gpui",
+  "gpui_platform",
+  "http_client",
++ "icu_segmenter",
+  "image",
+  "libc",
+  "log",
+@@ -6766,6 +6767,7 @@ dependencies = [
+  "sys-locale",
+  "tray-icon",
+  "tungstenite",
++ "unicode-bidi",
+  "unicode-segmentation",
+  "windows 0.62.2",
+  "windows-sys 0.59.0",
+diff --git a/gpui-kit-example/desktop/Cargo.lock b/gpui-kit-example/desktop/Cargo.lock
+index 4cec0fa6eb804befff589c0751f4a236796f04de..304716641e60bbc657450281b5da40b7635fa0dd 100644
+--- a/gpui-kit-example/desktop/Cargo.lock
++++ b/gpui-kit-example/desktop/Cargo.lock
+@@ -6614,6 +6614,7 @@ dependencies = [
+  "gpui",
+  "gpui_platform",
+  "http_client",
++ "icu_segmenter",
+  "image",
+  "libc",
+  "log",
+@@ -6627,6 +6628,7 @@ dependencies = [
+  "sys-locale",
+  "tray-icon",
+  "tungstenite",
++ "unicode-bidi",
+  "unicode-segmentation",
+  "windows 0.62.2",
+  "windows-sys 0.59.0",
 diff --git a/modules/audio-capture/CHANGELOG.md b/modules/audio-capture/CHANGELOG.md
 index 1a3bff338778e70501068d3d91e8f791c38e99b8..0817e7bfa28b320e7343789a9248eab719698451 100644
 --- a/modules/audio-capture/CHANGELOG.md
@@ -6461,6 +6501,234 @@ index 0000000000000000000000000000000000000000..e21f1ac916ef1b4d62d92559f33958e9
 +    font: extractFont(props),
 +  };
 +}
+diff --git a/modules/unistyles/CHANGELOG.md b/modules/unistyles/CHANGELOG.md
+index a093d7866edbe32705eceb21d8bb6d40b6e12301..7d172d12451f372c04bc85073435e806d082c0f2 100644
+--- a/modules/unistyles/CHANGELOG.md
++++ b/modules/unistyles/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ All notable changes to `@react-native-gpui/unistyles` are listed here. Each version's section becomes the notes of its GitHub release.
+ 
++## Unreleased
++
++- In an app with several windows that each run their own JavaScript, the breakpoints, colour scheme and insets are those of the window that loaded Unistyles last: Unistyles keeps one registry for the process. Needs a prebuilt runtime built with the change.
++
+ ## 3.8.0-alpha.1 - 2026-11-27
+ 
+ - First release, for `react-native-unistyles` 3.8.x: StyleSheets with themes, adaptive themes, breakpoints, media queries, variants and dynamic functions, `UnistylesRuntime` values, `withUnistyles`, and style updates that skip React renders.
+diff --git a/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.cpp b/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.cpp
+index 8417caabecf2c2fa78beb13b801c11b0ed569002..30a6e66adbb4d417ac576b87406517bb9ee881f0 100644
+--- a/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.cpp
++++ b/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.cpp
+@@ -5,8 +5,6 @@
+ #include "Insets.hpp"
+ #include "rn-gpui-sys/src/lib.rs.h"
+ 
+-#include <react/coremodules/DeviceInfoModule.h>
+-
+ namespace margelo::nitro::unistyles {
+ 
+ namespace {
+@@ -58,14 +56,17 @@ std::vector<UnistyleDependency> diff(const UnistylesNativeMiniRuntime& lhs, cons
+   return dependencies;
+ }
+ 
+-void notifyCurrent() {
+-  if (auto platform = current()) {
++// Unistyles keeps one registry of themes and styles for the process, so it
++// follows one host: the one that loaded it last.
++void notifyCurrent(rngpui::HostId host) {
++  if (auto platform = current(); platform && platform->host() == host) {
+     platform->onPlatformChangeFromHost();
+   }
+ }
+ } // namespace
+ 
+-HybridNativePlatformDesktop::HybridNativePlatformDesktop() : HybridObject(TAG) {
++HybridNativePlatformDesktop::HybridNativePlatformDesktop()
++    : HybridObject(TAG), host_(rngpui::currentHost()) {
+   miniRuntime_ = buildMiniRuntime();
+ }
+ 
+@@ -74,9 +75,9 @@ HybridNativePlatformDesktop::~HybridNativePlatformDesktop() = default;
+ void HybridNativePlatformDesktop::installObservers() {
+   static std::once_flag once;
+   std::call_once(once, [] {
+-    rngpui::registerColorSchemeObserver([](const std::string&) { notifyCurrent(); });
+-    rngpui::registerWindowMetricsObserver([] { notifyCurrent(); });
+-    rngpui::registerWindowInsetsObserver([](float, float, float, float) { notifyCurrent(); });
++    rngpui::registerColorSchemeObserver([](rngpui::HostId host, const std::string&) { notifyCurrent(host); });
++    rngpui::registerWindowMetricsObserver([](rngpui::HostId host) { notifyCurrent(host); });
++    rngpui::registerWindowInsetsObserver([](rngpui::HostId host, float, float, float, float) { notifyCurrent(host); });
+   });
+ }
+ 
+@@ -87,24 +88,24 @@ void HybridNativePlatformDesktop::makeCurrent(const std::shared_ptr<HybridNative
+ 
+ Insets HybridNativePlatformDesktop::getInsets() {
+   float top = 0, right = 0, bottom = 0, left = 0;
+-  rngpui::currentWindowInsets(top, right, bottom, left);
++  rngpui::currentWindowInsets(host_, top, right, bottom, left);
+   return Insets(top, bottom, left, right, 0);
+ }
+ 
+ ColorScheme HybridNativePlatformDesktop::getColorScheme() {
+-  return rngpui::currentColorScheme() == "dark" ? ColorScheme::DARK : ColorScheme::LIGHT;
++  return rngpui::currentColorScheme(host_) == "dark" ? ColorScheme::DARK : ColorScheme::LIGHT;
+ }
+ 
+ double HybridNativePlatformDesktop::getFontScale() {
+-  return facebook::react::DeviceInfoModule::fontScale();
++  return rngpui::fontScale(host_);
+ }
+ 
+ double HybridNativePlatformDesktop::getPixelRatio() {
+-  return rngpui::windowScale();
++  return rngpui::windowScale(host_);
+ }
+ 
+ Orientation HybridNativePlatformDesktop::getOrientation() {
+-  const auto size = facebook::react::DeviceInfoModule::windowSize();
++  const auto size = rngpui::windowSize(host_);
+   return size.width > size.height ? Orientation::LANDSCAPE : Orientation::PORTRAIT;
+ }
+ 
+@@ -120,7 +121,7 @@ std::string HybridNativePlatformDesktop::getContentSizeCategory() {
+ }
+ 
+ Dimensions HybridNativePlatformDesktop::getScreenDimensions() {
+-  const auto size = facebook::react::DeviceInfoModule::windowSize();
++  const auto size = rngpui::windowSize(host_);
+   return Dimensions(size.width, size.height);
+ }
+ 
+diff --git a/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.hpp b/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.hpp
+index dcb6e3e6f1987c1b7554c492db6cfa5d4339adb1..8013b56496524fa87fb4a380d50976bc993e6bb5 100644
+--- a/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.hpp
++++ b/modules/unistyles/desktop/cpp/HybridNativePlatformDesktop.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "GpuiHostId.h"
+ #include "HybridNativePlatformSpec.hpp"
+ 
+ #include <functional>
+@@ -21,6 +22,9 @@ public:
+   static void installObservers();
+   static void makeCurrent(const std::shared_ptr<HybridNativePlatformDesktop>& platform);
+   void onPlatformChangeFromHost();
++  rngpui::HostId host() const {
++    return host_;
++  }
+ 
+   Insets getInsets() override;
+   ColorScheme getColorScheme() override;
+@@ -44,6 +48,7 @@ public:
+ private:
+   UnistylesNativeMiniRuntime buildMiniRuntime();
+ 
++  const rngpui::HostId host_;
+   std::mutex mutex_;
+   UnistylesNativeMiniRuntime miniRuntime_;
+   std::vector<DependencyListener> dependencyListeners_;
+diff --git a/modules/webauthn/CHANGELOG.md b/modules/webauthn/CHANGELOG.md
+index 738f4f4289cd55cea3c4b9d5144d881b3e0ebcba..5b73d3bfaa66b2b87e37d638b31d8e42bf741e13 100644
+--- a/modules/webauthn/CHANGELOG.md
++++ b/modules/webauthn/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ All notable changes to `@react-native-gpui/webauthn` are listed here. Each version's section becomes the notes of its GitHub release.
+ 
++## Unreleased
++
++- `onStatus` reports to the window that asked for the key. Before, all went to the window that had loaded the module last.
++
+ ## 0.0.1 - 2026-11-12
+ 
+ - First version: resident credential creation with PIN verification and the PRF (hmac-secret) extension over CTAP2 on USB HID, with ES256 and RS256 offered. The transport is a trait, so the CTAP2 flow is tested against a software authenticator; `installSoftAuthenticator` injects it in debug builds. Real USB keys are unverified.
+diff --git a/modules/webauthn/desktop/src/lib.rs b/modules/webauthn/desktop/src/lib.rs
+index a1579ed16e3be1715b63e92019799969e1dd22ef..cdf49eab05b9bfcc2e5c008555b5adf9c48073b1 100644
+--- a/modules/webauthn/desktop/src/lib.rs
++++ b/modules/webauthn/desktop/src/lib.rs
+@@ -31,22 +31,18 @@ impl Transport for Device {
+     }
+ }
+ 
+-static EVENTS: Mutex<Option<NativeWebauthnEvents>> = Mutex::new(None);
+-
+ #[cfg(any(debug_assertions, feature = "soft-authenticator"))]
+ static SOFT: Mutex<Option<soft::SoftAuthenticator>> = Mutex::new(None);
+ 
+-fn report(status: u8) {
++fn report(events: &NativeWebauthnEvents, status: u8) {
+     let state = match status {
+         STATUS_TOUCH => "touch",
+         STATUS_PROCESSING => "processing",
+         _ => return,
+     };
+-    if let Some(events) = EVENTS.lock().unwrap().as_ref() {
+-        events.on_status(StatusSpec {
+-            state: state.to_owned(),
+-        });
+-    }
++    events.on_status(StatusSpec {
++        state: state.to_owned(),
++    });
+ }
+ 
+ fn devices() -> error::Result<Vec<Device>> {
+@@ -104,12 +100,14 @@ fn on_each_device<T>(
+     Err(last)
+ }
+ 
+-pub struct Webauthn;
++pub struct Webauthn {
++    /// Those of the window that asks, which are the ones to tell of a touch.
++    events: NativeWebauthnEvents,
++}
+ 
+ impl NativeWebauthnSpec for Webauthn {
+     fn new(events: NativeWebauthnEvents) -> Self {
+-        *EVENTS.lock().unwrap() = Some(events);
+-        Self
++        Self { events }
+     }
+ 
+     async fn is_available(&self) -> Result<bool, ModuleError> {
+@@ -117,6 +115,7 @@ impl NativeWebauthnSpec for Webauthn {
+     }
+ 
+     async fn register(&self, options: RegisterSpec) -> Result<RegisteredSpec, ModuleError> {
++        let events = self.events.clone();
+         blocking(move || {
+             let user_id = decode(&options.user_id, "the user id")?;
+             let made = on_each_device(|key| {
+@@ -129,7 +128,7 @@ impl NativeWebauthnSpec for Webauthn {
+                         display_name: &options.display_name,
+                     },
+                     options.pin.as_deref(),
+-                    &mut report,
++                    &mut |status| report(&events, status),
+                 )
+             })?;
+             Ok(RegisteredSpec {
+@@ -142,6 +141,7 @@ impl NativeWebauthnSpec for Webauthn {
+     }
+ 
+     async fn get_prf(&self, options: PrfSpec) -> Result<String, ModuleError> {
++        let events = self.events.clone();
+         blocking(move || {
+             let credential_id = decode(&options.credential_id, "the credential id")?;
+             let salt = decode(&options.salt, "the salt")?;
+@@ -153,7 +153,7 @@ impl NativeWebauthnSpec for Webauthn {
+                         salt: &salt,
+                     },
+                     options.pin.as_deref(),
+-                    &mut report,
++                    &mut |status| report(&events, status),
+                 )
+             })?;
+             Ok(URL_SAFE_NO_PAD.encode(secret))
 diff --git a/modules/worklets/CHANGELOG.md b/modules/worklets/CHANGELOG.md
 index 6456f737fe56eb109c638d96d9632fe1834cd3c9..39ac88f7c0e5fec3f082748359bebc988d7627ef 100644
 --- a/modules/worklets/CHANGELOG.md
@@ -7022,3 +7290,23 @@ index 79731e710c1297e80f310249cffdc87a69d0ab07..426865cbd0c49544e0d43f5dee860ad2
 +   if (!enableLocking) {
 +     return jsiRuntime;
 +   }
+diff --git a/tools/gpui-kit-gen/.workspace/Cargo.lock b/tools/gpui-kit-gen/.workspace/Cargo.lock
+index b0f98abb39c8b59f489b996fb1635ab1b7c9b94b..84ad0763148a2165a85f21b409f5b1ad6396ea39 100644
+--- a/tools/gpui-kit-gen/.workspace/Cargo.lock
++++ b/tools/gpui-kit-gen/.workspace/Cargo.lock
+@@ -6239,6 +6239,7 @@ dependencies = [
+  "gpui",
+  "gpui_platform",
+  "http_client",
++ "icu_segmenter",
+  "image",
+  "libc",
+  "log",
+@@ -6251,6 +6252,7 @@ dependencies = [
+  "serde_json",
+  "sys-locale",
+  "tray-icon",
++ "unicode-bidi",
+  "windows 0.62.2",
+  "windows-sys 0.59.0",
+  "x11-dl",

@@ -1,3 +1,1251 @@
+diff --git a/docs/accessibility.md b/docs/accessibility.md
+index 45fde7c0979f774643801d8605c4707619999d76..c7c439127b6d092950b56cf315f62b0842a700d9 100644
+--- a/docs/accessibility.md
++++ b/docs/accessibility.md
+@@ -21,12 +21,14 @@ Upstream marks these props as iOS-only or Android-only. On desktop they work on
+ | `accessibilityLabelledBy`, `aria-labelledby` | Android  | The label is the text of the view whose `nativeID` matches.                                                                |
+ | `accessibilityLanguage`                      | iOS      | Sets the language the screen reader uses for the label, value and hint.                                                    |
+ | `accessibilityLiveRegion`, `aria-live`       | Android  | `polite` and `assertive` changes are announced; `none` and `off` are not.                                                  |
+-| `accessibilityViewIsModal`, `aria-modal`     | iOS      | Hides the view's siblings from the screen reader and keeps keyboard focus inside the view.                                 |
++| `accessibilityViewIsModal`, `aria-modal`     | iOS      | Hides the view's siblings from the screen reader and keeps keyboard focus inside the view.                                |
+ | `accessibilityElementsHidden`, `aria-hidden` | iOS      | Hides the view and its children from the screen reader.                                                                    |
+ | `importantForAccessibility`                  | Android  | `no-hide-descendants` hides the view and its children, `no` hides only the view, `yes` exposes it.                         |
+ | `onAccessibilityEscape`                      | iOS      | Called when the **Escape** key is pressed while focus is inside the view. The nearest ancestor with a handler receives it. |
+ | `onAccessibilityTap`                         | iOS      | Called when the screen reader activates the view.                                                                          |
+ 
++When a view with `accessibilityViewIsModal` or a [Modal](modal) appears, focus moves to its first control, unless something inside it already has focus. When it goes away, focus returns to the view that had it before, unless the app has moved it elsewhere. Views opened on top of each other give it back one at a time.
++
+ ## Accessibility actions
+ 
+ The standard actions map to the operating system's actions:
+@@ -40,6 +42,10 @@ The standard actions map to the operating system's actions:
+ 
+ Other names become custom actions, listed by the screen reader with their `label`.
+ 
++## Text drawn by a component
++
++A component that draws a whole document in one view, such as formatted Markdown, can list its headings, links, pictures and checkboxes as [parts](fabric-native-components#parts). A screen reader then reads them one by one and moves by heading or link, and Tab stops at each link. The parts are only listed while a screen reader is running.
++
+ ## Differences
+ 
+ - `experimental_accessibilityOrder` is not supported. Focus order follows the view tree.
+diff --git a/docs/alert.md b/docs/alert.md
+index 31829b87c7c347fd55394d8594727afa2891b85c..ef5ef412cd4b485e4deb3386497b4e09ceec7169 100644
+--- a/docs/alert.md
++++ b/docs/alert.md
+@@ -66,6 +66,27 @@ export default App;
+ 
+ You can specify any number of buttons. Each button shows its `text`, and calls its `onPress` when it is chosen. A button with `style: 'cancel'` is the one Escape presses, and `style: 'destructive'` marks the button as destructive: red text in the dialog, and the system's destructive look on macOS. `isPreferred` makes the button the one Enter presses.
+ 
++## Warnings and checkboxes
++
++`critical: true` marks the alert as a warning. macOS shows the caution icon in place of the app's icon; the dialog window looks the same.
++
++`checkbox: { label, checked }` adds a checkbox under the message, for choices such as "Don't ask again". The `onPress` of the chosen button gets its state as the second argument, also for the `cancel` button.
++
++```jsx
++Alert.alert(
++  'Open this link in another app?',
++  url,
++  [
++    { text: 'Cancel', style: 'cancel' },
++    {
++      text: 'Open',
++      onPress: (_value, always) => openLink(url, { always }),
++    },
++  ],
++  { checkbox: { label: 'Always open links like this' } },
++);
++```
++
+ # Reference
+ 
+ ## Methods
+@@ -117,4 +138,4 @@ An object describing the configuration of a button in the alert.
+ | ------ |
+ | object |
+ 
+-`cancelable` lets Escape close the alert, and `onDismiss` is called when it is closed that way. `userInterfaceStyle` (`'light'` or `'dark'`) sets the dialog's appearance. The `keyboardType` of `Alert.prompt` has no effect, because a hardware keyboard has no keyboard types.
++`cancelable` lets Escape close the alert, and `onDismiss` is called when it is closed that way. `userInterfaceStyle` (`'light'` or `'dark'`) sets the dialog's appearance. `critical` and `checkbox` are described [above](alert#warnings-and-checkboxes). The `keyboardType` of `Alert.prompt` has no effect, because a hardware keyboard has no keyboard types.
+diff --git a/docs/applicationmenu.md b/docs/applicationmenu.md
+index 4c3196752771e1a82c24880f3c3e0f267b6c598d..724f1818a85d815d1951c2e1ef1192d6b3c47c8c 100644
+--- a/docs/applicationmenu.md
++++ b/docs/applicationmenu.md
+@@ -94,8 +94,8 @@ A menu is an array of `MenuItemSpec` values.
+ ### Roles
+ 
+ - **Edit:** `undo`, `redo`, `cut`, `copy`, `paste`, `pasteWithoutFormatting`, `selectAll`. `pasteWithoutFormatting` (default accelerator Command or Ctrl with Shift and `v`) pastes the clipboard as plain text into the focused text input; a text input holds no formatting, so it does what `paste` does there
+-- **Window:** `minimize`, `zoom`, `toggleFullscreen`, `close`
+-- **View:** `zoomIn`, `zoomOut`, `resetZoom`. They step the focused window's [zoom factor](desktopwindow#setzoomfactor) through 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400 and 500 percent, as a browser does, and go back to 100. Their default accelerators are Command or Ctrl with `=`, `-` and `0`. The factor is not saved: store it and apply it with `setZoomFactor` when the window opens
+-- **App:** `about`, `services`, `hide`, `hideOthers`, `showAll`, `quit`
++- **Window:** `minimize`, `zoom`, `toggleFullscreen`, `close`, `bringAllToFront`
++- **View:** `zoomIn`, `zoomOut`, `resetZoom`. They step the focused window's [zoom factor](desktopwindow#setzoomfactor) through 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400 and 500 percent, as a browser does, and go back to 100. Their default accelerators are Command or Ctrl with `=`, `-` and `0`. The main window remembers its factor
++- **App:** `about`, `services`, `hide`, `hideOthers`, `showAll`, `quit`, `reload`. `reload` runs the bundle again, in release builds too
+ - **Help:** `help`
+ - **Whole menus:** `appMenu`, `editMenu`, `windowMenu`, `helpMenu`, a standard menu in one entry
+diff --git a/docs/appstate.md b/docs/appstate.md
+index 8675f40c3eeb4ac9d76e8ddf9b0d7de314c4b823..62e2899caaa35dc6ad478891c972944e12817bbb 100644
+--- a/docs/appstate.md
++++ b/docs/appstate.md
+@@ -13,7 +13,7 @@ The state comes from the app's windows:
+ - `inactive`: no window has focus, but at least one is visible and not minimized.
+ - `background`: no window is visible, because they are all hidden or minimized.
+ 
+-Moving focus from one of the app's windows to another does not change the state. The `focus` and `blur` events follow `active`. `memoryWarning` is sent when the system reports low memory: on macOS the memory-pressure notification, on Windows the low-memory resource notification, and on Linux a pressure-stall trigger on `/proc/pressure/memory` when the kernel provides one.
++Moving focus from one of the app's windows to another does not change the state. The `focus` and `blur` events follow `active`. `memoryWarning` is sent when the system reports low memory: on macOS the memory-pressure notification, on Windows the low-memory resource notification, and on Linux a pressure-stall trigger on `/proc/pressure/memory` when the kernel provides one. The V8 engine also sends it when its heap reaches its limit.
+ 
+ ### App States
+ 
+diff --git a/docs/desktop-app.md b/docs/desktop-app.md
+index 60c3c7c08b21cd8546f5dac221ad478baba80cda..762aa01e8e38d96ac0ee71294c63b616d04bc937 100644
+--- a/docs/desktop-app.md
++++ b/docs/desktop-app.md
+@@ -24,6 +24,14 @@ useEffect(() => {
+ 
+ With [`singleInstance`](desktop-json#singleinstance) set, starting the app again hands its arguments to the running copy and exits. The running copy shows and focuses its main window, restoring it from the minimized or hidden state, and then calls the handlers of `App.onSecondInstance(handler)` with the second launch's arguments. This is how a jump list entry or a Dock menu command that starts `app new note` reaches the app.
+ 
++An app with [windows that run their own JavaScript](desktop-windows#windows-with-their-own-javascript) can decide in Rust what another start does, such as open a window. The function takes the place of both steps above:
++
++```rust
++react_native_gpui::register_launch_handler(|cx, arguments| {
++    let _ = react_native_gpui::open_app_window(cx, Default::default());
++});
++```
++
+ A URL among the arguments also arrives as a `url` event of `Linking`.
+ 
+ ## Running copies side by side
+@@ -42,3 +50,16 @@ This is better than overriding `HOME`, which breaks the toolchains and, on macOS
+ | `App.beep()`     | Plays the system alert sound (`shell.beep()` in Electron).                |
+ 
+ To hide the application while it keeps running, for a tray app, hide its window with [`DesktopWindow.hide()`](desktopwindow).
++
++## After a fatal JavaScript error
++
++In a release build, a render error without an error boundary, or an error while the bundle starts, ends the JavaScript and leaves an empty window. The Rust side of the app can start it again:
++
++```rust
++react_native_gpui::register_js_ended_handler(|host, message| {
++    log::error!("JavaScript of window {} ended: {message}", host.index());
++    true
++});
++```
++
++The handler runs on the JavaScript thread, and gets the host of the window. `true` loads the bundle again, as a reload does; the app decides when to stop trying. An error in a timer or an event handler is logged and does not end the JavaScript.
+diff --git a/docs/desktop-context-menus.md b/docs/desktop-context-menus.md
+index 2add73bc63bff38344c14909295660dcd39402ad..c713b412ad7dd067d6d1400d62d375a4554d0d2f 100644
+--- a/docs/desktop-context-menus.md
++++ b/docs/desktop-context-menus.md
+@@ -73,6 +73,6 @@ Any `View` takes `onContextMenu` (and `onContextMenuCapture`) when you want to r
+ />
+ ```
+ 
+-The event carries `x`, `y` in window coordinates, `pageX`, `pageY`, the `windowId`, the `button`, the modifier keys (`ctrlKey`, `shiftKey`, `altKey`, `metaKey`), and `trigger`, which is `'mouse'` or `'keyboard'`. A keyboard trigger only exists on Windows and Linux, and the menu is then anchored at the view's corner.
++The event carries `x`, `y` in window coordinates, which `ContextMenu.show` takes, `pageX`, `pageY` in the coordinates that views are laid out in, whatever the window's zoom, as whole points, the `windowId`, the `button`, the modifier keys (`ctrlKey`, `shiftKey`, `altKey`, `metaKey`), and `trigger`, which is `'mouse'` or `'keyboard'`. A keyboard trigger only exists on Windows and Linux, and the menu is then anchored at the view's corner.
+ 
+ `button` uses the W3C numbering: 0 is left, 1 is middle, 2 is right, 3 is back and 4 is forward. A keyboard trigger reports 0.
+diff --git a/docs/desktop-drag-and-drop.md b/docs/desktop-drag-and-drop.md
+index f60c4777e0aa5009e55824b5d20a9ca433e0a30c..008bc4ca854fdbe9760a32968593bbc0708897fb 100644
+--- a/docs/desktop-drag-and-drop.md
++++ b/docs/desktop-drag-and-drop.md
+@@ -3,7 +3,9 @@ id: desktop-drag-and-drop
+ title: Dragging views
+ ---
+ 
+-A view can be dragged to another view of the app, as with HTML drag and drop. It is driven by the pointer and needs no operating system drag session, so it works the same on every platform. Dragging to another window or out to the file manager is not supported. For files dragged in from the system see [`acceptsFiles`](view#files-dropped-from-the-system).
++A view can be dragged to another view of the app, as with HTML drag and drop. It is driven by the pointer and needs no operating system drag session, so it works the same on every platform. Dragging a view to another window or out to the file manager is not supported. For files dragged in from the system see [`acceptsFiles`](view#files-dropped-from-the-system).
++
++Selected text, and the links and pictures of a component that draws text and [names them](fabric-native-components#what-is-at-a-point), can be dragged into another app on macOS without any code.
+ 
+ ## Source and target
+ 
+@@ -27,12 +29,13 @@ import { DragDrop } from '@react-native-gpui/core/desktop';
+ | Prop                                       | On         | Fires                                                                 |
+ | ------------------------------------------ | ---------- | --------------------------------------------------------------------- |
+ | `draggable`                                | the source | Lets a press that moves 4 points start a drag.                        |
++| `dragDistance`                             | the source | Points the press has to move instead of 4.                            |
+ | `onDragStart`, `onDrag`, `onDragEnd`       | the source | The drag starts, the pointer moves, the drag ends (`dropped` is set). |
+ | `droppable`                                | the target | Makes the view a target. The nearest one under the pointer is used.   |
+ | `onDragEnter`, `onDragOver`, `onDragLeave` | the target | The pointer enters, moves over, leaves the target.                    |
+ | `onDrop`                                   | the target | The button is released over the target.                               |
+ 
+-The source's events carry `target` (its tag), `pageX` and `pageY`. The target's events carry `x` and `y` in the view, `pageX` and `pageY`, `files` (empty) and `source`, the tag of the dragged view. `dragOverStyle` applies to the target while a drag is over it.
++The source's events carry `target` (its tag), `pageX` and `pageY`. `onDragStart` has `startX` and `startY` too, where the press was: a preview that keeps that distance from the view's corner stays under the pointer where it was picked up. The target's events carry `x` and `y` in the view, `pageX` and `pageY`, `files` (empty) and `source`, the tag of the dragged view. `dragOverStyle` applies to the target while a drag is over it.
+ 
+ The nearest `draggable` ancestor of the pressed view is the source, so a drag can start on a child. Children that handle the press themselves, such as a text input selecting, start a drag only if the press moves.
+ 
+@@ -68,4 +71,6 @@ const ref = useRef<ScrollView>(null);
+ 
+ ## Details
+ 
+-The drag ends on the release, or when Escape is pressed: the target gets `onDragLeave`, nothing drops, and the source's `onDragEnd` has `dropped` false. The rest of the press is ignored. A release over no view ends the drag without a drop. Device events `gpuiDesktop:dragStart`, `gpuiDesktop:dragMove` and `gpuiDesktop:dragEnd` carry the same stream. A move without a button held is ignored.
++Nothing is hovered while a drag is on: the source and its ancestors get `onPointerLeave` when it starts.
++
++The drag ends on the release, or when Escape is pressed: the target gets `onDragLeave`, nothing drops, and the source's `onDragEnd` has `dropped` false and `cancelled` true. The rest of the press is ignored. A release over no view ends the drag without a drop. Device events `gpuiDesktop:dragStart`, `gpuiDesktop:dragMove` and `gpuiDesktop:dragEnd` carry the same stream. A move without a button held is ignored.
+diff --git a/docs/desktop-input.md b/docs/desktop-input.md
+index 71d80641d09e989f6dfc6055b5dc29b50becdb79..0d6f6d6b79c6615c8bb207412859b80c2997c622 100644
+--- a/docs/desktop-input.md
++++ b/docs/desktop-input.md
+@@ -60,6 +60,8 @@ The event's `nativeEvent` has these fields:
+ | `offsetX`, `offsetY`                                                         | The position inside the view that the event is sent to.                              |
+ | `target`                                                                     | The tag of the view under the pointer.                                               |
+ 
++The pointer also enters and leaves views while a button is held: during a press, while text is selected and while the thumb of a scroll bar is dragged. It does not during a [drag](desktop-drag-and-drop), and not after a press on a view with a resize `cursor`, such as a divider, or on a [native view](native-views). As in React on the web, a view is entered too when the pointer goes to a `Modal` that is its child in React.
++
+ ## Scrolling
+ 
+ The mouse wheel and the trackpad scroll a [`ScrollView`](scrollview) and the lists built on it. To take the wheel for your own content, such as a canvas, a map or a document viewer, use the wheel events below.
+@@ -99,6 +101,8 @@ A pinch is a wheel event whose `deltaY` is the magnification change, negated and
+ 
+ `preventDefault()` and `stopPropagation()` keep the event from scrolling a parent `ScrollView`, so a view can take the wheel from the scroll view around it. An event that no handler prevents scrolls as before, once the handlers have run. A view with no wheel handler on its path scrolls at once, without waiting for JavaScript.
+ 
++In an app with [`browser_scrolling`](desktop-project), a trackpad gesture belongs to what it began over: all its events, momentum included, go to the same handlers wherever the pointer moves, until one of them calls `preventDefault()`. After that, each event goes to what is under the pointer.
++
+ Pinch events come from the macOS trackpad. Windows and Linux report a pinch as nothing. Momentum is recognised on a trackpad that sends precise deltas: the `'moved'` events after a gesture ends are `momentum`.
+ 
+ ## Keyboard
+@@ -135,6 +139,46 @@ The key event's `nativeEvent` has:
+ 
+ `onFocus` events carry `focusVisible`, which is `true` when focus arrived through the keyboard. It is fixed when focus arrives, so a later key press does not turn a clicked control's `focusVisible` on. Use it to draw a focus ring only for keyboard users. Tab moves focus in tree order.
+ 
++When the focused view is unmounted, no view has focus. Key presses then reach the views that were around it, and Tab goes on from where it was, as in a browser.
++
++A press on something that does not take focus gives it to the nearest view around it that does. If that is the outermost one, such as a focusable view around the whole app, Tab goes on from the press, as in a browser.
++
++### `preventDefault`
++
++`preventDefault()` in an `onKeyDown` handler stops what the key does by default: Enter and Space activating the focused control, and a key scrolling. The default waits until the handlers of every view around the focused one have run. Without a handler there it happens at once.
++
++### Focus ring
++
++The view with focus gets a ring when the keyboard moved the focus there. It follows the view's `borderRadius`, and the view's `outlineOffset` moves it: a negative one draws it inside, which a parent with `overflow: 'hidden'` does not cut off. A view that draws an outline of its own shows that instead. `setControlStyle` changes the ring in every window:
++
++```tsx
++import { setControlStyle } from '@react-native-gpui/core/desktop';
++
++setControlStyle({
++  focusRing: {
++    color: '#20744a',
++    width: 2,
++    offset: 2,
++    roles: ['button', 'link', 'tab', 'checkbox', 'radio'],
++  },
++});
++```
++
++`roles` limits the ring to views with one of those accessibility roles. Leave it out to show the ring on every view that takes focus, except text inputs. `'textbox'` in the list shows it on text inputs too, also when a click focused them, as in a browser.
++
++### Scrolling with the keyboard
++
++The keys of a browser scroll the innermost [`ScrollView`](scrollview) around the focused view that can still move that way. Without a focused view, that is the scroll view around the last press.
++
++| Key                                           | Scrolls               |
++| --------------------------------------------- | --------------------- |
++| Arrow keys                                    | 40 points             |
++| Page Down and Page Up, Space and Shift+Space  | Most of a page        |
++| Home and End, or Command+Up and Down on macOS | To the start, the end |
++| Option+Up and Down on macOS                   | Most of a page        |
++
++A key that a text input or a control takes does not scroll.
++
+ For shortcuts that should work wherever the user is in the app, use [keyboard shortcuts](desktop-keyboard-shortcuts) instead of `onKeyDown`. They are resolved natively, and take precedence over a text input and over menu accelerators.
+ 
+ ## Text input
+diff --git a/docs/desktop-json.md b/docs/desktop-json.md
+index a6dc8fffa90922e8c9c97145dada78fde3f0bea2..19bf5b3b9d886b5c0911bd73367389d8f12ba363 100644
+--- a/docs/desktop-json.md
++++ b/docs/desktop-json.md
+@@ -22,7 +22,7 @@ The `$schema` line gives your editor completion and validation.
+ 
+ `npx react-native run-desktop` records `desktop.json` in the build, and the app's window options reach the running app on every rebuild. You do not have to run `init-desktop` again or edit `desktop/src/main.rs`.
+ 
+-These keys apply: `window.title`, `width`, `height`, `position`, `resizable`, `restoreState`, `titleBar`, `background`, `windowButtons`, `shadow`, `trafficLightPosition`, `cornerRadius`, `windowControlsPosition` and `menuBar`, plus `accessory`.
++These keys apply: `window.title`, `width`, `height`, `minWidth`, `minHeight`, `position`, `resizable`, `restoreState`, `titleBar`, `background`, `windowButtons`, `shadow`, `trafficLightPosition`, `cornerRadius`, `windowControlsPosition` and `menuBar`, plus `accessory`.
+ 
+ A call on the config in `main.rs` after `DesktopAppConfig::from_env_with_defaults(...)`, such as `.title_bar(...)` or `.window_size(...)`, replaces the value from `desktop.json`. `RN_GPUI_WIDTH` and `RN_GPUI_HEIGHT` still win over the size. The other keys (`productName`, `identifier`, `icon`, `urlSchemes`, `singleInstance`, `devMenu`, `tray`, `bundle`) take effect through packaging, or through the `main.rs` that `init-desktop` writes.
+ 
+@@ -162,6 +162,16 @@ The size in points. Defaults to 1024 × 768.
+ 
+ ---
+ 
++### `minWidth`, `minHeight`
++
++The smallest size the user can give the window, in points. Set both.
++
++| Type     |
++| -------- |
++| `number` |
++
++---
++
+ ### `position`
+ 
+ Where the window opens. Omit it to let the platform place the window.
+@@ -196,7 +206,7 @@ The `--hidden` launch argument has the same effect for a single launch, such as
+ 
+ ### `restoreState`
+ 
+-Whether the window remembers its size and position between launches. Defaults to `true`.
++Whether the main window opens with the size, position, display, maximized state and [zoom factor](desktopwindow#setzoomfactor) it had last. A position that is out of reach is dropped, and a window larger than its display is made to fit. A window made smaller than 400 × 300 points opens with that size, or with `width` and `height` where they are smaller. A window that was full screen opens with the size it had before. Defaults to `true`.
+ 
+ | Type      |
+ | --------- |
+diff --git a/docs/desktop-project.md b/docs/desktop-project.md
+index 1d7560b9d79ac54528579502af4868f59d03b2cf..049b2eb51c67053ad32ee23c9ba0535ef21cc2eb 100644
+--- a/docs/desktop-project.md
++++ b/docs/desktop-project.md
+@@ -46,24 +46,29 @@ fn main() {
+ 
+ `DesktopAppConfig` configures the app before it starts:
+ 
+-| Method                             | Description                                                                                                                       |
+-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+-| `window_title(title)`              | The main window's title.                                                                                                          |
+-| `window_size(width, height)`       | The initial size, in points.                                                                                                      |
+-| `window_position(x, y)`            | A fixed initial position.                                                                                                         |
+-| `restore_window_state(bool)`       | Whether size and position are restored from the previous run. On by default.                                                      |
+-| `title_bar(WindowTitleBar)`        | The [title bar](desktop-title-bar) style.                                                                                         |
+-| `traffic_light_position(x, y)`     | Where the macOS traffic lights sit.                                                                                               |
+-| `menu_bar(bool)`                   | Whether the in-window menu bar is shown.                                                                                          |
+-| `quit_on_last_window_closed(bool)` | Whether the app quits when its last window closes.                                                                                |
+-| `tray(TrayConfig)`                 | A [tray](desktop-tray) icon.                                                                                                      |
+-| `dev_menu(bool)`                   | Whether the [dev menu](debugging) is available. On in debug builds by default.                                                    |
+-| `font_smoothing(bool)`             | Overrides canvas font smoothing (`None` by default; `false` disables macOS glyph dilation without changing `AppleFontSmoothing`). |
+-| `js_engine(name)`                  | The [JavaScript engine](js-engines) to use when several are installed.                                                            |
+-| `configure_window(callback)`       | Changes GPUI's public `WindowOptions` before the window opens.                                                                    |
+-| `on_app_ready(callback)`           | Runs with the GPUI `App` once it is ready, to install your own services.                                                          |
+-| `on_window_opened(callback)`       | Runs with the live window after it opens.                                                                                         |
+-| `gpui_first(callback)`             | Builds the window from your own GPUI view. See [Embedding](embedding).                                                            |
++| Method                             | Description                                                                                                                            |
++| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
++| `window_title(title)`              | The main window's title.                                                                                                               |
++| `window_size(width, height)`       | The initial size, in points.                                                                                                           |
++| `window_position(x, y)`            | A fixed initial position.                                                                                                              |
++| `restore_window_state(bool)`       | Whether the window opens as it was in the previous run. On by default.                                                                 |
++| `title_bar(WindowTitleBar)`        | The [title bar](desktop-title-bar) style.                                                                                              |
++| `traffic_light_position(x, y)`     | Where the macOS traffic lights sit.                                                                                                    |
++| `menu_bar(bool)`                   | Whether the in-window menu bar is shown.                                                                                               |
++| `quit_on_last_window_closed(bool)` | Whether the app quits when its last window closes.                                                                                     |
++| `hide_window_on_close(bool)`       | Whether closing the last window hides it, so opening the app again shows it with its state. Needs `quit_on_last_window_closed(false)`. |
++| `multiple_windows(bool)`           | For an app whose windows [run their own JavaScript](desktop-windows#windows-with-their-own-javascript) and are all equal.              |
++| `tray(TrayConfig)`                 | A [tray](desktop-tray) icon.                                                                                                           |
++| `dev_menu(bool)`                   | Whether the [dev menu](debugging) is available. On in debug builds by default.                                                         |
++| `font_smoothing(bool)`             | Overrides canvas font smoothing (`None` by default; `false` disables macOS glyph dilation without changing `AppleFontSmoothing`).      |
++| `browser_scrolling(bool)`          | Whether a wheel gesture stays with one scroll view, as in a browser. Off by default: it moves on at the view's end.                    |
++| `group_arrow_keys(bool)`           | Whether the arrow keys go to the next radio button or tab of a group and press it. On by default; a browser has no such keys.          |
++| `supports_rtl(bool)`               | Whether the app is laid out right to left where the system's language is, as `android:supportsRtl` says. On by default.                |
++| `js_engine(name)`                  | The [JavaScript engine](js-engines) to use when several are installed.                                                                 |
++| `configure_window(callback)`       | Changes GPUI's public `WindowOptions` before the window opens.                                                                         |
++| `on_app_ready(callback)`           | Runs with the GPUI `App` once it is ready, to install your own services.                                                               |
++| `on_window_opened(callback)`       | Runs with the live window after it opens.                                                                                              |
++| `gpui_first(callback)`             | Builds the window from your own GPUI view. See [Embedding](embedding).                                                                 |
+ 
+ Most of these are also available without code through [`desktop.json`](desktop-json). Use `main.rs` for what the file cannot express.
+ 
+diff --git a/docs/desktop-testing.md b/docs/desktop-testing.md
+index 6a34a5d25fb24d0f32c56f08dc6185286fc875f7..08793d01b1abfdcd0873aba74ecc6770d481d0e8 100644
+--- a/docs/desktop-testing.md
++++ b/docs/desktop-testing.md
+@@ -80,12 +80,26 @@ A test run does not disturb whoever is using the machine. While the test driver
+ - opens its windows without making them key or main. With `offscreen: true` they stay hidden. Otherwise, on macOS, they are shown behind every other window. `window.show()` also puts a window behind the others, and `window.focus()` gives it logical focus only.
+ - keeps everything tests use working without operating system focus: `app.setWindowActive()` gives a window focus and key events, pointer input comes from the driver, and screenshots are drawn by the app, not captured from the screen.
+ 
++On macOS, `RN_GPUI_TEST_PASTEBOARD` names a pasteboard that `setRich` of the clipboard module writes to instead of the system clipboard, in builds with the `test-driver` feature.
++
+ `launchApp` checks it on macOS: a test fails if the launched app is the frontmost application once it is idle. The check uses `lsappinfo`; `frontmostApplicationPid()` is exported for your own assertions.
+ 
+ ### Wheel and pinch
+ 
+ `app.scroll(tag, dx, dy, repeat, phase, intervalMs, options)` sends a platform scroll event to the node's centre, the event a trackpad or wheel sends, so it goes through [`onWheel`](desktop-input#wheel-events) handlers before it scrolls anything. `options.lines` sends a mouse wheel notch in lines instead of trackpad pixels, and `options.modifiers` holds keys (`shift`, `control`, `alt`, `platform`). `phase` is `started`, `moved` or `ended`. A negative `dy` scrolls down. `repeat` sends the event that many times, one frame each, and `intervalMs` (at most 200) spaces them: repeat k goes out `k * intervalMs` after the first however long the frames take to draw, so a flick has the same speed on a slow machine. The app's timers wait until the last repeat. `app.pinch(tag, delta, phase, modifiers)` sends a trackpad pinch, where `delta` is the magnification change. `waitForIdle` waits for a wheel event that is still waiting for its handlers.
+ 
++### Native views
++
++`app.click` and `app.press` go to GPUI, which a native view does not hear. `app.nativeEvent({ type, x, y })` sends the event through AppKit instead, so it reaches whatever is under the pointer or has the keyboard (macOS):
++
++```ts
++await app.nativeEvent({ type: 'down', x: 300, y: 200 });
++await app.nativeEvent({ type: 'up', x: 300, y: 200 });
++await app.nativeEvent({ type: 'keyDown', keyCode: 0, characters: 'a' });
++```
++
++The window of a background run is never the key window, so the driver makes the pressed view the first responder itself.
++
+ ### Layout and paint work
+ 
+ `app.layoutStats({ reset })` returns what the window's layout and paint did since the counters were last reset, from gpui-fast's layout statistics: `frames`; `nodesCreated`, `nodesReused`, `nodesFreed`; `styleCompares`, `styleWrites`, `childrenWrites`; `measureCalls`, `measurementsKept`, `measurementsReplayed`; `linesShaped`; `viewsBuilt` and `viewsReused`; `layerFramesComposited`, `layerFramesRepainted`, `tilesDirtied`, `layerRebuildsForInput` and `layersDemoted` for scroll layers; `layoutNodes`, the nodes the window holds; `targetAtCalls` and `targetAtMs`, the lookups of the view under the pointer that the hover pass makes after keyboard input, and their time; `scrollEvents` and `scrollEventsWholePixel`, the precise scroll events and how many moved by a whole number of device pixels on both axes; and in milliseconds `buildMs`, `prepaintMs`, `paintMs`, `computeLayoutMs`, `measureMs` and `shapeMs`. The counts always run. The times are zero until the first call with `reset: true`, so start a measurement with one, do the work, and read it with another `reset: true` call, which also starts the next interval. Divide by `frames` for a per-frame figure. Frames that the driver draws itself count too.
+@@ -94,7 +108,7 @@ A test run does not disturb whoever is using the machine. While the test driver
+ 
+ A background run opens its windows on the display `RN_GPUI_TEST_DISPLAY` names, centred in it; `launchApp` and the runtime default to the secondary display when there is one. Hidden windows are placed there too. `RN_GPUI_TEST_DISPLAY` chooses another: `main`, `secondary`, or an index into `app.displays()`. A display that does not exist falls back to the main one, with a log line. `app.displays()` lists the displays and their bounds in the app's coordinates.
+ 
+-A window ordered behind the others can be covered by them, and macOS stops presenting frames for a covered (occluded) window, so a test that reads the real screen back with `app.compositeScreenshot()` needs the window in front. `RN_GPUI_TEST_ON_TOP=1` orders the window front without activating the app or giving it focus; the compositor test of native views sets it.
++A window ordered behind the others can be covered by them, and macOS stops presenting frames for a covered (occluded) window, so a test that reads the real screen back with `app.compositeScreenshot()` needs the window in front. `RN_GPUI_TEST_ON_TOP=1` orders the window front without activating the app or giving it focus; the compositor test of native views sets it. `RN_GPUI_TEST_OFF_DISPLAY=1` puts it beyond every display instead, where nobody sees it (macOS). The system can hand out the frame before the last one there, so take the screenshot twice and use the second.
+ 
+ `RN_GPUI_TEST_DISPLAY=retina` opens the window on the display with the highest scale factor when that is at least 2, and on the main display otherwise. Use it for a test that depends on the display's own scale, which no override changes: AppKit places a native view (`NativeViewFixture`, a web view) at the real display's scale, so the layout of such a test, which is at 2x, only matches a 2x display. Choose it by scale and not by `main` or `secondary`, because which display is main changes with the arrangement. A test that does not care about the scale keeps the default, the secondary display, to stay out of the user's way. `app.displays()` reports each display's `scaleFactor` (macOS; `null` elsewhere), so a test can skip when it finds no 2x display.
+ 
+@@ -155,22 +169,23 @@ Baselines are stored next to the test, in `__screenshots__/gpui/<platform>-<arch
+ 
+ `DesktopApp` also drives the desktop shell, so tests can cover menus, windows and the tray:
+ 
+-| Area             | Methods                                                                                                                                      |
+-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+-| Windows          | `setWindowSize`, `getWindowBounds`, `focusWindow`, `setWindowActive`, `listWindows`, `windowState`, `windowClose`, `osCloseWindow`, `reopen` |
+-| File drops       | `dragFiles`, `dropFiles`, `dragFilesExit`                                                                                                    |
+-| Menus            | `getAppMenu`, `triggerMenuItem`, `menuBarState`, `openMenuBarMenu`                                                                           |
+-| Context menus    | `getContextMenu`, `selectContextMenuItem`, `dismissContextMenu`                                                                              |
+-| Dev menu         | `showDevMenu`, `getDevMenu`, `devMenuPerform`, `closeDevMenu`                                                                                |
+-| Tray             | `trayInstall`, `trayState`, `trayClick`, `trayHide`, `trayDestroy`                                                                           |
+-| Dialogs          | `alertState`, `alertRespond`, `alertEscape`                                                                                                  |
+-| Share and links  | `shareOpen`, `shareAnchor`, `shareChoose`, `openUrl`                                                                                         |
+-| Clipboard        | `clipboardText`, `setClipboardText`                                                                                                          |
+-| Pointer and keys | `mouseDown`, `mouseUp`, `mouseMove`, `focus`, `press`, `typeText`, `drag`, `scroll`, `pinch`, `hover`                                        |
+-| Accessibility    | `a11yTree`, `a11yNode`                                                                                                                       |
+-| Other            | `tree`, `screenshot`, `reload`, `getPerfMonitor`, `readLogs`, `allowErrors`, `assertNoErrors`                                                |
+-
+-`alertState` returns the title, buttons and fields of the alert on screen, and `alertRespond(button, texts)` types into its fields and presses a button. On macOS the alert is a system sheet that a test cannot press, so the driver answers it directly; set `RN_GPUI_ALERT_DIALOG=1` in `env` to make macOS show the same dialog window that Windows and Linux use. `shareOpen` and `shareChoose` do the same for the macOS share picker.
++| Area             | Methods                                                                                                                                                          |
++| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| Windows          | `setWindowSize`, `getWindowBounds`, `focusWindow`, `setWindowActive`, `listWindows`, `windowState`, `windowClose`, `pressCloseButton`, `osCloseWindow`, `reopen` |
++| File drops       | `dragFiles`, `dragText`, `dropFiles`, `dragFilesExit`                                                                                                            |
++| Drags out        | `draggedOut`                                                                                                                                                     |
++| Menus            | `getAppMenu`, `triggerMenuItem`, `menuBarState`, `openMenuBarMenu`                                                                                               |
++| Context menus    | `getContextMenu`, `selectContextMenuItem`, `dismissContextMenu`                                                                                                  |
++| Dev menu         | `showDevMenu`, `getDevMenu`, `devMenuPerform`, `closeDevMenu`                                                                                                    |
++| Tray             | `trayInstall`, `trayState`, `trayClick`, `trayHide`, `trayDestroy`                                                                                               |
++| Dialogs          | `alertState`, `alertRespond`, `alertEscape`, `savePanelName`, `answerSavePanel`                                                                                  |
++| Share and links  | `shareOpen`, `shareAnchor`, `shareChoose`, `openUrl`                                                                                                             |
++| Clipboard        | `clipboardText`, `setClipboardText`                                                                                                                              |
++| Pointer and keys | `mouseDown`, `mouseUp`, `mouseMove`, `focus`, `press`, `typeText`, `drag`, `scroll`, `pinch`, `hover`                                                            |
++| Accessibility    | `a11yTree`, `a11yNode`                                                                                                                                           |
++| Other            | `tree`, `screenshot`, `reload`, `getPerfMonitor`, `readLogs`, `allowErrors`, `assertNoErrors`                                                                    |
++
++`alertState` returns the title, buttons, fields and checkbox state of the alert on screen, and `alertRespond(button, texts, checked)` types into its fields, sets its checkbox and presses a button. On macOS the alert is a system sheet that a test cannot press, so the driver answers it directly; set `RN_GPUI_ALERT_DIALOG=1` in `env` to make macOS show the same dialog window that Windows and Linux use. `shareOpen` and `shareChoose` do the same for the macOS share picker. With `RN_GPUI_TEST_FAKE_NATIVE_UI=1`, context menus, the save panel and drags out of the window never reach the screen: `draggedOut` returns what a drag took along, by pasteboard type.
+ 
+ By default a test fails if the app logs an error. Use `app.allowErrors(/pattern/)` for the ones you expect.
+ 
+@@ -191,11 +206,13 @@ Tests launch hidden windows by default. Use a visible window when you want to wa
+ RN_GPUI_TEST_HEADLESS=1 npm run test:e2e -- stretch side-borders
+ ```
+ 
+-With `RN_GPUI_TEST_HEADLESS=1` in the environment, a `test-driver` build starts on GPUI's test platform instead of AppKit, X11/Wayland or Win32. The bundle, the bootstrap, the React instance and the driver socket are the same, and `launchApp` passes the variable through, so a spec runs unchanged. No window, display or window server is used: the run works in a sandbox, over SSH or in a CI job with no display. `screenshot` draws the window's scene offscreen with Metal where a GPU can be made, and on the CPU (tiny-skia) where it cannot; `GPUI_TEST_RENDERER=cpu` always uses the CPU. The test platform has one 1920x1080 display at 2x.
++With `RN_GPUI_TEST_HEADLESS=1` in the environment, a `test-driver` build starts on GPUI's test platform instead of AppKit, X11/Wayland or Win32. The bundle, the bootstrap, the React instance and the driver socket are the same, and `launchApp` passes the variable through, so a spec runs unchanged. No window, display or window server is used: the run works in a sandbox, over SSH or in a CI job with no display. `screenshot` draws the window's scene offscreen with Metal where a GPU can be made, and on the CPU (tiny-skia) where it cannot; `GPUI_TEST_RENDERER=cpu` always uses the CPU. The test platform has one 1920x1080 display at 2x, and its system is light, or dark with `RN_GPUI_TEST_APPEARANCE=dark`. It draws a window after every update that changed it; with `RN_GPUI_TEST_DRAW_ON_FRAMES=1` it draws at most once in 16 ms, as a display makes a window do, which is what a measurement of the app's work wants.
+ 
+ The CPU renderer draws text, borders, rounded clips, box shadows and images the way Metal does, pixel for pixel. Gradients differ in their first and last pixel column only. It does not draw effect groups (`opacity` below 1 on a view with children, `filter` blur and drop shadow), blend modes, masks (`MaskedView`) or native views: a view inside one is missing from the screenshot. Specs that check those need a windowed run.
+ 
+-What the test platform does not have: the app menu, the Dock menu, tray icons, system tooltips, the accessibility tree, the system clipboard (it keeps its own), window activation (so specs that need a focused window fail), window states the platform owns (minimize and zoom panic, hide is not reported), a second launch handing over its arguments, and the real display list. Timers run on GPUI's clock, which the headless run loop moves along with the wall clock. Specs that use the missing features fail headless. The rn-gpui-tester parallel pass gives 338 passed and 53 failed headless, against 390 and 10 windowed.
++What the test platform does not have: the app menu, the Dock menu, tray icons, system tooltips, the accessibility tree (unless `GPUI_A11Y_ACTIVE=1` is set), the system clipboard (it keeps its own), window activation (the main window is active from the start and stays so), window states the platform owns (minimize and zoom panic, hide is not reported), a second launch handing over its arguments, and the real display list. Timers run on GPUI's clock, which the headless run loop moves along with the wall clock. Specs that use the missing features fail headless. The rn-gpui-tester parallel pass gives 338 passed and 53 failed headless, against 390 and 10 windowed.
++
++On macOS the headless run loop also turns the main thread's `CFRunLoop`, so a framework that answers on it works: a `WKWebView` loads and runs its page, though it draws nothing.
+ 
+ ## Unit tests
+ 
+diff --git a/docs/desktop-windows.md b/docs/desktop-windows.md
+index ba7bd3bc0624cabf37d9607b48eb116c416ff2ef..e580880c04cd760015d5d3a638435df872448019 100644
+--- a/docs/desktop-windows.md
++++ b/docs/desktop-windows.md
+@@ -3,7 +3,7 @@ id: desktop-windows
+ title: Windows
+ ---
+ 
+-An app opens with one window, the main window. The `DesktopWindow` class opens more, and lets you move, resize, minimize and close any of them. Every window renders its own React tree, and all windows share one JavaScript runtime, so state kept in a module is visible to every window.
++An app opens with one window, the main window. The `DesktopWindow` class opens more, and lets you move, resize, minimize and close any of them. Every window renders its own React tree. Windows opened with `DesktopWindow.open` share one JavaScript runtime, so state kept in a module is visible to all of them.
+ 
+ ```tsx
+ import {
+@@ -36,6 +36,41 @@ async function openPreferences() {
+ 
+ `open` resolves with a `DesktopWindow` for the new window. The options, and every method of the window, are in the [`DesktopWindow`](desktopwindow) reference.
+ 
++## Windows with their own JavaScript
++
++`DesktopWindow.openApp` opens another copy of the main window. It starts the app's JavaScript again, in a runtime and on a thread of its own:
++
++```tsx
++await DesktopWindow.openApp({ url: 'myapp://documents/42' });
++```
++
++Use it for an app whose windows are independent, such as an editor with a window per project:
++
++- State kept in a module belongs to one window. Windows share what native modules share, such as files and `AsyncStorage`, and have to tell each other about changes.
++- One window's JavaScript does not hold up another. All windows are drawn on the main thread.
++- `MAIN_WINDOW_ID`, `Dimensions`, `AppState`, `Linking.getInitialURL()`, `Appearance.setColorScheme()` and the shortcuts and menus an app registers are about the window whose JavaScript asks. The application menu is one for the app: the window that set it last has it.
++- A reload, or a fatal error, restarts the JavaScript of one window. If the JavaScript heap of a window is full, that window starts again and the others go on.
++- Closing the window ends its JavaScript and frees its memory. The app goes on until its last window is closed.
++
++For an app whose windows are all equal, as in a browser, set [`multiple_windows(true)`](desktop-project) on the `DesktopAppConfig` in `desktop/src/main.rs`:
++
++- Closing the last window ends its JavaScript too, and does not only hide the window. On macOS the app stays in the Dock. Its icon, or a link, then opens a window at the place that the main window had.
++- A link opens in the window in front, and brings it forward.
++- All windows have the same zoom factor.
++
++Rust code can serve the windows, and act when none is open. Register these functions before the app starts:
++
++| Function                        | Does                                                                                                                                                                       |
++| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `open_app_window`               | Opens a window, as `DesktopWindow.openApp` does.                                                                                                                           |
++| `show_app_window`               | Restores, shows and focuses the window of a host.                                                                                                                          |
++| `register_menu_action`          | Runs a function for an item of the application menu, in place of its `onPress`.                                                                                            |
++| `register_launch_handler`       | Decides what [another start of the app](desktop-app#a-second-launch) does.                                                                                                 |
++| `register_host_closing_handler` | Runs a function when a window has closed, before its JavaScript ends. The JavaScript still gets events and can call modules, so this is the time to save what is not saved. |
++| `register_host_ended_handler`   | Runs a function when the JavaScript of a closed window has ended, to drop what was kept for it.                                                                            |
++
++A native module is made once for each runtime. Its Rust events handle tells which with [`host()`](native-modules-rust#events), and C++ modules read `rngpui::currentHost()` in their constructor.
++
+ ## Transparent windows
+ 
+ By default a window is opaque. Set `background` to let the desktop show through:
+@@ -161,8 +196,8 @@ A tray popover is a window like the others here: no title bar, the same frame, a
+ 
+ ## Main window options
+ 
+-The size, position and title bar of the main window are set in [`desktop.json`](desktop-json#window), not in code. By default the window remembers its size and position between launches; set `window.restoreState` to `false` to turn that off.
++The size, position and title bar of the main window are set in [`desktop.json`](desktop-json#window), not in code. By default the window opens as it was last closed, with its size, position, maximized state and zoom factor; set `window.restoreState` to `false` to turn that off.
+ 
+ ## Window size in React
+ 
+-`useWindowDimensions()` and `Dimensions` describe the app's main window and not the screen. To measure another window, or a part of your layout, use `onLayout`.
++`useWindowDimensions()` and `Dimensions` describe the main window of the JavaScript that asks and not the screen. To measure another window, or a part of your layout, use `onLayout`.
+diff --git a/docs/desktopwindow.md b/docs/desktopwindow.md
+index 2244bfefda4c03712ad969ce80a1e37cbbc39c82..a98d5d0aa642926b80455ef634eabbb42d41303f 100644
+--- a/docs/desktopwindow.md
++++ b/docs/desktopwindow.md
+@@ -3,7 +3,7 @@ id: desktopwindow
+ title: DesktopWindow
+ ---
+ 
+-Opens windows and controls them. An app opens with one window, the main window; `DesktopWindow` opens more and lets you move, resize, minimize and close any of them. Every window renders its own React tree, and all windows share one JavaScript runtime, so state kept in a module is visible to every window.
++Opens windows and controls them. An app opens with one window, the main window; `DesktopWindow` opens more and lets you move, resize, minimize and close any of them. Every window renders its own React tree. Windows opened with `open()` share one JavaScript runtime, so state kept in a module is visible to all of them; a window opened with [`openApp()`](#openapp) has a runtime of its own.
+ 
+ Every method returns a promise. A method the operating system cannot perform rejects with a [`DesktopError`](desktop#desktoperror) whose `code` is `unsupported`. For how windows look and behave on each platform, see [Windows](desktop-windows).
+ 
+@@ -52,6 +52,23 @@ Opens a window that renders a component registered with `AppRegistry`, and resol
+ 
+ ---
+ 
++### `openApp()`
++
++```tsx
++static openApp(options?: OpenAppWindowOptions): Promise<DesktopWindow>;
++```
++
++Opens another copy of the app's main window, which starts the app's JavaScript again in a runtime of its own. Resolves as soon as the window exists; its content follows. See [Windows with their own JavaScript](desktop-windows#windows-with-their-own-javascript).
++
++| Option            | Type   | Description                                                               |
++| ----------------- | ------ | ------------------------------------------------------------------------- |
++| `props`           | object | Passed to the app's component.                                            |
++| `url`             | string | What `Linking.getInitialURL()` answers in the new window.                 |
++| `width`, `height` | number | The size of the content. Defaults to the size the app is configured with. |
++| `x`, `y`          | number | The position on the screen. Defaults to the middle.                       |
++
++---
++
+ ### `all()`
+ 
+ ```tsx
+@@ -98,7 +115,9 @@ Changes the title.
+ setZoomFactor(factor: number): Promise<void>;
+ ```
+ 
+-Scales the window's content: `1` is the natural size and `2` doubles it. The content is laid out at the window's size divided by the factor, so `useWindowDimensions()` reports less room when zoomed in, and pointer input follows the zoomed content. The factor is clamped to 0.25 to 5 and lasts until the window closes. The app remembers it: listen for `stateChange` events (they carry `zoomFactor`), save the value, and call `setZoomFactor()` on the next launch.
++Scales the window's content: `1` is the natural size and `2` doubles it. The content is laid out at the window's size divided by the factor, so `useWindowDimensions()` reports less room when zoomed in, and pointer input follows the zoomed content. The factor is clamped to 0.25 to 5. The main window opens with the factor it had last, unless [`window.restoreState`](desktop-json#restorestate) is off. A window opened with `open()` starts at `1`: to remember its factor, listen for `stateChange` events (they carry `zoomFactor`), save the value, and call `setZoomFactor()` when it opens. In an app with [`multiple_windows`](desktop-windows#windows-with-their-own-javascript), the windows with their own JavaScript all take the factor.
++
++As in Chromium, borders stay whole pixels of the display at every factor, and [thin scroll bars](scrollbar#thin-bars) keep their size on screen.
+ 
+ Menus and popovers that the system positions from window coordinates are not scaled with the content yet. A [`tooltip`](view#tooltip) is.
+ 
+@@ -599,7 +618,7 @@ Returns the `DesktopWindow` the component is rendered in.
+ function useDesktopWindowId(): number;
+ ```
+ 
+-Returns just the id of the current window. The main window has the id `MAIN_WINDOW_ID`.
++Returns just the id of the current window. The main window has the id `MAIN_WINDOW_ID`, which in a window opened with [`openApp()`](#openapp) is that window's own.
+ 
+ ---
+ 
+diff --git a/docs/fabric-native-components.md b/docs/fabric-native-components.md
+index c432c13f62ed78dd1c82d8d0b4711e37ad9b6384..a69d2a463ba7bf546bb6f9a627d49c8103257650 100644
+--- a/docs/fabric-native-components.md
++++ b/docs/fabric-native-components.md
+@@ -145,6 +145,8 @@ The context passed to every method does the rest:
+ - `Spec::measure(props, constraint)` is a function of the trait, with no `self`, that Yoga calls on the layout thread to size a `measured` component under the room it offers: `constraint` has `min_width`, `min_height`, `max_width` and `max_height` (a maximum is infinite on an open axis), and the function returns `Some(MeasuredSize { width, height })`, or `None` to keep the size last reported with `set_intrinsic_size`. Core clamps the result to the constraint. It has no context, `App` or `Window`, because the layout thread owns none; derive the size from `props`, and for text call `react_native_gpui::host_component::measure_text(text, &TextStyle { family, size, weight, .. }, constraint.text_width())`, which sets the text with the same fonts and rounding as `Text` and wraps it to the width. A label that wraps, or a button as wide as its caption plus its padding, is sized in the layout pass itself, with no second pass through state.
+ - `cx.set_intrinsic_size(width, height)` reports the size of a `measured` component, and `cx.set_insets(top, right, bottom, left)` reports the padding a `container` needs around its children.
+ 
++- `cx.unrounded()` is where layout had a `measured` component before it rounded the frame to device pixels: how far it is from the frame's left and top edge, and its width. Text that `measure` wrapped has to be drawn at that width: at the rounded one a line can break elsewhere.
++
+ - `cx.app()` returns `Option<&mut gpui::App>`, the `App` GPUI gave whatever called the component: a mount (`create` and `update`), a frame (`render`) or a command. Use it to create entities with `app.new(...)`, subscribe to them, or read a global such as a theme. It is `None` after the method returns, so do not keep the borrow, but an `Entity` created through it can be stored in the component and read in a later call.
+ 
+ ```rust
+@@ -216,9 +218,75 @@ The node becomes focusable, and keeps `onFocus`, `onBlur`, `onKeyDown` and `onKe
+ - `on_key_up` runs for every release. Return `true` to keep it from `onKeyUp`.
+ - `on_edit_command` receives Undo, Redo, Cut, Copy, Paste and Select All from the Edit menu and its accelerators, with or without a text selection. Return `false` for a command the component does not handle.
+ - For typed and composed text, call `window.handle_input` from `handle_input`, which runs on every paint of the node, and return `true` from `takes_text`. The node then counts as a text input: a [keyboard shortcut](desktop-keyboard-shortcuts) fires while it has focus only if it sets `allowInTextInput`, and Space and Enter are typed instead of pressing an `accessible` view.
++- Return `true` from `takes_dropped_text` to have text dragged over the node dropped on it. `on_text_dropped` then gets the text and its position in the window, once the node has focus.
+ 
+ A `ComponentRenderer` returns the same trait from `interactive`. A component in a [native tree](#native-trees) has no node of its own and cannot use it.
+ 
++### Selectable text
++
++A component that draws text itself can be part of the window's text selection, so that a drag runs from a `Text` through the component and on. It answers `selectable_text` with its text as blocks (a paragraph, a code block, a table cell), and core follows the pointer, scrolls at the edges, copies and opens the menu:
++
++```rust
++use std::rc::Rc;
++
++use react_native_gpui::extensions::selection::{SelectableText, SelectedText};
++
++fn selectable_text(&self, _node: &ComponentNode, _cx: &mut App) -> Option<Rc<dyn SelectableText>> {
++    Some(self.text.clone())
++}
++
++fn set_selected_text(&self, _node: &ComponentNode, selected: Option<SelectedText>, _cx: &mut App) -> bool {
++    // Keep the part to highlight. Return whether the node looks different.
++    self.highlight.replace(selected) != selected
++}
++
++fn on_mouse_down(&self, event: &MouseEvent, cx: &mut InputContext) -> Propagation {
++    cx.select_text(event);
++    Propagation::Stop
++}
++```
++
++`SelectableText` maps a point to a position, and copies a part of the text as plain text and HTML. `copy_source` can give the source of a selection that starts and ends in one document instead, such as its Markdown; nodes that show parts of one document name it in `source_group`. Core can keep the value after the component is unmounted, so it must not borrow from the node.
++
++### What is at a point
++
++Three more hooks of a `ComponentRenderer` say what the component draws at a point of its own:
++
++- `picture_at` gives the URI of a picture. The menu there has Copy Image and Save Image As. In a component with `selectable_text` a drag takes the picture out of the window as a file.
++- `link_at` gives a link with its text and HTML, which a drag takes along instead of selecting. Return nothing for a link that leads nowhere.
++- `tooltip_at` gives a tooltip, ahead of the `tooltip` of the view around the component.
++
++### Parts
++
++A component that draws a document in one node lists what is in it from `parts`: headings, paragraphs, links, pictures, checkboxes. Each `Part` has an id, a role, its box in the node, and a label or value, and can have children.
++
++```rust
++use react_native_gpui::extensions::{Part, PartFocus, PartsWanted, RectF};
++
++fn parts(&self, _node: &ComponentNode, wanted: PartsWanted) -> Arc<[Part]> {
++    let links = self.links.iter().map(|link| {
++        let mut part = Part::new(link.id, gpui::Role::Link, link.bounds);
++        part.label = Some(link.text.clone());
++        part.url = Some(link.url.clone());
++        part.focus = Some(PartFocus {
++            around: link.lines.clone(),
++            ..Default::default()
++        });
++        part
++    });
++    match wanted {
++        PartsWanted::FocusStops => links.collect(),
++        PartsWanted::All => self.with_text_between(links),
++    }
++}
++
++fn activate_part(&self, _node: &ComponentNode, id: u64, handle: &StoreHandle, _: &mut Window, _: &mut App) {
++    // A press from the keyboard or a screen reader.
++}
++```
++
++`PartsWanted::All` is only asked for while an assistive technology reads the window, so the rest of the time the component lists no more than its Tab stops. Core draws the focus ring around `PartFocus::around` and scrolls the part into view. `parts` runs whenever the node is rendered, so a component with many of them keeps the `Arc` and gives the same one until something changed: core does no more work for a list it has seen.
++
+ ### Hooks for a module that needs the whole window
+ 
+ A module that links a UI library whose views expect a particular window root (for overlays, say) registers two opt-in hooks from `rn_gpui_register`. An app that links no such module sees no change.
+diff --git a/docs/image.md b/docs/image.md
+index 54d122110ba4938768acdfe457bf0bf1c4c30e58..de3a183773a5876532cbc08342385df826e4ab0f 100644
+--- a/docs/image.md
++++ b/docs/image.md
+@@ -12,5 +12,12 @@ None. This page has no props of its own on desktop.
+ ## Differences
+ 
+ - Some props that exist only for mobile image pipelines have no effect; each is marked "Not supported on desktop yet" upstream.
+-- Still images of more than one megapixel are decoded at the size they are shown (layout size times the display's scale factor, per `resizeMode`) on a background thread, and only the encoded file is kept in memory after the picture is on the GPU. A 4000 x 3000 photo shown at 200 x 150 points costs about a megabyte instead of 48. The image appears when that decode finishes; `defaultSource` shows until then. The decode runs again when the image is shown larger, for instance after a resize or a change of display scale. `Image.getSize` still reports the size of the file.
+-- Animated images (GIF and animated WebP) and images with `tintColor`, `blurRadius` or `resizeMode="repeat"` are decoded at full size and keep their pixels in memory. Images of up to one megapixel, such as icons and thumbnails, are decoded with their view and keep their pixels too.
++- Still images of more than 9,216 pixels (96 x 96) are decoded at the size they are shown (layout size times the display's scale factor, per `resizeMode`) on a background thread, and only the encoded file is kept in memory after the picture is on the GPU. A 4000 x 3000 photo shown at 200 x 150 points costs about a megabyte instead of 48. The image appears when that decode finishes; `defaultSource` shows until then. The decode runs again when the image is shown larger, for instance after a resize or a change of display scale. `Image.getSize` still reports the size of the file, and for an SVG the size a browser gives it: its `width` and `height`, or what its `viewBox` says about a missing one.
++- Animated images (GIF, animated WebP and animated PNG) and images with `tintColor`, `blurRadius` or `resizeMode="repeat"` are decoded at full size and keep their pixels in memory. Smaller images, such as icons, are decoded with their view and keep their pixels too.
++- An SVG is drawn with exactly the pixels it covers on screen, also while a transform scales it, and stays sharp when it is zoomed. A still image of more than 9,216 pixels is decoded again, with the pixels that show, when a transform enlarges it. Where it covers more than about eight million pixels, only the part in sight is decoded, with a coarse picture behind it until that is done.
++- An SVG that cannot be read to its end fails with `onError`, as in a browser.
++- Animated images play while their window can be seen and they are in sight, at the delays and for as many rounds as the file names. A file that names a delay below 10 ms plays at 100 ms a frame, as in browsers.
++- Pictures from the web are kept on disk, up to 100 MB in the app's cache folder, for as long as their `Cache-Control` or `Expires` header says, and are asked about with `ETag` or `Last-Modified` after that, as in a browser. An answer marked `no-store` is not kept.
++- A photo that its EXIF data turns has the size it is shown at, in the layout and in `Image.getSize`.
++- A `data:` image can be Base64 or percent-encoded. One with more than twice the pixels it needs is shrunk to its box before it is drawn, so a large icon shown small stays smooth.
++- ICO files are supported, with PNG and with bitmap frames. The largest frame is shown.
+diff --git a/docs/javascript-environment.md b/docs/javascript-environment.md
+index dbf412be04a5568cb52664f4154c072b09da2cb7..c630e4cd3db5b5c119f9aef4d0e83b6dcee05814 100644
+--- a/docs/javascript-environment.md
++++ b/docs/javascript-environment.md
+@@ -103,6 +103,7 @@ Many standard functions are also available on all the supported JavaScript runti
+ - `md [console.{log, warn, error, info, debug, trace, table, group, groupCollapsed, groupEnd}](https://developer.chrome.com/devtools/docs/console-api)`
+ - [`XMLHttpRequest`, `fetch`](https://reactnative.dev/docs/0.87/network)
+ - [`{set, clear}{Timeout, Interval, Immediate}, {request, cancel}AnimationFrame`](https://reactnative.dev/docs/0.87/timers)
++- [`navigator.scheduling.isInputPending`](https://developer.mozilla.org/en-US/docs/Web/API/Scheduling/isInputPending), which tells whether a key, a press or another discrete event waits for the thread. It takes no options.
+ 
+ #### ECMAScript 2015 (ES6)
+ 
+diff --git a/docs/js-engines.md b/docs/js-engines.md
+index 3fd01c9442eac524ee4bba47b28cebaf1954414d..167162e389c7f0f9799ad086382685194a76c3db 100644
+--- a/docs/js-engines.md
++++ b/docs/js-engines.md
+@@ -38,6 +38,18 @@ with `REACT_NATIVE_DEBUG_OPTIMIZED`) include V8 Inspector (CDP) support for
+ `Runtime`, `Debugger`, `Profiler`, and `HeapProfiler`, as well as CPU sampling
+ profiles; release builds omit inspector state.
+ 
++It compiles a function when it is first called. Some seconds after the start,
++once JavaScript has been quiet, it writes what it compiled to `v8-code-cache` in
++the app's cache folder, and later launches take the code from there. The file is
++used only for the same bundle, V8 version and V8 flags, and only when it is
++whole. `RN_GPUI_V8_CODE_CACHE` names another file; an empty value turns it off.
++
++`TextEncoder`, `TextDecoder` (UTF-8), `atob` and `btoa` are native globals.
++
++The heap may grow to 384 MB. At that limit the runtime doubles it once and
++[`AppState`](appstate) sends `memoryWarning`, so the app can drop what it can
++load again. A heap that fills the doubled limit ends the process.
++
+ ## Writing an engine package
+ 
+ An engine package declares itself in the `platforms.desktop.jsEngine` entry of its `react-native.config.js`. Core has no engine-specific code, so everything an engine provides is a capability it plugs in.
+@@ -86,6 +98,8 @@ Everything else is optional, and core checks before using it:
+ 
+ - `nodeAddons`: a loader that creates a Node-API environment for a runtime and loads an addon file. Without it, loading an addon throws an error that names the engine.
+ - `makeFeatureFlagsOverrides`: React Native feature flags the engine needs.
++- `makeRuntime`: a second runtime without the parts React Native adds. Worklets run in it, and without it `@react-native-gpui/worklets` needs `@react-native-gpui/hermes` to be installed too.
++- `onTimeZoneChange`: called when the system's time zone changes while the app runs (macOS), for an engine that keeps the zone it started in.
+ 
+ The debugger needs no hook of its own: the runtime's `getRuntimeTargetDelegate()` is the debugger integration. An engine without one gets React Native's fallback, where the console and network inspection work but breakpoints do not.
+ 
+diff --git a/docs/memory.md b/docs/memory.md
+index 02e2173fbd803e346e358103508222c19d306a23..a49cbcd5cd0cdeb62312dc8165d306c4c5a93859 100644
+--- a/docs/memory.md
++++ b/docs/memory.md
+@@ -23,7 +23,7 @@ The renderer's share does not grow with the depth of the tree. After the tree is
+ 
+ With a 1024×768 window and nothing mounted, the tester's physical footprint settles at about 65 MB: 36 MB for the window's drawable surfaces (12.6 MB each at this size, three of them), about 12 MB of heap and the rest the process's own mappings. The asset catalogs, ICU data and the Metal shader cache that a process maps are file-backed and clean, so they do not count toward the footprint.
+ 
+-While the window is drawing, the footprint is about 100 MB higher. That is the GPU driver's working memory for rendering, which any process using Metal gets from its first render pass (a program that only clears a texture holds the same), and the driver gives it back about a second after the last frame. A window that draws at least once a second, such as one with a blinking caret or a running animation, keeps it.
++While the window is drawing, the footprint is about 100 MB higher. That is the GPU driver's working memory for rendering, which any process using Metal gets from its first render pass (a program that only clears a texture holds the same), and the driver gives it back about a second after the last frame. A window that draws at least once a second, such as one with a blinking caret, keeps it. A looping native-driver animation on macOS stops drawing once it has gone round (see [Performance](performance#animations-that-never-end)).
+ 
+ ## Measuring it
+ 
+diff --git a/docs/modal.md b/docs/modal.md
+index ff377d674535d354010ad1680070ee6d75a8505c..fcfbae1ec360232cf3c5d62f594d135d6b622458 100644
+--- a/docs/modal.md
++++ b/docs/modal.md
+@@ -12,4 +12,7 @@ None. This page has no props of its own on desktop.
+ ## Differences
+ 
+ - `onRequestClose` is called when Escape is pressed while the modal is open, and when the window's close button is pressed. The modal, and the window, stay until JavaScript hides the modal.
++- `animationType="fade"` fades the modal and its backdrop in, and out again when `visible` turns false. `"slide"` shows and hides it at once.
++- Focus moves into the modal when it opens and back when it closes. See [Accessibility](accessibility#platform-specific-props-that-work-on-desktop).
++- Nothing behind an open modal is hovered or sets the cursor.
+ - `onDismiss` is called after the modal has been hidden.
+diff --git a/docs/native-modules-rust.md b/docs/native-modules-rust.md
+index 3215da54c1caab0ef915d28628aae26eb569bf22..51cdf5bacfc54badb00e74ba0966483f9f39e424 100644
+--- a/docs/native-modules-rust.md
++++ b/docs/native-modules-rust.md
+@@ -144,6 +144,8 @@ subscription.remove();
+ 
+ For a module used through `NativeEventEmitter`, the events handle also has `send_event(name, body)`, and the specification declares `addListener` and `removeListeners`.
+ 
++An app may open [windows with their own JavaScript](desktop-windows#windows-with-their-own-javascript). A module is made once for each of them, and its events reach only the JavaScript it was made for. `events.host()` is the id of that host, for a module that keeps state per window outside its instance.
++
+ ## Registering
+ 
+ An app registers the modules it owns in `main`, before `run_with`:
+diff --git a/docs/native-views.md b/docs/native-views.md
+index ef4aafc6613b68199b9e254b5f94185e8959f8d7..0eb9789ed9684f42bf7cf71263047e17a656c46d 100644
+--- a/docs/native-views.md
++++ b/docs/native-views.md
+@@ -113,6 +113,7 @@ impl MapViewSpec for Map {
+ Core owns the surface from the moment it creates it:
+ 
+ - it sets the surface's bounds from the node's layout every frame, so the view follows layout, resizes, scrolling and animation;
++- on macOS it clips the view to every ancestor that clips its children, and to its rounded corners. The view keeps its whole size and only the part inside shows;
+ - it hides the surface when the node is hidden, for example by `backfaceVisibility: 'hidden'`. A `display: 'none'` view is not mounted by React Native at all, so it is destroyed and created again when shown;
+ - it removes the surface when the node unmounts.
+ 
+@@ -141,6 +142,24 @@ fn create_view(&mut self, props: &MapViewProps, parent: &NativeViewParent<'_>, w
+ 
+ `event_sender()` returns a `MapViewEventSender` with the same typed methods as `cx.events()`. It is cloneable and belongs to the main thread, which is where platform views call back. Call it from a callback on another thread only after hopping to the main thread. An event is delivered on a later turn, in order with the others, and it is dropped without effect if the node has unmounted by then.
+ 
++## Keyboard focus
++
++On macOS a native view shares one keyboard focus with React Native. It has the focus while it, or a view inside it, is the window's first responder:
++
++- when it becomes the first responder, for example by a click, the `TextInput` that had the focus blurs;
++- when a React Native view is focused, or the user presses one, the native view resigns;
++- when its node is hidden or unmounts while it has the focus, the window takes the keyboard back.
++
++To focus the view from your own code, call `makeFirstResponder:` on its window. There is nothing to report to core.
++
++While the native view has the focus it gets each key first, `Cmd` and `Ctrl` combinations through `performKeyEquivalent:`. A combination it answers with `NO` goes on to the app's accelerators and `onKeyDown` handlers. The Edit menu's items act on the native view, which has to answer the standard actions, such as `copy:`.
++
++The same menu items act on a window that a module opens itself, such as an `NSWindow` or an `NSAlert` with a text field, while that is the key window: the Edit menu on its first responder, and Minimize, Zoom, Close and Enter Full Screen on the window.
++
++## Scrolling
++
++A wheel or trackpad scroll goes to the native view under the pointer. On macOS a view that has no use for one passes it to its next responder, as AppKit's own views do, and the scroll view around it moves. A gesture stays with the scroll view that it began to move, also when that brings a native view under the pointer.
++
+ ## What draws above a native view
+ 
+ The operating system composites a native view between GPUI's layers. Views that React Native paints after the native view, such as later siblings, are drawn on a GPUI surface directly above it, so they cover it:
+diff --git a/docs/network.md b/docs/network.md
+index 7a8a23b23a814f224746531722e17b1cdc08583a..2cd951c2e774fbd343dc98ca5551d2b579159890 100644
+--- a/docs/network.md
++++ b/docs/network.md
+@@ -3,7 +3,7 @@ id: network
+ title: Network
+ ---
+ 
+-The proxy and DNS settings of the HTTP client that `fetch`, `XMLHttpRequest` and the loading of remote images and fonts share. A change applies to requests that start after it.
++The proxy and DNS settings of the HTTP client that `fetch`, `XMLHttpRequest` and the loading of remote images and fonts share, and whether it may read local files. A change applies to requests that start after it.
+ 
+ ## Example
+ 
+@@ -28,7 +28,9 @@ await Network.setDnsOverHttps(null);
+ 
+ An app that offers proxy rules and a secure DNS switch in its settings maps them directly: a rules string (`''` for none) is `Network.setProxy(rules || 'direct')`, and the switch is `Network.setDnsOverHttps(on ? [first, second] : null)`.
+ 
+-WebSocket connections do not use these settings yet.
++`WebSocket` connections use the proxy too: `ws:` follows the rule for `http:` and `wss:` the one for `https:`, through HTTP `CONNECT` or SOCKS. A proxy that is itself reached over TLS (`https://`) is refused with an error. They do not use the secure DNS servers.
++
++The `close` event has the code and reason the server sent, 1005 when it sent none, and 1006 without a reason when the connection was lost or never made, as in a browser.
+ 
+ ---
+ 
+@@ -44,7 +46,7 @@ Network.setProxy(config: 'system' | 'direct' | string | { rules: string; bypass?
+ 
+ Sets where new requests go. It rejects when the rules cannot be read.
+ 
+-- `'system'` is the default. On macOS it follows the system's proxy settings (HTTP, HTTPS and SOCKS, and their exceptions), read again every few seconds. On Windows and Linux it follows the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables.
++- `'system'` is the default. On macOS it follows the system's proxy settings (HTTP, HTTPS and SOCKS, and their exceptions), read again every few seconds. An automatic configuration comes first: its script (PAC), or the one the network offers, chooses the proxy of each request and socket, and the manual proxies apply when the script cannot be fetched. A server that does not answer within ten seconds is not asked again for a minute. The system runs the script and knows the results `DIRECT`, `PROXY` and `SOCKS`; it skips `HTTPS` and `SOCKS5`. On Windows and Linux it follows the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables.
+ - `'direct'`, `''` and `'direct://'` send requests straight to their servers, whatever the system or the environment says.
+ - A string, or the `rules` of an object, is a proxy URL (`http://host:8080`, `https://host`, `socks5://host:1080`, a bare `host:port` for HTTP) or Chromium proxy rules: `[scheme=]proxy[;[scheme=]proxy]`, where `scheme` is `http`, `https`, `ftp` or `socks`, and a proxy is `[http://|https://|socks4://|socks5://|direct://]host[:port]`. A rule without a scheme applies to every scheme. When a rule lists several proxies separated by commas, the first is used. SOCKS proxies resolve host names themselves.
+ - `bypass` lists hosts that skip the proxy, separated by commas or semicolons: a host pattern with `*` (`*.example.com`), `.example.com` for its subdomains, `host:port`, `scheme://host`, an IPv4 network `10.0.0.0/8`, or `<local>` for names without a dot. Loopback addresses (`localhost`, `127.0.0.0/8`, `::1`) never use the proxy.
+@@ -80,3 +82,13 @@ Network.proxyForUrl(url: string): Promise<string>;
+ ```
+ 
+ The proxy a request to `url` goes through: `'DIRECT'` or the proxy's URL. Useful to check rules and bypass lists.
++
++---
++
++### `blockLocalFiles()`
++
++```tsx
++Network.blockLocalFiles(): Promise<void>;
++```
++
++`fetch('file:///…')` reads a file, and a `FormData` part with a `uri` uploads one, as in React Native on phones. After this call both fail, as in a browser; `http:`, `https:` and `blob:` URLs work as before. It lasts until the app ends and cannot be undone, so an app that runs code of others, such as plugins, calls it before that code runs. `Image` still shows local files, which gives nothing of them to JavaScript but their size.
+diff --git a/docs/performance.md b/docs/performance.md
+index ecd8e8a098382548790abb5a30fb142568e0e267..51a2945443f1d4a35bd39d309638f108842a4884 100644
+--- a/docs/performance.md
++++ b/docs/performance.md
+@@ -20,3 +20,14 @@ JavaScript runs much slower in development mode. Test performance in a release b
+ Large translucent areas, large blurred shadows, `filter` and `mixBlendMode` cost more to draw than opaque views. A view with `opacity` below 1 that has children is drawn into an offscreen texture first. A `ScrollView` whose content holds such a view, a `filter`, a `mixBlendMode` or a `MaskedView` moves its content itself instead of scrolling a cached GPU layer, and paints all of its content again on every scroll frame. A translucent view without children (a faded `Text`, a dimmed dot) fades each shape it draws and keeps the cached layer. If a view that moves has an expensive style, simplify the style or limit its size, and check the frame rate with the [Perf Monitor](perfmonitor).
+ 
+ A `ScrollView` whose content contains a native view or one of the effects above scrolls on a slower path, which redraws the content on each frame instead of moving cached tiles.
++
++## Animations that never end
++
++A spinner or a pulsing dot runs for as long as it is on screen, so what one step costs decides what the app costs while nobody touches it. Run it with `Animated` and `useNativeDriver: true`, on `opacity` and `transform`:
++
++- Each step builds the animated view alone. Everything around it is drawn from the last frame. A step that changes no value, such as a stepped easing between two steps, draws nothing.
++- On macOS, once the loop has gone round twice, its steps are shown from pictures the renderer took of it, and the window draws no frames at all. This works for loops of up to 128 different steps whose surroundings stay the same. While something around the animation changes, or the pointer is over it, its steps are drawn.
++
++Give a loop the same values each time it goes round, and no more steps than its size needs.
++
++A window that is covered or minimised draws no frames. The native driver's clock then ticks four times a second, so an animation is where it should be when the window shows again.
+diff --git a/docs/pressable.md b/docs/pressable.md
+index 03aa071baaf14f0ce138581819182ed4b3d55536..551f6dba2c25f051e9a28ec0a6d5f4760b2565d1 100644
+--- a/docs/pressable.md
++++ b/docs/pressable.md
+@@ -11,5 +11,8 @@ None. This page has no props of its own on desktop.
+ 
+ ## Differences
+ 
++- The state passed to `style` and `children` functions also has `hovered` and `focused`.
++- An enabled Pressable shows a pointing hand. Set `cursor` in its style to show another one.
+ - Hovering is reported by the pointer events of the mouse, so `onHoverIn` and `onHoverOut` work. See [Mouse and keyboard input](desktop-input).
++- The state passed to `style` and `children` functions also has `hovered` and `focused`, as in React Native Web.
+ - `hitSlop` and `pressRetentionOffset` are applied to the pointer.
+diff --git a/docs/scrollbar.md b/docs/scrollbar.md
+index 68f25b4dc485621c807c97a5d6047a45850991e7..ecec5045f0a3d252b250790278d8f40c8d7513ad 100644
+--- a/docs/scrollbar.md
++++ b/docs/scrollbar.md
+@@ -24,6 +24,30 @@ import { ScrollBar } from '@react-native-gpui/core/desktop';
+ </ScrollView>;
+ ```
+ 
++## Every scroll view
++
++`setControlStyle` sets the bar of every scroll view in every window. A `ScrollBar` child wins over it. Call it once when the app starts, and again when the theme changes: what a call leaves out goes back to the default.
++
++```tsx
++import { setControlStyle } from '@react-native-gpui/core/desktop';
++
++setControlStyle({
++  scrollBar: { thickness: 4, color: '#a1a1aa', hoverColor: '#71717a' },
++});
++```
++
++`scrollBar` takes the style props below, and `thumbCursor`: `'grab'` shows a hand over the thumb, closed while it is dragged, and `endMargin`, the space at each end of the bar where that is not the `margin`. A `trackColor` of `'transparent'` also removes the track of the legacy bar on macOS. The same call sets the [focus ring](desktop-input#focus-ring).
++
++`persistentScrollBar` takes the same and sets the bar of the scroll views with `persistentScrollbar`. Without it they have the look of the others.
++
++### Thin bars
++
++```tsx
++setControlStyle({ scrollBar: { width: 'thin', color: '#a1a1aa80' } });
++```
++
++`width: 'thin'` draws the bar Chromium draws on macOS for `scrollbar-width: thin`, for an app that has to look like its web version. `color` is the thumb's colour, and `hoverColor` its colour under the pointer when that bar is a legacy one. The sizes are Chromium's: `thickness`, `minLength`, `margin` and `radius` have no effect. Where the system shows legacy scrollers, the bar takes 11 points from the content while that overflows, without a track. The points are the display's: the [zoom factor](desktopwindow#setzoomfactor) of the window does not scale the bar. Otherwise it lies over the content while that scrolls, grows under the pointer, and fades out half a second after the last scroll, or after `autoHideDelay`. A multiline `TextInput` has the same bar. A `ScrollBar` child that sets `thickness` has its own look.
++
+ ---
+ 
+ # Reference
+@@ -70,6 +94,16 @@ The thumb's colour. An alpha channel makes it translucent.
+ 
+ ---
+ 
++### `hoverColor`
++
++The thumb's colour under the pointer and while it is dragged.
++
++| Type                                              | Default |
++| ------------------------------------------------- | ------- |
++| [color](https://reactnative.dev/docs/0.87/colors) | `color` |
++
++---
++
+ ### `radius`
+ 
+ The thumb's corner radius.
+diff --git a/docs/scrollview.md b/docs/scrollview.md
+index 804a0c8607c66d15093279f772e106fe0e8fcf56..ee5fbdc0d7021db9d51abfa9e21def429586b764 100644
+--- a/docs/scrollview.md
++++ b/docs/scrollview.md
+@@ -15,6 +15,24 @@ All upstream props work as documented in the [React Native ScrollView reference]
+ 
+ When `true`, the scroll view mounts at the end of its main axis (`maxScroll`) on the very first frame and stays pinned to the end across content and viewport size changes without waiting for a JavaScript `onLayout` → `scrollTo` round-trip. Any user wheel/trackpad scroll that moves away from the end, scrollbar thumb drag, explicit `scrollTo` call, or setting `pinToEnd` to `false` immediately releases the pin so the scroller never fights the user. Toggling `pinToEnd` from `false` to `true` re-arms the pin.
+ 
++### `repinToEnd`
++
++```tsx
++<ScrollView pinToEnd={following} repinToEnd />
++```
++
++When `true`, a wheel, trackpad or scrollbar scroll that comes back to within one point of the end pins the scroll view again, and so does `scrollToEnd`. The pin is taken in the same event, so content that keeps growing, such as a streaming reply, cannot outrun the user's scroll. A scroll away from the end releases it, as with `pinToEnd` alone.
++
++`repinToEnd` on its own mounts at the start and pins nothing until the user reaches the end. While it is set, turning `pinToEnd` off leaves the pin as it is, so a component that mirrors the state from `onScroll` cannot undo a pin it has not heard about yet. Turn both off to release the pin.
++
++### `persistentScrollbar`
++
++```tsx
++<ScrollView persistentScrollbar />
++```
++
++Keeps the scrollbar shown while the content scrolls, on every desktop. It is React Native's Android prop, so `FlatList` and `SectionList` pass it on.
++
+ ### `onScrollBarDragStart`, `onScrollBarDrag`, `onScrollBarDragEnd`
+ 
+ ```tsx
+@@ -27,10 +45,12 @@ Called when the scrollbar's thumb is dragged with the pointer: the first move, e
+ 
+ ## ScrollBar
+ 
+-[`ScrollBar`](scrollbar) styles the scrollbar of the nearest `ScrollView`. Put it among the scroll view's children. It draws nothing itself, and without one the default bar is used.
++[`ScrollBar`](scrollbar) styles the scrollbar of the nearest `ScrollView`. Put it among the scroll view's children. It draws nothing itself, and without one the default bar is used. [`setControlStyle`](scrollbar#every-scroll-view) changes the default.
+ 
+ ## Differences
+ 
++- The arrow keys, Page Up, Page Down, Home, End, Space and Shift+Space scroll, as in a browser. See [Scrolling with the keyboard](desktop-input#scrolling-with-the-keyboard).
++- The content follows the wheel on the screen, also in an `inverted` list and under any other transform that turns the scroll axis round.
+ - A horizontal scroll view scrolls with a sideways trackpad swipe, and with a vertical wheel while shift is held, as a browser's does. A vertical wheel alone does not move it. A vertical scroll view takes only the vertical axis, so one inside a horizontal scroll view scrolls up and down while a sideways swipe over it moves the outer one.
+ 
+ - `decelerationRate` applies to a touchpad flick on Windows and Linux: the fraction of its speed it keeps each millisecond, `0.998` for `'normal'` and `0.99` for `'fast'`. A mouse wheel has no momentum. On macOS the momentum comes from the system and the value has no effect.
+@@ -38,5 +58,5 @@ Called when the scrollbar's thumb is dragged with the pointer: the first move, e
+ - `scrollEventThrottle` above one frame sends one event per interval, and the last one carries the offset the scroll ended at. A value of one frame or less, such as `16`, sends at most one event per display frame. Without it every wheel event sends one.
+ - `onPointerEnter` and `onPointerLeave` of views moving under a still pointer are sent once a wheel or trackpad scroll comes to rest, not on each frame of it.
+ - The scroll indicator appears when the pointer reaches the edge of a scrollable view, and its thumb can be dragged. It is hidden at rest and shown while the user scrolls, for about 1.2 seconds afterwards and while the pointer is at the edge, as an overlay scrollbar is. A scroll the app asks for with `scrollTo` or `scrollToEnd` does not show it; `flashScrollIndicators()` does. A `ScrollBar` child sets `visibility` and `autoHideDelay`.
+-- On macOS, when the system draws scrollers the legacy way (System Settings, Appearance, "Show scroll bars: Always", or "Automatically" with a mouse connected), the bar is always shown, 12 points wide on a light track, unless a `ScrollBar` sets `visibility` or `thickness`. The app follows the setting as it changes. The bar takes 12 points from the content on the scroll axis, as AppKit's and Chromium's classic scroll bars do: the content container is that much narrower (vertical) or shorter (horizontal), and the layout follows the setting as it changes. A scroll view with `showsVerticalScrollIndicator={false}` (or the horizontal prop) or `scrollEnabled={false}` keeps its full width. A `ScrollBar` child with a `thickness` prop reserves that thickness instead of 12. `RN_GPUI_SCROLLER_STYLE=legacy` or `overlay` forces the style on any platform, for tests. `showsVerticalScrollIndicator` and `showsHorizontalScrollIndicator` turn it off.
++- On macOS, when the system draws scrollers the legacy way (System Settings, Appearance, "Show scroll bars: Always", or "Automatically" with a mouse connected), the bar is always shown, 12 points wide on a light track, unless a `ScrollBar` sets `visibility` or `thickness`. While the content overflows, the bar takes those 12 points from it, as AppKit's and Chromium's classic scroll bars do: the content container is that much narrower (vertical) or shorter (horizontal), in the same layout. Content that fits keeps the full width, also when it only fits without the bar. The layout follows the setting as it changes. A scroll view with `showsVerticalScrollIndicator={false}` (or the horizontal prop), `scrollEnabled={false}` or `persistentScrollbar` keeps its full width. A `ScrollBar` child with a `thickness` takes that instead of 12, and a [`thin`](scrollbar#thin-bars) bar takes 11. `RN_GPUI_SCROLLER_STYLE=legacy` or `overlay` forces the style on any platform, for tests. `showsVerticalScrollIndicator` and `showsHorizontalScrollIndicator` turn it off.
+ - `RefreshControl` shows progress but has no pull gesture.
+diff --git a/docs/shortcuts.md b/docs/shortcuts.md
+index f105b8fad4019e02d753f6f8ce34745625b8470b..f14d5d7d6779a37cd8f8c3d0e9d6dc8fbb26510d 100644
+--- a/docs/shortcuts.md
++++ b/docs/shortcuts.md
+@@ -166,6 +166,27 @@ Runs the handlers of a shortcut.
+ 
+ ---
+ 
++### `Shortcuts.claimKeys()`
++
++```tsx
++Shortcuts.claimKeys(keys: ClaimedKey[]): void;
++```
++
++Replaces the list of key presses the app acts on in `onKeyDown`. A key event reaches JavaScript after native code acted on the press, so it is too late to prevent what the press does. A claimed press sends its key events and does nothing else: a focused `TextInput`, Tab focus, the Edit menu and the keys that go back and forward leave it alone.
++
++A key is `{ key }` with a web key name such as `ArrowDown`, held with nothing but Shift, or `{ code, shift, alt, ctrl, meta }` with a physical key such as `KeyZ`, held with exactly those modifiers. With `inTextInput: true` it is claimed only while a `TextInput` has focus, and with `false` only while none has.
++
++```ts
++// While a suggestion list is open over the input:
++Shortcuts.claimKeys([
++  { key: 'ArrowUp', inTextInput: true },
++  { key: 'ArrowDown', inTextInput: true },
++  { key: 'Enter', inTextInput: true },
++]);
++```
++
++---
++
+ ### `Shortcuts.onFailure()`
+ 
+ ```tsx
+diff --git a/docs/text-style-props.md b/docs/text-style-props.md
+index 611b492e8c1f85112785d5f710bba803eb2b43cf..04306648cb9e97e893c76474b6696efb500bd7c5 100644
+--- a/docs/text-style-props.md
++++ b/docs/text-style-props.md
+@@ -12,4 +12,8 @@ None. This page has no props of its own on desktop.
+ ## Differences
+ 
+ - `fontFamily` accepts the generic families `system-ui`, `ui-sans-serif`, `ui-serif` and `ui-monospace`, and families loaded with [Fonts](https://github.com/streetwriters/react-native-gpui-modules/blob/main/modules/fonts/docs/fonts.md).
++- `fontFamily` takes a list, as in CSS: the text is in the first family that is installed, and a character that family lacks is in the next one that has it, before the system's own fallback fonts.
++- A family without an italic or a bold face is slanted or made bolder as Chromium does it, and so are the characters of a fallback font without one. Neither changes the width of the text.
++- `textDecorationLine` draws a line a tenth of the font size thick, in whole device pixels.
++- `letterSpacing` applies to a whole paragraph: a nested `<Text>` takes the value of the text it is in.
+ - `fontVariationSettings` does not exist in React Native 0.87 and is not supported.
+diff --git a/docs/text.md b/docs/text.md
+index a09a3eb51a03cf0d8bae9e49c4642de5acc9924a..760236c147235383f5958fc6e05589c3a3029850 100644
+--- a/docs/text.md
++++ b/docs/text.md
+@@ -14,4 +14,11 @@ All upstream props work as documented in the [React Native Text reference](https
+ ## Differences
+ 
+ - The generic families `system-ui`, `ui-sans-serif`, `ui-serif` and `ui-monospace` resolve to the system fonts. See [Fonts](https://github.com/streetwriters/react-native-gpui-modules/blob/main/modules/fonts/docs/fonts.md) to load your own.
+-- Selection works with the mouse and the keyboard shortcuts of each platform when `selectable` is set.
++- Text without a `fontFamily` has the system font. Characters it lacks, such as Arabic, Hebrew and box drawing, come from Helvetica and Arial, the usual end of a `font-family` list on the web, before the system looks for a font.
++- An underline is where a browser draws it, at the place and thickness the font names, with gaps where letters cross it.
++- A double click on `selectable` text selects a word as Chromium does: a period or colon between letters is a word of its own, and where two words meet, the one after the pointer is taken.
++- Selection works with the mouse and the keyboard shortcuts of each platform when `selectable` is set. A selection stays in its `Text`; [`userSelect`](view-style-props#selecting-text) on a view around several texts lets it run through all of them.
++- A row without a `lineHeight` is as tall as the tallest font it uses, fallback and emoji fonts included, as in a browser. With `numberOfLines={1}` the text that is cut off counts too. With a `lineHeight` every row has that height. A line break at the end adds no line.
++- A `View` in a `Text` is placed as an `inline-flex` element is: its first line of text, or its bottom edge when it has none, is on the baseline of the row, which grows to hold it. It is left out of copied text, and hidden when `numberOfLines` cuts the text before it.
++- Lines break where Chromium breaks them, also in Korean, Japanese, Chinese, URLs and file paths.
++- Text runs from right to left when its first letter does, as in Hebrew and Arabic. It is then on the right unless `textAlign` says otherwise, and letters, numbers and punctuation of both directions are put in order on each row.
+diff --git a/docs/textinput.md b/docs/textinput.md
+index 44597a8846fc05a1828f70f61915bae38d344e91..3562f80dde0ff00600e5a71954d595a399a6cba8 100644
+--- a/docs/textinput.md
++++ b/docs/textinput.md
+@@ -7,13 +7,32 @@ All upstream props work as documented in the [React Native TextInput reference](
+ 
+ ## Desktop props
+ 
+-- `onPaste`: called with `{ nativeEvent: { files } }` when the user pastes clipboard files or images (via `Cmd/Ctrl+V`, `Edit > Paste`, or right-click `Paste`). When `onPaste` is set, OS file-manager copies (`ExternalPaths`, such as macOS Finder `Cmd+C`) take priority over the companion filename text and emit `files` without inserting text; inputs without `onPaste` fall back to pasting the filename text. Each entry in `files` carries `{ uri, type, fileName, fileSize }` (plus `width` and `height` for raster images), where `uri` is a percent-encoded `file://` URI (non-web raster formats such as TIFF or BMP are transcoded to PNG).
++- `onPaste`: called with `{ nativeEvent: { files } }` when the user pastes clipboard files or images (via `Cmd/Ctrl+V`, `Edit > Paste`, or right-click `Paste`). When `onPaste` is set, OS file-manager copies (`ExternalPaths`, such as macOS Finder `Cmd+C`) take priority over the companion filename text and emit `files` without inserting text; inputs without `onPaste` fall back to pasting the filename text. Each entry in `files` carries `{ uri, type, fileName, fileSize }` (plus `width` and `height` for raster images), where `uri` is a percent-encoded `file://` URI (non-web raster formats such as TIFF or BMP are transcoded to PNG). With text next to an image, the text is inserted and the image is reported.
++
++  Rich text whose HTML has a link is reported too, with `{ files: [], text, html, pasteId }`. The input holds that paste until `onPaste` answers: return a string to insert it, `null` to insert nothing, or nothing to insert the plain `text`. Anything else the user does in the input first inserts the plain text.
++
++- `contentEditable`: for a multiline input that stands in for a `contenteditable` element of a web version. Spaces at the end of a row take room and wrap, as with `white-space: break-spaces`, and a double click selects the written word at the caret, as in the editors built on such elements. At the start of a paragraph, deleting a word or a row only joins it to the one before, and an edit that scrolls to the caret leaves 5 points between it and the edge. A placeholder takes no room: an empty input is as tall as one empty line, or its `minHeight`, and cuts off a placeholder that wraps past that. Without it the input is a `<textarea>`: spaces hang at the end of a row, a double click selects the word or the spaces after the caret, and deleting a word at the start of a paragraph takes the word before too.
++- `cursorColor`: the color of the caret. The default is the color of the text. `selectionColor` only colors the selection.
++- `scrollbarGutter`: `'stable'` keeps the text of a multiline input clear of the scroll bar, also while there is none, on a system that always shows scroll bars. With the default, `'auto'`, the bar covers the ends of the lines, or takes its room from them while the text overflows if [`setControlStyle`](scrollbar#every-scroll-view) asks for a `thin` bar.
++
++- `tokenize`: a function that takes the text and returns the parts to show as pills, in order and without overlap. The `value` stays plain text, which is also what copying and `onChangeText` give. Each token is `{ start, end, label, tooltip, icon, style }`, with `start` and `end` as offsets in the text, `icon` as `{ uri, size, gap }` with a base64 `data:` URI, and `style` as `{ color, backgroundColor, selectedBorderColor, borderRadius, paddingHorizontal, height }`. See [Pills](#pills).
++
++## Desktop methods
++
++- `setSelection(start, end)`: moves the caret or the selection.
++- `replaceText(text, { selection, undoable })`: replaces the text without `onChange`. The undo history starts over, or with `undoable` the edit is one step in it.
+ 
+ ## Differences
+ 
+ - `contextMenuHidden` suppresses the context menu on right click.
++- `smartInsertDelete` works on macOS as on iOS, and is `true` by default. See [Words and their spaces](#words-and-their-spaces).
++- `spellCheck` defaults to `autoCorrect`, and that to `true`. See [Spelling](#spelling).
+ - A `selection` prop moves the caret or selection when its `start` or `end` changes. It is not put back after the user moves it.
+-- `submitBehavior` decides whether Enter submits, blurs or inserts a newline.
++- `submitBehavior` decides whether Enter submits, blurs or inserts a newline. The older `blurOnSubmit` works too, as in React Native.
++- `textAlign` places each row of the text in the content box, with the caret, the selection and clicks. A row that does not fit begins at the left edge.
++- Text whose first letter is Hebrew or Arabic runs from right to left, as in a field with `dir="auto"`: it starts at the right edge, unless `textAlign` says otherwise, and the Left and Right keys, alone or with modifiers, go the other way through it. A placeholder starts at the left.
++- `secureTextEntry` shows a dot for each character, on single-line inputs only, as on iOS. As in a browser, its text cannot be copied, cut or dragged out, and a double click and the word keys take all of it, so they do not tell where its words end. Input methods do not get its text. The operating system is not told that a password is being typed: on macOS, Secure Event Input stays off.
++- A placeholder that does not fit a single-line input is cut at the edge of the content box.
+ - A single-line input with no `height` is as tall as a line of `Text` in the same font and size, plus its padding and border: the line box is the font's ascent and descent each rounded to a device pixel, or the `lineHeight` when one is set. An empty input with no placeholder has the same height.
+ 
+ ## Keyboard and mouse
+@@ -26,12 +45,65 @@ A multiline input wraps its text and moves, selects and measures by the wrapped
+ | Move by word, delete by word       | Option+Left/Right, Option+Backspace/Delete | Ctrl+Left/Right, Ctrl+Backspace/Delete |
+ | Start or end of the row            | Cmd+Left/Right                             | Home, End                              |
+ | Delete to the start of the row     | Cmd+Backspace                              |                                        |
+-| Start or end of the text           | Cmd+Up/Down, Home, End                     | Ctrl+Home, Ctrl+End                    |
++| Start or end of the text           | Cmd+Up/Down                                | Ctrl+Home, Ctrl+End                    |
+ | Start or end of the paragraph      | Option+Up/Down                             |                                        |
+ | Row up or down, keeping the column | Up, Down                                   | Up, Down                               |
+ 
+-Shift with any movement extends the selection from the end that stays put, and the selection keeps its direction. Characters are whole grapheme clusters, so an emoji sequence or a letter with a combining mark moves and deletes as one.
++Shift with any movement extends the selection from the end that stays put, and the selection keeps its direction. On macOS a selection made with the pointer or Select All has none yet: the first key that extends it moves the end on its own side. There a key that goes to the end of a row, a paragraph or the text never makes the selection smaller, and one that moves by word or row past the end that stays put stops there. Characters are whole grapheme clusters, so an emoji sequence or a letter with a combining mark moves and deletes as one.
++
++On macOS Home, End, Page Up and Page Down scroll the text of a multiline input and leave the caret where it is, Shift+Home and Shift+End select to the start and the end of the text, Shift+Page Up and Shift+Page Down by as many rows as they scroll, Option+Page Up and Option+Page Down move the caret as far, and Shift+Option+Up and Down to the paragraph above and below. In a single-line input Up and Down go to its start and end.
++
++On macOS the Control keys of the system's text fields work as well: Ctrl+A and Ctrl+E for the ends of the paragraph, Ctrl+B, Ctrl+F, Ctrl+P and Ctrl+N to move, Ctrl+H and Ctrl+D to delete, Ctrl+K to cut to the end of the paragraph and Ctrl+T to swap two characters. Ctrl+Y puts back what Ctrl+K, or a deletion of a word or a row, took last. Ctrl+O only moves back, as in Chromium.
++
++A word is what it is in Chromium: a period or colon between letters is a word of its own, Chinese and Japanese are split by dictionary, and moving by word treats a row of punctuation or emoji as one stop. A double click selects the word and a triple click the paragraph, and dragging from either extends by words or paragraphs. Shift and a click extend the selection, by words or paragraphs if it was made of them. Dragging selects across wrapped rows, and keeps selecting while the pointer is outside the input, which scrolls as long as the pointer is held near its edge or outside. With `contentEditable` it stops at the edge, and a click with Shift moves the end that moved last. On macOS a point above the text is its start and one below it its end. Dragging the selected text moves it, and copies it with Option held. On macOS it can be dragged to other inputs and to other apps too, and text of other apps can be dropped on an input that is `editable`.
++
++A selection that goes on after a row is highlighted one space beyond its text. The selection stays visible, in the system's inactive color, while the input or the window does not have focus. Without a `selectionColor` both colors are those of the light appearance, in a dark window too, as in a browser whose page declares no `color-scheme`.
++
++A multiline input with more text than fits has a scroll bar, in the placeholder's color at 40 % opacity. It is shown and hidden like that of a [`ScrollView`](scrollview). In text from right to left it is at the left edge, with the room it takes. When the size of a scrolled input changes, the line at its top stays there. An edit scrolls it by as much as the caret needs, and a key that moves the caret out of view puts its row in the middle. A key that leaves the caret where it is does not scroll, but for Shift with Up or Down.
++
++A single-line input scrolls sideways in the same way. It shows the start of its text when it loses the focus, and again its caret when the focus comes back other than by Tab. Select All scrolls neither kind, and text set from JavaScript scrolls only a multiline input.
++
++Moving focus to a single-line input with Tab selects its text, as in a browser. Focus that arrives another way leaves the selection as it was, unless `selectTextOnFocus` is set.
++
++Tab moves focus only by itself or with Shift, so `Ctrl+Tab` and the like can be shortcuts. A key the app acts on in `onKeyPress` or `onKeyDown` still edits the text, because native code handles it first; [`Shortcuts.claimKeys()`](shortcuts#shortcutsclaimkeys) leaves it to the app.
++
++### Words and their spaces
++
++As in every text field of macOS, a word that was selected with a double click is deleted together with one of the spaces at it, and dragged somewhere else it gets the spaces it needs there. Other selected text gets none when it is dropped, but leaves no two spaces behind. `smartInsertDelete={false}` turns this off. It does nothing on Windows and Linux.
++
++### Pills
++
++A pill sits in the line like a word: text wraps around it, and it takes the font and size of the text. The caret goes over it in one step, Backspace and Delete beside it remove all of it, and a selection never ends inside it. `tooltip` is shown while the pointer is over it. A selected pill has a border in `selectedBorderColor` in place of the selection's color. A label wider than the input ends in an ellipsis.
++
++`tokenize` is called for every new text, and again when its identity changes, so keep that stable with `useCallback`. A pill stays where it is while text around it is edited or composed, before the answer for the new text is there.
++
++```tsx
++const mentions = (text: string) =>
++  [...text.matchAll(/@\w+/g)].map((match) => ({
++    start: match.index,
++    end: match.index + match[0].length,
++    label: match[0],
++    style: {
++      backgroundColor: '#eee',
++      borderRadius: 4,
++      paddingHorizontal: 4,
++      height: 18,
++    },
++  }));
++
++<TextInput multiline value={text} onChangeText={setText} tokenize={mentions} />;
++```
++
++### Spelling
++
++On macOS the system's spell checker reads the text of the focused input, away from the main thread, and misspelled words have red dots under them. As in Chromium, the text around the caret is checked after a space or a new line is typed, or a deletion that ends behind one, so a word being typed is not marked, and text that is pasted or set waits for that. Pills and `secureTextEntry` inputs are not checked. `spellCheck={false}`, or `autoCorrect={false}` alone, turns it off. Windows and Linux have no checker.
++
++A right click on macOS selects the word under the pointer. The menu of a misspelled word starts with the suggestions and **Add to Dictionary**, which adds the word to the user's dictionary for every app. **Cut**, **Copy**, **Paste** and **Select All** follow, as in the menu of any other text.
++
++### Undo
++
++`Cmd+Z` and `Shift+Cmd+Z` (`Ctrl+Z` and `Ctrl+Shift+Z` on Windows and Linux) and the Edit menu undo and redo the user's edits. Typing without a pause is one step, and so is a run of deletions, a paste, a cut, a dragged text and an input method composition. A single-line input has no pauses: moving the caret starts the next step. Text the app sets starts the history over, except through `replaceText` with `undoable`. With `contentEditable`, an undo after a redo leaves the caret after the text that came back, where others select it again. The history and the selection outlast `display: 'none'`.
+ 
+-A double click selects the word and a triple click the paragraph. Dragging selects across wrapped rows, and keeps selecting while the pointer is outside the input.
++### Input methods
+ 
+-During input method composition the marked text is underlined, and the candidate window is placed at it.
++During input method composition the marked text is underlined, and the candidate window is placed at it. Keys that belong to the composition are sent with `isComposing: true` and do nothing else, so the Enter or Escape that ends it is not also a submit. The composed text is kept when the input loses focus, and a click elsewhere in the input ends the composition first.
+diff --git a/docs/view-style-props.md b/docs/view-style-props.md
+index 8fde61e053cfe54791b7accb40094796deccdb09..6d42b71cbebeae565e0f010c42250f12aafd04ad 100644
+--- a/docs/view-style-props.md
++++ b/docs/view-style-props.md
+@@ -7,15 +7,52 @@ All upstream props work as documented in the [React Native View Style Props refe
+ 
+ ## Desktop props
+ 
+-| Name     | Type     | Behaviour                                                                                                     |
+-| -------- | -------- | ------------------------------------------------------------------------------------------------------------- |
+-| `cursor` | `string` | The cursor shown over the view, with the names CSS uses (`pointer`, `text`, `grab`, `not-allowed` and so on). |
++| Name                       | Type                 | Behaviour                                                                                                                                            |
++| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `cursor`                   | `string`             | The cursor shown over the view, with the names CSS uses (`pointer`, `text`, `grab`, `not-allowed` and so on).                                        |
++| `userSelect`               | `string`             | `text` or `none`. See [Selecting text](#selecting-text).                                                                                              |
++| `transitionProperty`       | `string`             | The colours that fade to a new value: `background-color`, `border-color`, both with a comma between them, or `all`. Other properties change at once. |
++| `transitionDuration`       | `string` or `number` | How long the fade takes: `"200ms"`, `"0.2s"`, or milliseconds.                                                                                       |
++| `transitionTimingFunction` | `string`             | `ease` (default), `linear`, `ease-in`, `ease-out`, `ease-in-out` or `cubic-bezier(x1, y1, x2, y2)`.                                                  |
+ 
+ ## Differences
+ 
+ - `experimental_backgroundImage` (and `backgroundImage`) draws `linear-gradient()` and `radial-gradient()` layers, with `experimental_backgroundSize`, `experimental_backgroundPosition` and `experimental_backgroundRepeat`, and follows the view's `borderRadius`. Desktop also reads `repeating-linear-gradient()` and `repeating-radial-gradient()`, which React Native does not: the stops from the first to the last are one period, repeated along the line or out from the centre as CSS does, so `repeating-linear-gradient(-45deg, transparent, transparent 20px, #ccc 20px, #ccc 21px)` draws diagonal hatching. A repeating layer can sit among plain ones in the same value. This is a desktop extension beyond React Native's parser, and it works through a marker: the view config parses a repeating layer as the plain gradient and puts a color stop at position `-100000000` in front of its stops, and the renderer removes that stop and repeats the rest. Only the desktop view config produces it. A gradient that is handed to the native side already parsed, without going through the view config, has to include that stop itself to repeat.
+-- `cursor` sets the mouse cursor over the view.
++- `cursor` sets the mouse cursor over the view. A resize cursor, such as `col-resize`, stays for as long as the button that was pressed on the view is held.
++- `transitionProperty`, `transitionDuration` and `transitionTimingFunction` run in the renderer, without JavaScript. A view does not fade in when it mounts.
++- `borderStyle: 'dotted'` and `'dashed'` follow the rounded corners of a view with the same width and colour on every side.
++- `outlineOffset` also moves the keyboard focus ring. See [Focus ring](desktop-input#focus-ring).
+ - `filter` applies every function in the order listed. `blur` and `dropShadow` paint the view and its descendants into a picture of their own and work on that picture. The colour functions colour each drawn shape, image and glyph.
+ - `mixBlendMode` blends the view and its descendants, painted into a picture of their own, with the nearest ancestor that is a stacking context (an `isolation: 'isolate'` view, a view with a `filter`, an `opacity` below 1 with children, or a `mixBlendMode` of its own); otherwise with the window.
+ - `opacity` below 1 on a view with children fades them as one picture, as on iOS and Android.
+ - A scroll view that holds a view with these effects repaints on each scroll frame instead of caching its content.
++
++## Selecting text
++
++`userSelect: 'text'` makes the text inside a view one document: a drag selects through every `Text` and every component with text of its own, such as a Markdown view, in the order they are in the tree. The texts do not need `selectable`.
++
++```tsx
++<ScrollView style={{ userSelect: 'text' }}>
++  <Message />
++  <Text style={{ userSelect: 'none' }}>10:42</Text>
++  <Message />
++</ScrollView>
++```
++
++- `userSelect: 'none'` leaves a view and everything in it out of the selection and of what is copied. A press on it keeps the selection, so a copy button can act on it.
++- A double click selects a word and a triple click a paragraph, and a drag after either grows by that unit. Shift and a click extend the selection.
++- A drag to the edge of a scroll view scrolls it, and the selection goes on through text that is mounted on the way. Text that is unmounted while it is selected is still copied.
++- Select All selects the document with the selection, or else the first one of the window, a dialog before what is behind it.
++- Copy puts plain text and HTML on the clipboard, with a line break between blocks. A selection that starts and ends in one component copies what the component makes of it, such as Markdown.
++
++### Selection events
++
++To receive `gpuiDesktop:textSelectionChange` on `DeviceEventEmitter`, give a view around the text and its scroll view a unique `nativeID` starting with `gpui-selection:`. This does not change what can be selected. Only a selection inside one opted-in view is reported, on left mouse release or Select All. `TextInput` selections are separate. The event does not read or write the clipboard.
++
++- `scope` is the full `nativeID`. `row` is the `nativeID` of the first selected row in reading order, or `''` without one.
++- `anchorText` is the visible text. `quote` is the plain text Copy would use, which can include Markdown. `language` is optional for a single code block.
++- `startX`, `startY` and `x`, `y` are the press and release positions in window layout pixels, in gesture order even for a backward drag. Select All uses the first and last text boxes instead.
++
++When the selection is cleared, the same `scope` receives empty strings for `row`, `anchorText` and `quote` and zeroes for the coordinates.
++
++To locate saved text without changing the selection, dispatch `measureTextPassages(request, scope, row, strings)` on a mounted overlay View directly inside the named row. `gpuiDesktop:textPassageRects` returns `request`, `scope` and `rects`: one array of `[x, y, width, height]` boxes relative to the overlay per string. It uses the first match ignoring whitespace, within that row only. Remeasure on layout. Inputs, other selection scopes and unmounted rows are not measurement targets.
+diff --git a/docs/view.md b/docs/view.md
+index a3ce0518b2356caf6f55084e3009ea914340b037..377242e2f55e59bf07373a703332b1de23d916c2 100644
+--- a/docs/view.md
++++ b/docs/view.md
+@@ -109,7 +109,7 @@ Lets the view take keyboard focus. Required to receive `onKeyDown`, `onKeyUp`, `
+ 
+ ### `onFocus`, `onBlur`
+ 
+-The view gained or lost keyboard focus. `focusVisible` is `true` when focus arrived through the keyboard, the Tab key included, and `false` when it arrived through a click or a call to `focus()` after a pointer input. It is decided when focus arrives and does not change until focus moves, so a click followed by a key press shows no ring. A focused view shows a ring while `focusVisible` is `true`. The ring follows the view's `borderRadius`. A `TextInput` shows a caret instead, and a view that sets `outlineWidth`, even to `0`, or a visible `outlineColor` draws its own outline and gets no ring.
++The view gained or lost keyboard focus. `focusVisible` is `true` when focus arrived through the keyboard, the Tab key included, and `false` when it arrived through a click or a call to `focus()` after a pointer input. It is decided when focus arrives and does not change until focus moves, so a click followed by a key press shows no ring. A view that takes focus with `focusVisible` `true` is scrolled into view by the scroll views around it, to the middle when it was out of sight. A focused view shows a ring while `focusVisible` is `true`. The ring follows the view's `borderRadius`. A `TextInput` shows a caret instead, and a view that sets `outlineWidth`, even to `0`, or a visible `outlineColor` draws its own outline and gets no ring.
+ 
+ | Type              |
+ | ----------------- |
+@@ -153,7 +153,7 @@ A press captures the pointer. From `onPointerDown` until the button is released,
+ 
+ ### `tabIndex`
+ 
+-Not read on desktop. Tab visits the views that take focus in tree order, as on the web, and Shift+Tab visits them in reverse. A view that is `display: 'none'`, disabled, hidden from accessibility, or has `accessibilityRespondsToUserInteraction={false}` is skipped by Tab and can still take focus from `ref.focus()`. `opacity: 0` and `pointerEvents: 'none'` do not skip a view.
++Lets the view take focus, as `focusable` does. With a negative value Tab skips the view, and it still takes focus from a click or from `ref.focus()`, as on the web: use it for the rows of a menu that the arrow keys move through. The value does not change the order: Tab visits the views that take focus in tree order, and Shift+Tab visits them in reverse. A view that is `display: 'none'`, disabled, hidden from accessibility, or has `accessibilityRespondsToUserInteraction={false}` is skipped by Tab and can still take focus from `ref.focus()`. `opacity: 0` and `pointerEvents: 'none'` do not skip a view.
+ 
+ | Type     |
+ | -------- |
+@@ -204,7 +204,7 @@ When several apply, the later one in this order wins for a property they share:
+ 
+ A view with `pointerEvents` set to `none` or `box-none` ignores `hoverStyle` and `activeStyle`, as it is not a pointer target.
+ 
+-Hover follows the same path as `onPointerEnter` and `onPointerLeave`. It is worked out again after the tree changes, so a view that mounts under a still pointer is hovered, and so are the group styles of a child that mounts inside a hovered group.
++Hover follows the same path as `onPointerEnter` and `onPointerLeave`. It is worked out again after the tree changes, so a view that mounts under a still pointer is hovered, and so are the group styles of a child that mounts inside a hovered group. What a scroll brings under a still pointer is hovered when the scroll ends, as in Chromium: once the fingers lift from the trackpad and no momentum follows, once the momentum runs out, or half a second after the last tick of a mouse wheel.
+ 
+ ### Groups
+ 
+@@ -261,11 +261,11 @@ Dragging files over the window sends `onDragEnter` to the view that takes them,
+ />
+ ```
+ 
+-A press on a `draggable` view that moves 4 points starts a drag: the press is cancelled, so a `Pressable` around it does not fire, and the view gets `onDragStart`. The drag follows the pointer wherever it goes, also out of the view and over a scroll view. The nearest `droppable` view under it gets `onDragEnter`, `onDragOver` and `onDragLeave`, and the release sends it `onDrop` with no leave. The source gets `onDrag` as the pointer moves and `onDragEnd` at the end, with `dropped` saying whether a droppable view took it. See [Dragging views](desktop-drag-and-drop) for the payload, the preview and auto-scrolling.
++A press on a `draggable` view that moves 4 points, or its `dragDistance`, starts a drag: the press is cancelled, so a `Pressable` around it does not fire, and the view gets `onDragStart`. The drag follows the pointer wherever it goes, also out of the view and over a scroll view. The nearest `droppable` view under it gets `onDragEnter`, `onDragOver` and `onDragLeave`, and the release sends it `onDrop` with no leave. The source gets `onDrag` as the pointer moves and `onDragEnd` at the end, with `dropped` saying whether a droppable view took it. See [Dragging views](desktop-drag-and-drop) for the payload, the preview and auto-scrolling.
+ 
+ ## Borders
+ 
+-Borders follow React Native: `borderWidth` and `borderColor` set all four sides, and `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth` and the matching `...Color` props set one side with its own width and color. A side with a width and a color paints, also when no other side does and under a `borderRadius`. On a rounded view with solid borders, each side's color covers its part of the ring, split at the corners along the line from the outer to the inner corner, as on iOS and Android: a circle with only `borderTopColor` set shows an arc of the top quarter. Dashed and dotted sides on a rounded view are straight strips that do not follow the corners. `borderStyle` is `solid`, `dashed` or `dotted`. A width under one device pixel, such as `StyleSheet.hairlineWidth` on a 1x display, may not show.
++Borders follow React Native: `borderWidth` and `borderColor` set all four sides, and `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth` and the matching `...Color` props set one side with its own width and color. A side with a width and a color paints, also when no other side does and under a `borderRadius`. A border without any color is black. On a rounded view with solid borders, each side's color covers its part of the ring, split at the corners along the line from the outer to the inner corner, as on iOS and Android: a circle with only `borderTopColor` set shows an arc of the top quarter. Dashed and dotted sides on a rounded view are straight strips that do not follow the corners. `borderStyle` is `solid`, `dashed` or `dotted`. As in a browser, a border is a whole number of device pixels wide, cut down from its width but at least one, and the layout counts with that width. So `StyleSheet.hairlineWidth` shows on every display.
+ 
+ ## Modifier keys on presses
+ 
 diff --git a/packages/cli/CHANGELOG.md b/packages/cli/CHANGELOG.md
 index 08ea23563233a85a292bc6fef1d2f7b4fd425a52..dadcdb547c87835d7dda81f12df1558852c7710a 100644
 --- a/packages/cli/CHANGELOG.md
@@ -63204,6 +64452,590 @@ index d7a52d0128ae41dd27db722583ec73f42a427595..4c752aed0fa298f0c9ae0fd477df4950
    } | null;
    [key: string]: unknown;
  };
+diff --git a/packages/rn-gpui-tester/desktop/Cargo.lock b/packages/rn-gpui-tester/desktop/Cargo.lock
+index 261c7519ce585af65edef8ebebd1344157340118..114b33a30f16f553096d60ec6a0cbd332b91aa73 100644
+--- a/packages/rn-gpui-tester/desktop/Cargo.lock
++++ b/packages/rn-gpui-tester/desktop/Cargo.lock
+@@ -5242,6 +5242,7 @@ dependencies = [
+  "gpui",
+  "gpui_platform",
+  "http_client",
++ "icu_segmenter",
+  "image",
+  "libc",
+  "log",
+@@ -5255,6 +5256,7 @@ dependencies = [
+  "sys-locale",
+  "tray-icon",
+  "tungstenite",
++ "unicode-bidi",
+  "unicode-segmentation",
+  "windows 0.62.2",
+  "windows-sys 0.59.0",
+diff --git a/packages/rn-gpui-tester/e2e/apis-onscreen.e2e.ts b/packages/rn-gpui-tester/e2e/apis-onscreen.e2e.ts
+index 752b7ab49b58f77bdbf96d9dc272d87bcf14555a..cdfb73cbe1cd87d5aacf01a4ce3f3b2e74994d6d 100644
+--- a/packages/rn-gpui-tester/e2e/apis-onscreen.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/apis-onscreen.e2e.ts
+@@ -119,6 +119,24 @@ describe('Alert', () => {
+     expect(await app.alertState()).toBeNull();
+   });
+ 
++  test('each button reports the checkbox', async () => {
++    await app.getByTestId('alert-checkbox').click();
++    expect((await alertShown()).checked).toBe(true);
++    await app.alertRespond(1);
++    await poll(async () => (await text('alert-result')) === 'delete:true');
++    await app.getByTestId('alert-checkbox').click();
++    await alertShown();
++    await app.alertRespond(1, [], false);
++    await poll(async () => (await text('alert-result')) === 'delete:false');
++    await app.getByTestId('alert-checkbox').click();
++    await alertShown();
++    await app.alertEscape();
++    await poll(async () => (await text('alert-result')) === 'cancel:true');
++    await app.getByTestId('alert-plain').click();
++    expect((await alertShown()).checked).toBeNull();
++    await app.alertRespond(0);
++  });
++
+   test('prompts return the typed text, starting from the default value', async () => {
+     await app.getByTestId('prompt-plain').click();
+     expect((await alertShown()).fields).toEqual(['Ada']);
+diff --git a/packages/rn-gpui-tester/e2e/core-components.e2e.ts b/packages/rn-gpui-tester/e2e/core-components.e2e.ts
+index 8ad4845dbae3355a96dd4abb5d21872278364981..5f8195ff8bbd3a72ff256a63377f23660d3a2f5c 100644
+--- a/packages/rn-gpui-tester/e2e/core-components.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/core-components.e2e.ts
+@@ -364,14 +364,19 @@ describe('TextInput props', () => {
+     expect(log.indexOf('[Backspace]')).toBeLessThan(log.indexOf('[Tab]'));
+   });
+ 
+-  test('submitBehavior submit keeps focus after Enter', async () => {
+-    const count = (log: string) => log.split('keep-end,').length - 1;
+-    await reveal('input-submit-keeps-focus');
+-    await app.getByTestId('input-submit-keeps-focus').click();
++  test.each([
++    ['submitBehavior submit', 'input-submit-keeps-focus', 'keep'],
++    ['blurOnSubmit false', 'input-no-blur-on-submit', 'stay'],
++  ])('%s keeps focus after Enter', async (_, testID, event) => {
++    const count = (log: string) => log.split(`${event}-end,`).length - 1;
++    await reveal(testID);
++    await app.getByTestId(testID).click();
+     await new Promise(resolve => setTimeout(resolve, 200));
+     const before = count(await text('input-event-log'));
+-    await app.getByTestId('input-submit-keeps-focus').press('enter');
+-    await poll(async () => (await text('input-event-log')).includes('keep,'));
++    await app.getByTestId(testID).press('enter');
++    await poll(async () =>
++      (await text('input-event-log')).includes(`${event},`),
++    );
+     await new Promise(resolve => setTimeout(resolve, 300));
+     expect(count(await text('input-event-log'))).toBe(before);
+   });
+diff --git a/packages/rn-gpui-tester/e2e/drag-drop.e2e.ts b/packages/rn-gpui-tester/e2e/drag-drop.e2e.ts
+index 4b5acf41c36480d43beebe07c901e92a88248da4..6dd5b46b79492dfafa8fbe9cb7b7e305dff261f9 100644
+--- a/packages/rn-gpui-tester/e2e/drag-drop.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/drag-drop.e2e.ts
+@@ -69,6 +69,21 @@ test('a press that does not move far enough is not a drag', async () => {
+   expect(await app.getByTestId('drag-taps').textContent()).toBe('gamma');
+ });
+ 
++test('a view with a dragDistance starts its drag there', async () => {
++  const before = await log();
++  const [item] = await app.query('testID', 'drag-item-gamma', true);
++  const from = { x: item.frame.x + 10, y: item.frame.y + 10 };
++  await app.mouseDown(from);
++  await app.mouseMove({ x: from.x + 11, y: from.y });
++  await app.waitForIdle();
++  expect(await log()).toBe(before);
++  const to = { x: from.x + 12, y: from.y };
++  await app.mouseMove(to);
++  await app.mouseUp(to);
++  await app.waitForIdle();
++  expect(await log()).toBe(`${before} | start:gamma | end:gamma:false`);
++});
++
+ test('holding a drag near the edge of a scroll view scrolls it', async () => {
+   const top = async () => {
+     const [row] = await app.query('testID', 'drag-row-0', true);
+@@ -133,7 +148,7 @@ test('Escape cancels a drag: the target is left, nothing drops and the state res
+   await app.mouseUp(inside);
+   await app.waitForIdle();
+   const entries = (await log()).split(' | ').slice(before);
+-  expect(entries).toEqual(['start:beta', 'enter', 'leave', 'end:beta:false']);
++  expect(entries).toEqual(['start:beta', 'enter', 'leave', 'cancelled:beta']);
+   expect(await app.getByTestId('drag-state').textContent()).toBe('idle');
+   await desktopExpect(app.getByTestId('drag-preview')).toBeHidden();
+ });
+diff --git a/packages/rn-gpui-tester/e2e/get-props.e2e.ts b/packages/rn-gpui-tester/e2e/get-props.e2e.ts
+index 0cd4716d78127e082e5dc5c7425bba90e52d4671..b2a26526f0eadd755dcbd4eae302821849fb1dc5 100644
+--- a/packages/rn-gpui-tester/e2e/get-props.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/get-props.e2e.ts
+@@ -30,6 +30,12 @@ beforeAll(async () => {
+ 
+ afterAll(() => app?.close());
+ 
++test('a border without any color is black', async () => {
++  const [box] = await app.query('testID', 'probe-border', true);
++  const { borderColors } = await app.getProps(box.tag);
++  expect(new Set(Object.values(borderColors))).toEqual(new Set([0xff000000]));
++});
++
+ test('getProps reports border colors, radii, shadows and opacity', async () => {
+   const [box] = await app.query('testID', 'probe-box', true);
+   const props = await app.getProps(box.tag);
+diff --git a/packages/rn-gpui-tester/e2e/pressable-hover.e2e.ts b/packages/rn-gpui-tester/e2e/pressable-hover.e2e.ts
+index 76ea5da4e4bf809bad02f34a156c88b43079a027..09e741542495910dd7b5101a0594818221cdea8d 100644
+--- a/packages/rn-gpui-tester/e2e/pressable-hover.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/pressable-hover.e2e.ts
+@@ -59,6 +59,28 @@ test('Pressable exposes hovered to style and children render props and fires hov
+   await desktopExpect(app.getByTestId('pressable-hover-count')).toHaveText('0');
+ });
+ 
++test('hover callbacks are those of the last render', async () => {
++  const target = app.getByTestId('pressable-callback-state');
++  const outside = app.getByTestId('pressable-outside');
++  const seen = app.getByTestId('pressable-seen-presses');
++
++  await target.click();
++  await outside.hover();
++  await desktopExpect(seen).toHaveText('out after 1');
++  await target.hover();
++  await desktopExpect(seen).toHaveText('in after 1');
++  await outside.hover();
++});
++
++test('Pressable calls its own pointer handlers beside its hover callbacks', async () => {
++  const entered = app.getByTestId('pressable-entered');
++
++  await app.getByTestId('pressable-callback-state').hover();
++  await desktopExpect(entered).toHaveText('entered');
++  await app.getByTestId('pressable-outside').hover();
++  await desktopExpect(entered).toHaveText('left');
++});
++
+ test('disabled Pressable keeps hovered false in render props', async () => {
+   const [disabled] = await app.query('testID', 'pressable-disabled', true);
+   const top = (await app.menuBarState()).inset;
+diff --git a/packages/rn-gpui-tester/e2e/scroll-reserve.e2e.ts b/packages/rn-gpui-tester/e2e/scroll-reserve.e2e.ts
+index bf62deb7f02d39bace2a23798f3ec94fa0481fc6..3af6d0dd439c54cdbd934e60fcb3579f7c0fdf54 100644
+--- a/packages/rn-gpui-tester/e2e/scroll-reserve.e2e.ts
++++ b/packages/rn-gpui-tester/e2e/scroll-reserve.e2e.ts
+@@ -50,6 +50,11 @@ test('a ScrollBar with its own thickness reserves that thickness', async () => {
+   expect(content.frame![2]).toBe(scroll.frame![2] - 20);
+ });
+ 
++test('content that fits keeps the full width', async () => {
++  const { scroll, content } = await frames('reserve-fits');
++  expect(content.frame![2]).toBe(scroll.frame![2]);
++});
++
+ test('a virtualised list reserves the scroller width and keeps its rows inside it', async () => {
+   const { scroll, content } = await frames('reserve-list');
+   expect(content.frame![2]).toBe(scroll.frame![2] - 12);
+diff --git a/packages/rn-gpui-tester/fixture-component-module/desktop/cpp/GpuiFixtureBadgeModule.cpp b/packages/rn-gpui-tester/fixture-component-module/desktop/cpp/GpuiFixtureBadgeModule.cpp
+index 3097ccce46c75aad6695d4c1cb883954cb226e21..afce443548ae20408df19f5e3808ba7c9bb859d5 100644
+--- a/packages/rn-gpui-tester/fixture-component-module/desktop/cpp/GpuiFixtureBadgeModule.cpp
++++ b/packages/rn-gpui-tester/fixture-component-module/desktop/cpp/GpuiFixtureBadgeModule.cpp
+@@ -5,6 +5,7 @@
+ #include <react/renderer/components/FixtureComponentModuleSpec/Props.h>
+ 
+ #include <folly/json.h>
++#include <array>
+ #include <atomic>
+ #include <string>
+ #include <string_view>
+@@ -49,41 +50,48 @@ namespace {
+ /// keep every app awake for its whole life, which the test driver reads as
+ /// "never idle" and every e2e would time out on.
+ constexpr int kFixtureFrameBudget = 60;
+-std::atomic<int> framesRemaining{0};
+-std::atomic<int> liveBadges{0};
++struct Badges {
++  std::atomic<int> framesRemaining{0};
++  std::atomic<int> live{0};
++};
++/// One for every host: an app may have several windows with React in them.
++std::array<Badges, 128> badges;
+ } // namespace
+ 
+ void rn_gpui_install_fixture_badge_module() {
+   registerComponentProps("FixtureBadge", badgePropsJson);
+-  registerFrameCallback([](double timestampMs) {
++  registerFrameCallback([](HostId host, double timestampMs) {
++    auto& framesRemaining = badges.at(host).framesRemaining;
+     if (framesRemaining.load() <= 0) {
+       return;
+     }
+     rn_gpui_fixture_badge_frame(timestampMs);
+     if (framesRemaining.fetch_sub(1) == 1) {
+       // The budget is spent, so core may stop delivering frames.
+-      requestFrames("fixture-badge", false);
++      requestFrames(host, "fixture-badge", false);
+     }
+   });
+   registerMountObserver(extension::MountObserver{
+       .onFrameChanged =
+-          [](facebook::react::SurfaceId,
++          [](facebook::react::SurfaceId surfaceId,
+              const facebook::react::ShadowView& view) {
+             if (std::string_view(view.componentName) == "FixtureBadge") {
+-              liveBadges.fetch_add(1);
+-              framesRemaining.store(kFixtureFrameBudget);
+-              requestFrames("fixture-badge", true);
++              const auto host = hostOfTag(surfaceId);
++              badges.at(host).live.fetch_add(1);
++              badges.at(host).framesRemaining.store(kFixtureFrameBudget);
++              requestFrames(host, "fixture-badge", true);
+             }
+           },
+       .onDeleted =
+-          [](facebook::react::Tag) {
++          [](facebook::react::Tag tag) {
+             // onDeleted carries no component name, so the budget is released
+             // only when the last badge is gone. Asking per delete would stop
+             // frames while a screen still shows one.
+-            if (liveBadges.fetch_sub(1) <= 1) {
+-              liveBadges.store(0);
+-              framesRemaining.store(0);
+-              requestFrames("fixture-badge", false);
++            const auto host = hostOfTag(tag);
++            if (badges.at(host).live.fetch_sub(1) <= 1) {
++              badges.at(host).live.store(0);
++              badges.at(host).framesRemaining.store(0);
++              requestFrames(host, "fixture-badge", false);
+             }
+           },
+       .afterBatch = nullptr});
+diff --git a/packages/rn-gpui-tester/fixtures/components/ApisFixture.tsx b/packages/rn-gpui-tester/fixtures/components/ApisFixture.tsx
+index 54b980c6242f6c9ccc00c187f83fca66361ceb01..60b09ec513a008a9884c03fed780cd9f6cc98c01 100644
+--- a/packages/rn-gpui-tester/fixtures/components/ApisFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/ApisFixture.tsx
+@@ -218,6 +218,35 @@ export default function ApisFixture() {
+         >
+           <Text>Alert, cancelable</Text>
+         </Pressable>
++        <Pressable
++          testID="alert-checkbox"
++          onPress={() =>
++            Alert.alert(
++              'Delete it?',
++              undefined,
++              [
++                {
++                  text: 'Cancel',
++                  style: 'cancel',
++                  onPress: (_value?: string, checked?: boolean) =>
++                    setAlertResult(`cancel:${checked}`),
++                },
++                {
++                  text: 'Delete',
++                  isPreferred: true,
++                  onPress: (_value?: string, checked?: boolean) =>
++                    setAlertResult(`delete:${checked}`),
++                },
++              ],
++              {
++                critical: true,
++                checkbox: { label: 'Do not ask again', checked: true },
++              },
++            )
++          }
++        >
++          <Text>Alert with a checkbox</Text>
++        </Pressable>
+         <Pressable
+           testID="prompt-plain"
+           onPress={() =>
+diff --git a/packages/rn-gpui-tester/fixtures/components/CoreComponentsFixture.tsx b/packages/rn-gpui-tester/fixtures/components/CoreComponentsFixture.tsx
+index c58707002f21ef0e979b9f5ce47080af1c6e9a9b..59b12fd85930b568cfe852a152a497877f11f310 100644
+--- a/packages/rn-gpui-tester/fixtures/components/CoreComponentsFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/CoreComponentsFixture.tsx
+@@ -418,6 +418,13 @@ export default function CoreComponentsFixture() {
+           onEndEditing={() => setEvents(previous => previous + 'keep-end,')}
+           style={styles.input}
+         />
++        <TextInput
++          testID="input-no-blur-on-submit"
++          blurOnSubmit={false}
++          onSubmitEditing={() => setEvents(previous => previous + 'stay,')}
++          onEndEditing={() => setEvents(previous => previous + 'stay-end,')}
++          style={styles.input}
++        />
+         <TextInput
+           testID="input-dismiss"
+           submitBehavior="submit"
+diff --git a/packages/rn-gpui-tester/fixtures/components/DragDropFixture.tsx b/packages/rn-gpui-tester/fixtures/components/DragDropFixture.tsx
+index 603098e4e53702e79f3f37aa0305e8bd3c426e83..91e045d88dbeb99b617c7aba5bac71649ab80698 100644
+--- a/packages/rn-gpui-tester/fixtures/components/DragDropFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/DragDropFixture.tsx
+@@ -40,13 +40,18 @@ export default function DragDropFixture() {
+               key={item}
+               testID={`drag-item-${item}`}
+               draggable
++              dragDistance={item === 'gamma' ? 12 : undefined}
+               onTouchEnd={() => setTaps(previous => [...previous, item])}
+               onDragStart={() => {
+                 DragDrop.setPayload(item);
+                 note(`start:${item}`);
+               }}
+-              onDragEnd={event =>
+-                note(`end:${item}:${event.nativeEvent.dropped}`)
++              onDragEnd={({ nativeEvent }) =>
++                note(
++                  nativeEvent.cancelled
++                    ? `cancelled:${item}`
++                    : `end:${item}:${nativeEvent.dropped}`,
++                )
+               }
+               style={{ width: 120, height: 40, backgroundColor: '#3b82f6' }}
+             >
+diff --git a/packages/rn-gpui-tester/fixtures/components/PressableHoverFixture.tsx b/packages/rn-gpui-tester/fixtures/components/PressableHoverFixture.tsx
+index 558090c0d5fe7bca6ab2045cab82b02aad099f66..f2ff892fb6722bd2a03c74c8023f0a6a352caf83 100644
+--- a/packages/rn-gpui-tester/fixtures/components/PressableHoverFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/PressableHoverFixture.tsx
+@@ -12,6 +12,9 @@ type HoverState = PressableStateCallbackType & { hovered?: boolean };
+ export default function PressableHoverFixture() {
+   const [callbackCount, setCallbackCount] = useState(0);
+   const [rowHovered, setRowHovered] = useState(false);
++  const [presses, setPresses] = useState(0);
++  const [seenPresses, setSeenPresses] = useState('none');
++  const [entered, setEntered] = useState(false);
+ 
+   return (
+     <View testID="pressable-hover-fixture" style={styles.root}>
+@@ -62,7 +65,20 @@ export default function PressableHoverFixture() {
+         </Pressable>
+       </View>
+ 
++      <Pressable
++        testID="pressable-callback-state"
++        onPress={() => setPresses(count => count + 1)}
++        onHoverIn={() => setSeenPresses(`in after ${presses}`)}
++        onHoverOut={() => setSeenPresses(`out after ${presses}`)}
++        onPointerEnter={() => setEntered(true)}
++        onPointerLeave={() => setEntered(false)}
++        style={styles.box}
++      >
++        <Text testID="pressable-seen-presses">{seenPresses}</Text>
++      </Pressable>
++
+       <View testID="pressable-outside" style={styles.outside} />
++      <Text testID="pressable-entered">{entered ? 'entered' : 'left'}</Text>
+       <Text testID="pressable-hover-count">{String(callbackCount)}</Text>
+     </View>
+   );
+diff --git a/packages/rn-gpui-tester/fixtures/components/PropsProbeFixture.tsx b/packages/rn-gpui-tester/fixtures/components/PropsProbeFixture.tsx
+index 106dfe437af6b8a7efef6e1eeedbec9daafc492b..52fda9831c7370ff2dee44594d488164d627e746 100644
+--- a/packages/rn-gpui-tester/fixtures/components/PropsProbeFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/PropsProbeFixture.tsx
+@@ -39,6 +39,7 @@ export default function PropsProbeFixture() {
+           boxShadow: '2px 3px 4px 1px rgba(0, 0, 0, 0.5)',
+         }}
+       />
++      <View testID="probe-border" style={{ height: 10, borderWidth: 1 }} />
+       <View
+         testID="shadow-slot"
+         style={{ width: 300, height: 300, backgroundColor: '#ffffff' }}
+diff --git a/packages/rn-gpui-tester/fixtures/components/ScrollReserveFixture.tsx b/packages/rn-gpui-tester/fixtures/components/ScrollReserveFixture.tsx
+index f46d4d8b66d5ba38d5bdfb411501399dc229159a..72c59b73369dcc7fce023ce5bf9aee475bf49f9c 100644
+--- a/packages/rn-gpui-tester/fixtures/components/ScrollReserveFixture.tsx
++++ b/packages/rn-gpui-tester/fixtures/components/ScrollReserveFixture.tsx
+@@ -11,6 +11,9 @@ export default function ScrollReserveFixture() {
+         <View style={{ height: 600 }} />
+         <ScrollBar thickness={20} />
+       </ScrollView>
++      <ScrollView testID="reserve-fits" style={{ height: 200, width: 80 }}>
++        <View style={{ height: 200 }} />
++      </ScrollView>
+       <FlatList
+         testID="reserve-list"
+         style={{ height: 200, width: 200 }}
+diff --git a/packages/rn-gpui-tester/host-components-module/desktop/Cargo.lock b/packages/rn-gpui-tester/host-components-module/desktop/Cargo.lock
+index 6de11364bba15f3be991a2845844d611e604e703..c7e22759c5d40a665f1425943f99f15b5ca88845 100644
+--- a/packages/rn-gpui-tester/host-components-module/desktop/Cargo.lock
++++ b/packages/rn-gpui-tester/host-components-module/desktop/Cargo.lock
+@@ -4889,6 +4889,7 @@ dependencies = [
+  "gpui",
+  "gpui_platform",
+  "http_client",
++ "icu_segmenter",
+  "image",
+  "libc",
+  "log",
+@@ -4901,6 +4902,7 @@ dependencies = [
+  "serde_json",
+  "sys-locale",
+  "tray-icon",
++ "unicode-bidi",
+  "unicode-segmentation",
+  "windows 0.62.2",
+  "windows-sys 0.59.0",
+diff --git a/packages/testing/CHANGELOG.md b/packages/testing/CHANGELOG.md
+index 933f3ed8cde2c7446fc0b7e96fd14138551d6518..f75ac9de8bb30fe98303fda5475055c0bbc13ddb 100644
+--- a/packages/testing/CHANGELOG.md
++++ b/packages/testing/CHANGELOG.md
+@@ -4,9 +4,13 @@ All notable changes to `@react-native-gpui/testing` are listed here. Each versio
+ 
+ ## Unreleased
+ 
++- Added `app.draggedOut()`, which returns what a drag took out of the window, by pasteboard type, and `app.savePanelName()` and `app.answerSavePanel(path)` for the panel of Save Image As. None of them shows on the screen.
++- Added `app.dragText(text, position)`, which drags text over the window as out of another app.
++- `app.setClipboardText(text, { html })` puts rich text on the clipboard.
+ - Added `app.setClipboardFiles(input)` helper for seeding OS file-manager external paths (with optional companion text) in native driver tests.
+ - Added `app.setClipboardImage(input)` and `app.clipboardImage()` helpers for seeding and inspecting clipboard images in native driver tests.
+ - `hostCounters` types the counters `@react-native-gpui/core` added: `animatedPropsApplied`, `inheritedNodesWalked` and `snapshotsCopied`.
++- Added `app.nativeEvent(event)`, which sends a pointer or key event through AppKit so that native views get it too (macOS).
+ 
+ ## 0.87.0-alpha.3 - 2026-11-26
+ 
+diff --git a/packages/testing/src/client.ts b/packages/testing/src/client.ts
+index a275090b5382e0d68058c891337b661f3c310836..1c4173b4d341d8b918fe066efa79d4eb658985ee 100644
+--- a/packages/testing/src/client.ts
++++ b/packages/testing/src/client.ts
+@@ -513,6 +513,33 @@ export class DesktopApp {
+     return Buffer.from(result.png, 'base64');
+   }
+ 
++  /**
++   * Sends the window an event as AppKit delivers one, so native views get it
++   * too (macOS). `x` and `y` count from the window's top left. `modifiers` are
++   * AppKit's `NSEvent.ModifierFlags`.
++   */
++  async nativeEvent(
++    event:
++      | {
++          type: 'down' | 'up' | 'drag' | 'move';
++          x: number;
++          y: number;
++          button?: 'left' | 'right';
++          clickCount?: number;
++          modifiers?: number;
++        }
++      | {
++          type: 'keyDown' | 'keyUp';
++          keyCode: number;
++          characters: string;
++          charactersIgnoringModifiers?: string;
++          modifiers?: number;
++        },
++  ): Promise<void> {
++    const result = await this.request<{ error?: string }>('nativeEvent', event);
++    if (result.error) throw new Error(result.error);
++  }
++
+   /**
+    * The window as the compositor shows it, native views included (macOS). The
+    * window must be on screen, so launch without `offscreen`. `png` is in pixels;
+@@ -823,13 +850,26 @@ export class DesktopApp {
+     title: string;
+     buttons: string[];
+     fields: string[];
++    /** The state of its checkbox, or `null` when it shows none. */
++    checked: boolean | null;
+   } | null> {
+     return this.request('alertState');
+   }
+ 
+-  /** Types `texts` into the alert's fields and presses button `button`. */
+-  async alertRespond(button: number, texts: string[] = []): Promise<boolean> {
+-    const result = (await this.request('alertRespond', { button, texts })) as {
++  /**
++   * Types `texts` into the alert's fields, sets its checkbox to `checked` when
++   * that is given, and presses button `button`.
++   */
++  async alertRespond(
++    button: number,
++    texts: string[] = [],
++    checked?: boolean,
++  ): Promise<boolean> {
++    const result = (await this.request('alertRespond', {
++      button,
++      texts,
++      checked,
++    })) as {
+       responded: boolean;
+     };
+     return result.responded;
+@@ -945,8 +985,12 @@ export class DesktopApp {
+     return result.text;
+   }
+ 
+-  async setClipboardText(text: string): Promise<void> {
+-    await this.request('setClipboardText', { text });
++  /** `html` puts rich text on the clipboard next to `text`. */
++  async setClipboardText(
++    text: string,
++    { html }: { html?: string } = {},
++  ): Promise<void> {
++    await this.request('setClipboardText', { text, html });
+   }
+ 
+   async clipboardImage(): Promise<{
+@@ -1185,6 +1229,32 @@ export class DesktopApp {
+     return result.selected;
+   }
+ 
++  /**
++   * What a drag took out of the window since the last call, by pasteboard type
++   * (`public.url`, `public.html`, `public.utf8-plain-text`, `public.file-url`), or
++   * `null`. No drag starts on the screen.
++   */
++  async draggedOut(): Promise<Record<string, string> | null> {
++    return this.request('getDraggedOut');
++  }
++
++  /** The file name the open save panel suggests, or `null` without a panel. */
++  async savePanelName(): Promise<string | null> {
++    const panel = await this.request<{ suggestedName: string | null }>(
++      'getSavePanel',
++    );
++    return panel.suggestedName;
++  }
++
++  /** Save to `path` in the open save panel, or cancel it with `null`. */
++  async answerSavePanel(path: string | null): Promise<boolean> {
++    const result = await this.request<{ answered: boolean }>(
++      'answerSavePanel',
++      { path },
++    );
++    return result.answered;
++  }
++
+   async dismissContextMenu(): Promise<boolean> {
+     const result = await this.request<{ dismissed: boolean }>(
+       'dismissContextMenu',
+@@ -1218,6 +1288,12 @@ export class DesktopApp {
+     return result.handled;
+   }
+ 
++  /** What clicking a window's close button does on macOS. */
++  async pressCloseButton(windowId: number): Promise<void> {
++    await this.request('pressCloseButton', { windowId });
++    await this.waitForIdle();
++  }
++
+   async osCloseWindow(windowId: number): Promise<boolean> {
+     const result = await this.request<{ closed: boolean }>('osCloseWindow', {
+       windowId,
+@@ -1456,6 +1532,18 @@ export class DesktopApp {
+     await this.request('dragFiles', { paths, ...position });
+   }
+ 
++  /**
++   * Starts dragging text in from the operating system over a window position, as
++   * out of another app. `dragFiles([], position)` moves it, and `dropFiles` and
++   * `dragFilesExit` end it.
++   */
++  async dragText(
++    text: string,
++    position: { x: number; y: number },
++  ): Promise<void> {
++    await this.request('dragFiles', { text, ...position });
++  }
++
+   /** Drops the files being dragged over a window position. */
+   async dropFiles(position: { x: number; y: number }): Promise<void> {
+     await this.request('dropFiles', position);
 diff --git a/packages/v8/CHANGELOG.md b/packages/v8/CHANGELOG.md
 index f34e00cf9f7fb41a75ce8b04a608c50924143a5c..cc29d366f0cfcc2ea3b1ef94f4c19bfa85c9d85a 100644
 --- a/packages/v8/CHANGELOG.md

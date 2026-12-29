@@ -17,17 +17,17 @@ The recording uses a scripted provider and an isolated workspace. The commands a
 
 ## Renderer dependencies
 
-The app uses changes in three other repositories. The [patches](patches) include those source edits and new files, not whole checkouts. Each patch was checked by applying it to its base and comparing the resulting Git tree. The original licenses are alongside the patches; keep the original notices in the checkouts. No dependency repositories or upstream workflows need to be modified.
+The app uses changes in three other repositories. The [patches](patches) hold every change to them, not whole checkouts. That includes docs, examples, the test client and two modules that this app does not load, `unistyles` and `webauthn`. Each patch was checked by applying it to its base and comparing the resulting Git tree. The original licenses are alongside the patches; keep the original notices in the checkouts. No dependency repositories or upstream workflows need to be modified.
 
-| Repository | Base revision |
-| --- | --- |
-| [react-native-gpui](https://github.com/getpaseo/react-native-gpui) | `fae026278f3ea1a075da299a9b07c57eee8e64fa` |
+| Repository                                                                         | Base revision                              |
+| ---------------------------------------------------------------------------------- | ------------------------------------------ |
+| [react-native-gpui](https://github.com/getpaseo/react-native-gpui)                 | `fae026278f3ea1a075da299a9b07c57eee8e64fa` |
 | [react-native-gpui-modules](https://github.com/getpaseo/react-native-gpui-modules) | `7bbed23732628f94b3b6d52d6dd72486faacf20a` |
-| [gpui-fast](https://github.com/getpaseo/gpui-fast) | `ce2e17b218100dfa9b1b923852aacf05f24963a9` |
+| [gpui-fast](https://github.com/getpaseo/gpui-fast)                                 | `ce2e17b218100dfa9b1b923852aacf05f24963a9` |
 
 ## Reconstructing the development setup
 
-Use a disposable clone and a separate test account or VM. **Do not run this snapshot against your regular Paseo home.** The daemon at this revision can migrate workspace data that an older installed app cannot reopen. Keep `HOME`, `PASEO_HOME` and `RN_GPUI_APP_DATA_DIR` isolated and use an unused loopback port. Never package this as a released build to test it. The locally installed trial used the matching released daemon separately. No installed payload, signing credentials, user profiles, or local install scripts are included here.
+Use a disposable clone and a separate test account or VM. **Do not run this snapshot against your regular Paseo home.** The daemon at this revision can migrate workspace data that an older installed app cannot reopen. Keep `HOME`, `PASEO_HOME` and `RN_GPUI_APP_DATA_DIR` isolated and use an unused loopback port. Never package this as a released build to test it. The locally installed trial used the matching released daemon separately. The scripts for that are [below](#packaging-scripts). No installed payload, signing credentials or user profiles are included here.
 
 The following describes the development layout on Apple silicon. The prototype ran with Node 22 and Rust 1.99.1. See [the target README](../README.md) for the toolchain and platform dependencies. You also need `rsync` and Boost headers. A clean build of this exported layout has **not** been verified.
 
@@ -62,5 +62,20 @@ gpui_platform = { path = "../forks/gpui-fast/crates/gpui_platform" }
 ```
 
 5. Build without launching: `EXPO_PUBLIC_LOCAL_DAEMON=127.0.0.1:6794 npm run build:gpui`. Use a free fixture endpoint instead if necessary. This is intended for code review and experimentation, not installation.
+
+## Packaging scripts
+
+[tools](tools) holds the scripts that built and installed the local trial on one Apple silicon Mac. They are here for reference and are not a release process: the result is signed ad hoc and does not update itself.
+
+They expect one folder with this snapshot as `app/`, the patched renderer checkouts in `forks/` and a copy of `tools/`. Copy `tools/cargo-config.toml` to `.cargo/config.toml` in that folder, in place of the file from step 4.
+
+- `sync-forks.sh` is step 3 as a script, and `build.sh` makes a development build.
+- `lane.sh` makes a separate copy of the whole folder, so that packaging does not disturb a development build. It uses APFS clones and Git worktrees.
+- `package.sh server`, then `package.sh release`, make the app. It takes the Node of [fnm](https://github.com/Schniz/fnm) unless `PASEO_PACKAGE_NODE` names another.
+- `released-daemon.mjs` is a part of `package.sh release`. It replaces the daemon of this snapshot with the one of the Paseo in `/Applications`, which must have the same version number. Without it, the first start would migrate `~/.paseo` and the installed Paseo could no longer open it. This was only used with Paseo 0.22.4.
+- `release-smoke.mjs` starts a copy of the result with its own home folder and port. Run it before anything touches your own data.
+- `install-files.sh` updates an app that is already in `/Applications`, keeps the old one and puts it back when a check fails. For the first install, copy the app there yourself.
+
+After the machine paths were taken out, the daemon, smoke and install scripts were run on copies of the packaged app, and the others with stand-in commands. A full package has not been built again with these versions.
 
 The macOS test runs covered selected workflows, not complete visual parity. Intermittent blank browser tabs, missed input, and a disappearing question body during streaming were reported. I could not reliably reproduce all three or verify them as fixed. Linux, Windows and mobile were not validated for this snapshot.

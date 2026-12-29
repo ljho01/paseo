@@ -15584,6 +15584,356 @@ index b0075f0e39d781761f0bd19ce6210ab0cff12bba..4d14f7f1c3b227eebb202fe99f29fb37
      Ok(document)
  }
  
+diff --git a/docs/animation-steps.md b/docs/animation-steps.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c19c40c41c7d716ae44a4b955bc6191b789becc
+--- /dev/null
++++ b/docs/animation-steps.md
+@@ -0,0 +1,84 @@
++# Animation steps
++
++How gpui-fast shows a looping animation without drawing the window. The code
++is in `crates/gpui/src/fast/steps.rs`, and the macOS part in
++`crates/gpui_apple/src/fast/step_patches.rs`.
++
++A spinner is a few dozen pixels that change thirty times a second. With
++retained views only its own view is built again, but the frame around it still
++costs something: every other view is copied from the last frame, the scene is
++ordered and sent to the GPU, a drawable is presented, and the window server
++composites the whole window. The driver also keeps about 100 MB of working
++memory for as long as a process renders, and the idle trim
++(`fast/idle_trim.rs`) never runs.
++
++## What an application does
++
++It tells the window which step of the loop a view is at:
++
++```rust
++cx.notify_step(view_id, look);
++```
++
++in place of `cx.notify(view_id)`. `look` is a hash of everything the animation
++changes: whenever it is the same, and the view was not notified for another
++reason in between, the view must draw the same. A step whose `look` never
++comes back works like a plain notify, so a one-off animation can use the same
++call. The view's observers are told only of the steps that are drawn.
++
++## What the window does
++
++1. **It counts.** The steps are drawn as if the view was notified, until a
++   look comes back. An animation that never repeats stays here.
++2. **It takes pictures.** Each look that comes back is drawn once more, and
++   the part of the window the loop reaches is copied out of the frame as it is
++   presented. The picture is what the window showed, not another rendering of
++   the view. It waits for this until nothing but steps was drawn for a quarter
++   of a second: a window that draws all the time, as while text streams in,
++   would have no use for the pictures, and copying out of a frame makes the
++   Metal driver hold about 70 MB more until a second after the last copy.
++3. **It shows them.** A step whose look has a picture sets it as the contents
++   of a layer over the window's own. Nothing is built, drawn or presented.
++
++While pictures are shown, the view is out of date in the window's last frame.
++Any frame that is drawn draws it at its current look first, and takes the
++picture off in the same transaction that presents the frame.
++
++## When the pictures are dropped
++
++A picture covers its whole part of the window, whatever is painted there, so
++it holds only while the rest of that part stays the same. Each frame drawn
++hashes what everything else painted there; a difference drops the pictures, as
++do a notify of the view for any other reason, another clip, opacity or
++transform around it, and a frame that was drawn but never presented. The loop
++is then counted again.
++
++A view is drawn at every step
++
++- while the pointer is over it, because a hit test finds what was drawn last;
++- when its loop has more than 128 looks, or its pictures would take more than
++  8 MB;
++- inside a blurred or drop-shadowed group, whose result reaches beyond the
++  view;
++- inside a scroll layer in use, which is composited from tiles;
++- in a window split by window composition, or a transparent one;
++- on platforms whose windows return `None` from
++  `PlatformWindow::create_step_patch`, which is every one but macOS.
++
++A loop is forgotten by the first frame drawn two seconds after its last step.
++
++## On macOS
++
++A picture is an `IOSurface` in the layer's pixel format and colour space,
++filled by a blit from the drawable at the end of the frame's command buffer.
++The layer lies on whole device pixels with nearest filtering, so the window
++server puts the same bytes in the same place. Reading a drawable needs
++`framebufferOnly` off: it is turned off with the first frame that is copied
++and on again when the window goes idle.
++
++## Verifying
++
++`crates/gpui/src/fast/tests/steps.rs` covers the counting, the pictures and
++each reason to drop them on a test window with a recording patch.
++`step_patches.rs` compares a picture with the pixels of the frame it was
++copied from.
+diff --git a/docs/retained-mode.md b/docs/retained-mode.md
+index 67f59cc1202b7ba54c66d3ada390e22e80d499ea..4475c1df1ba6f31b8a73ee9cb547c19dc7822b15 100644
+--- a/docs/retained-mode.md
++++ b/docs/retained-mode.md
+@@ -98,7 +98,12 @@ scroll or list state moved — is marked dirty as if notified, so the views
+ around it are drawn from the last frame around it rather than built again
+ because something nested in them changed. The more of a window is split into
+ views, the less a change costs. The code is in
+-`crates/gpui/src/fast/splice.rs`.
++`crates/gpui/src/fast/splice.rs`. A view that begins an effect group (opacity,
++a filter) is drawn around a nested view as well, unless the nested view is
++painted inside that group.
++
++A view animated in a loop can go further and not be drawn at all; see
++[`animation-steps.md`](animation-steps.md).
+ 
+ A view counts as having read itself, so an application that changes a view
+ outside drawing (`entity.update(..)`) and notifies it gets it built again on
+diff --git a/docs/scrolling.md b/docs/scrolling.md
+index 055587eb8879c1ef0fc7d62da67a5e9678560913..e450ded0c2d1b9072f8a10a75332876eeb171942 100644
+--- a/docs/scrolling.md
++++ b/docs/scrolling.md
+@@ -11,8 +11,9 @@ The code is `crates/gpui/src/fast/scroll_chain.rs`.
+ | Rule | What happens |
+ |---|---|
+ | **Axis** | A container moves only along the axes it scrolls. A vertical wheel over a box that scrolls only horizontally doesn't move it; the box around it that scrolls vertically takes the wheel. **Shift+wheel** scrolls horizontally. |
+-| **Chaining** | The event's dominant axis (vertical on a tie) picks the container: the innermost under the pointer that scrolls on that axis and can still move in that direction. No other container moves for that event, so nothing scrolls diagonally, and a page never scrolls along with the box under the pointer. |
+-| **Latching** | The container the first event of a *sequence* went to takes every event of it, even once it reaches its edge: the scroll doesn't spill into the page mid-gesture. A new sequence that starts at the edge chains to the container around it. |
++| **Rails** | While a gesture has gone at least twice as far along one axis as along the other, the other is dropped. Older travel counts less, so a gesture can turn. |
++| **Chaining** | The first delta of a *sequence* picks the container: the innermost under the pointer that can still move in its direction, on either axis. If nothing can, a gesture moves nothing until the next one, whichever way it turns; a wheel tick leaves the choice to the tick after it. No other container moves, so a page never scrolls along with the box under the pointer. |
++| **Latching** | That container takes every event of the sequence, even once it reaches its edge or the pointer leaves it: the scroll doesn't spill into the page mid-gesture. A new sequence that starts at the edge chains to the container around it. |
+ | **Momentum** | A trackpad's momentum after the fingers lift stays with the container the gesture went to. |
+ 
+ A **sequence** is:
+@@ -20,33 +21,37 @@ A **sequence** is:
+ - for a trackpad (events with touch phases): one gesture, from its
+   `Started` phase through its `Ended`, and the momentum that begins within
+   100 ms of the end;
+-- for a mouse wheel (no phases): ticks less than **500 ms** apart, the pointer
+-  within **10 px** of where the first one was, with the same modifiers.
+-
+-Until a sequence's events move something (a wheel at the very end of
+-everything under the pointer), each event is routed afresh.
++- for a mouse wheel (no phases): ticks less than **500 ms** apart. Moving the
++  pointer or pressing a modifier doesn't end it.
+ 
+ A synthetic scroll the window sends itself, to bring an accessibility node
+ into view, is a sequence of its own for each container it scrolls.
+ 
+ ### Where the rules come from
+ 
+-These are Chromium's, cited in each fixture expectation:
++These are Chromium's. They were measured in Chromium 152 on macOS, with wheel
++events that carry `NSEvent`'s phases, and each fixture expectation names the
++rule it follows. In the source they are:
+ 
+-- the sequence, its 500 ms timeout, its 10 px slop, modifiers ending it and
+-  the 100 ms momentum wait: `content/browser/renderer_host/input/mouse_wheel_phase_handler.{h,cc}`
+-  (`kDefaultMouseWheelLatchingTransactionTimeout`, `kWheelLatchingSlopRegion`);
++- the sequence, its 500 ms timeout and the 100 ms momentum wait:
++  `content/browser/renderer_host/input/mouse_wheel_phase_handler.{h,cc}`;
++- the rails: `MouseWheelRailsFilterMac`;
+ - the latched container: `cc/input/input_handler.cc`, `FindNodeToLatch`
+   (walk up from the box under the pointer to the first that can consume the
+   delta) and `ScrollLatchedScroller` (scroll only it for the rest of the
+   sequence);
+ - an axis without `overflow: auto | scroll` doesn't scroll: CSS Overflow 3.
+ 
+-One difference: Chrome latches the first box that can consume *either* axis
+-of the delta, and a box that scrolls both ways then takes both. GPUI picks by
+-the dominant axis, so a mostly vertical swipe with some sideways drift goes to
+-the box that can move vertically. A box that scrolls both ways moves on both
+-only with `allow_concurrent_scroll` (below).
++One difference: a box that scrolls both ways moves on both only with
++`allow_concurrent_scroll` (below).
++
++## Native views
++
++A scroll over a native view (`docs/upstream-sync.md`, window composition) is the
++view's. On macOS a view without a use for it passes it up the responder chain,
++and it comes to GPUI's containers as one with `ScrollSource::NativeView`. A
++sequence that has moved something in GPUI stays there when it brings a native
++view under the pointer (`crates/gpui_macos/src/fast/scroll_sequence.rs`).
+ 
+ ## Lists
+ 
+@@ -68,6 +73,26 @@ only horizontally took a vertical wheel as horizontal movement, is gone.
+ `overscroll-behavior` has no GPUI counterpart; latching already keeps a
+ gesture from spilling into the page.
+ 
++## A view that scrolls itself
++
++A view that keeps its own offset takes part with two calls from a listener for
++`ScrollEvent`s: `Window::offer_scroll` in the capture phase, with where it stands
++in a `ScrollOffer`, and `Window::take_scroll` in the bubble phase, which returns
++its part of the event, or `None` when the gesture belongs to another container.
++The listener must not test the pointer in the bubble phase: a container keeps a
++gesture that left it.
++
++A view that lies over scroll containers without scrolling, such as a dialog, calls
++`Window::cover_scrollers` in the capture phase while the pointer is over it. No gesture
++begins in what was painted before it; one that has begun there goes on.
++
++A view that has a use for every event over it, such as a terminal that sends them
++to a program, sets `prevents_default` in its offer. It then stands to the scroll
++containers as a page's script does that calls `preventDefault` on `wheel`: nothing
++around it scrolls, and a gesture isn't latched while its events go there. When the
++pointer leaves the view, the rest of the gesture and its momentum go to what is
++under the pointer then. A gesture that already scrolls a container stays with it.
++
+ ## How it works
+ 
+ Every container's wheel listener takes part in each `ScrollEvent`:
+@@ -77,8 +102,8 @@ sequenceDiagram
+     participant W as Window dispatch
+     participant O as Outer container
+     participant I as Inner container
+-    W->>W: begin_event: continue or begin the sequence
+     W->>O: capture: offer (under pointer? axes, offset, room)
++    O->>O: the first offer continues the sequence or begins one
+     W->>I: capture: offer
+     W->>I: bubble: route: latched container, or choose and latch
+     I->>I: takes it: apply on its axes
+@@ -87,9 +112,11 @@ sequenceDiagram
+ ```
+ 
+ Nothing stops propagation, so other wheel listeners (a scrollbar that shows
+-itself on a wheel) still hear every event. The scroll state lives in
+-`WindowLayers::scroll_chain`. A container that takes an event it can't move
+-(latched at its edge) changes nothing and doesn't rebuild its view
++itself on a wheel) still hear every event. An event stopped before any container
++hears it leaves the sequence as it was: a view can hold one back, to ask first
++whether it may scroll, and send it on with `Window::dispatch_held_scroll`. The
++scroll state lives in `WindowLayers::scroll_chain`. A container that takes an event
++it can't move (latched at its edge) changes nothing and doesn't rebuild its view
+ (`fast::layers::wheel::moves`).
+ 
+ ## Tests
+@@ -98,8 +125,8 @@ itself on a wheel) still hear every event. The scroll state lives in
+ (vertical in vertical, horizontal in vertical by wheel and trackpad, vertical
+ in horizontal, two-way box in vertical, inner box at its edge at the start of
+ a gesture and mid-gesture, shift+wheel, a box that doesn't overflow, three
+-levels deep, the latching timeout and slop) with the outcome Chrome gives and
+-the source each is cited from. `crates/gpui/src/fast/tests/scroll_chain.rs`
++levels deep, the latching timeout, a pointer that moves away) with the outcome
++Chrome gives and the rule each follows from. `crates/gpui/src/fast/tests/scroll_chain.rs`
+ runs each as a `#[gpui::test]`: it builds the boxes, finds the one under the
+ pointer in the accessibility tree, sends the wheel ticks and touch phases, and
+ checks that exactly the boxes the fixture names moved, and which way. The
+@@ -112,9 +139,7 @@ cargo test -p gpui --features test-support,gpui_platform/runtime_shaders --lib f
+ 
+ `scroll_chain/record.mjs` replays every scenario in Chrome with Playwright
+ and prints where Chrome differs from the fixture (how to run it is at its
+-top). It needs a machine that can start Chrome: the sandbox the fixture was
+-written in can't, so its expectations are cited from Chromium's source rather
+-than recorded.
++top). It needs a machine that can start Chrome.
+ 
+ ## For apps upgrading
+ 
+diff --git a/docs/upstream-sync.md b/docs/upstream-sync.md
+index 22e5138aa54066c62b1013860b31344598a108fe..5d3aaa56f3cce865486d46baf30c6875631567c1 100644
+--- a/docs/upstream-sync.md
++++ b/docs/upstream-sync.md
+@@ -78,6 +78,37 @@ only hold the hooks that call into it.
+    the platform.
+    The addition is one accessor returning a clone of the `Rc` it already
+    holds, and nothing else about the web platform becomes public.
++   A third exception is `App::notify_step`, with `PlatformStepPatch` and
++   `PlatformWindow::create_step_patch` as the seam platform crates implement
++   ([`animation-steps.md`](animation-steps.md)): only the application knows
++   that two steps of an animation look the same, and without being told so the
++   window has to draw each of them. `PlatformWindow::create_step_patch` returns
++   `None` unless a platform overrides it, and `notify_step` then does what
++   `notify` does.
++   A fourth exception is `focus_stops`, with `FocusStops` and `NodesBuilder` (in
++   `fast::focus_stops`): a document drawn by one element can have thousands of
++   links, each with a focus handle and an accessibility node. An element for each
++   of them costs a layout node, a hitbox and listeners on every frame; this one
++   element registers all of them.
++   Two small ones are methods upstream has the values for and keeps to itself:
++   `TextSystem::line_gap` (in `fast::line_gap`), beside `ascent` and `descent`,
++   without which an application cannot make a line as tall as a browser does, and
++   `LineWrapper::break_indices`, made public so that a line laid out by the
++   application breaks where GPUI's own do.
++   A fourth is `Window::offer_scroll` and `Window::take_scroll`, with `ScrollOffer`
++   and `TakenScroll` ([`scrolling.md`](scrolling.md)): which container a wheel event
++   belongs to is decided among all of them, so a view that scrolls its content
++   itself has to say what it could take, and nothing outside GPUI can ask the others.
++   `TextSystem::set_shapes_across_decorations` (in `fast::run_joins`) is a switch
++   because upstream's own rule, no ligature across two colours, is right for an
++   editor. `PlatformTextSystem::tab_space` lets a platform measure the space a tab
++   stop is counted in; its default is the advance of the font's space.
++   `WindowTextSystem::with_break_spaces` (in `fast::break_spaces`), as
++   `with_letter_spacing` and `with_inline_spaces` beside it, shapes text the way a
++   CSS property has it that a `TextRun` has no field for.
++   `WrappedLine::paint_with_underline_handler` is `ShapedLine`'s method of that name
++   for a line that wraps: an application that draws underlines at the place and
++   thickness a browser gives them needs to know where each row's are.
+ 6. **New files only inside `fast/`, or in our own crates** such as
+    `crates/gpui_perf` (benchmarks, examples and the frame-measuring app) and
+    `compat/` (the `gpui-pre-*` stand-ins GPUI Kit applications patch in).
+@@ -179,6 +210,10 @@ unchanged, and a new entry needs as good a reason.
+   (`fast/display_link_timing.rs`), the link's timestamps, which
+   `gpui_macos` resamples scrolling against.
+ - `crates/gpui/Cargo.toml` names this repository and sets `publish = false`.
++- `RenderImage` has `shrink_to_cover` and `shrunk_to_cover`, and `at_any_size`,
++  which keeps a picture encoded and decodes or rasterizes it at the size it is
++  shown at (`fast/image_scaling.rs`, `fast/drawings.rs`), for a renderer that
++  loads its pictures itself instead of through `img`'s asset cache.
+ - Window composition, the API of
+   [zed#62379](https://github.com/zed-industries/zed/pull/62379), which
+   upstream has not merged yet: native views drawn between a window's GPUI
+@@ -224,7 +259,8 @@ attachment implementations and platform surface struct initializers stay valid.
+ their platform event loop. Capture runs first, press ownership survives through
+ release, and leave is sent when the pointer changes recipients. Prepaint scopes
+ and retained context keep input ownership with the same surface as its paint.
+-No application-specific timeline policy belongs here.
++No application-specific timeline policy belongs here. `ScrollSource::NativeView` marks a
++scroll that a native view left, which `gpui_macos` tells `gpui` with the event.
+ 
+ - Dynamic textures (longbridge/gpui-fast#86), ours to change until upstream
+   takes them:
+diff --git a/script/upstream-allowlist b/script/upstream-allowlist
+index 48e0f876883022482dcb3e594f9c7acd2cb146d7..1882e84991bfdc2f472f023faf2ba1ec38902975 100644
+--- a/script/upstream-allowlist
++++ b/script/upstream-allowlist
+@@ -7,7 +7,7 @@
+ #   any        allows any change, including adding or removing the file
+ # The first matching line applies. Keep entries few and the reasons specific.
+ 
+-crates/gpui/src/window.rs added=102 removed=37 # the frame's hub: one- and two-line hooks for layout keys, retained drawing, phase timing, global ids, the inspector, the text style stack, glyph bounds, scroll layers, hover held still while a wheel scrolls and window composition (frame input ownership and native capture hooks); text_style's body forwards to fast::text_style, and paint_glyph's and paint_emoji's origin quantization is replaced by fast::glyphs::quantize_origin and quantize_emoji_origin (dropping two constants from the import list, which rustfmt reflows); the input handler handed to and taken back from the platform is noted by fast::retained, which draws nothing again from last frame when the platform hands back another; snap_bounds is pub(crate) so fast::dynamic_textures can snap a painted texture's bounds the way the atlas paths do; the accessibility debug dump's tab stop count is taken out of every frame's capture, and debug_a11y_tree_json forwards to fast::a11y, which counts tab stops only for a dump
++crates/gpui/src/window.rs added=118 removed=41 # the frame's hub: one- and two-line hooks for fast::zoom, layout keys, retained drawing, phase timing, global ids, the inspector, the text style stack, glyph bounds, scroll layers, hover held still while a wheel scrolls and window composition (frame input ownership and native capture hooks); text_style's body forwards to fast::text_style, and paint_glyph's and paint_emoji's origin quantization is replaced by fast::glyphs::quantize_origin and quantize_emoji_origin (dropping two constants from the import list, which rustfmt reflows); the input handler handed to and taken back from the platform is noted by fast::retained, which draws nothing again from last frame when the platform hands back another; snap_bounds is pub(crate) so fast::dynamic_textures can snap a painted texture's bounds the way the atlas paths do; the accessibility debug dump's tab stop count is taken out of every frame's capture, and debug_a11y_tree_json forwards to fast::a11y, which counts tab stops only for a dump; one- to three-line hooks for fast::steps, which decides whether a step of an animation needs a frame
+ crates/gpui/src/elements/div.rs hunk=22 added=119 removed=110 # paint_scroll_listener's body is replaced by fast::scroll_chain, which routes each wheel event to one latched container as browsers do; it forwards to it;Interactivity's listener lists become fast::interactivity::LazyVec and its rarely set parts fast::interactivity::Rare, a one-word change per field and a one-line change where each is set; Div's children are prepainted and painted through fast::layers::paint (scroll layers), calls rustfmt spreads over ten lines each; the rest are one-line state-version hooks and scroll layer hooks (the wheel listener noting its scroll, each ScrollHandle offset getter noting a read, bounds() translated, a children-prepainted listener noted); the hover listener is wrapped by fast::layers::hover_freeze::track_listener and its paint-time update is skipped while hover is held still, a call rustfmt spreads over eight lines and a two-line condition
+ crates/gpui/src/elements/text.rs removed=174 # TextLayout::layout's body is replaced by fast::text's measurement, which carries measurements across frames and recolors them in place; the method forwards to it; TextLayout::prepaint is replaced by fast::text's too, which measures text reaching it unmeasured rather than panicking, and its three callers call it directly; InteractiveText's paint no longer reads the pointer to set the hand, which fast::interactive_text's hitboxes over the clickable ranges set, and its mouse-move listener's notify goes through fast::interactive_text, which notifies only for a hover listener
+ crates/gpui/src/view.rs removed=300 # ViewElement's cache-by-bounds is replaced by fast::retained's retained views; its Element methods forward to it, and the out-of-line helpers upstream moved their bodies into (request_layout_view, prepaint_view, paint_view and the component ones) go with them, as does the profiler timing upstream wraps around them (fast::retained times views itself)
+@@ -17,17 +17,18 @@ crates/gpui/src/elements/uniform_list.rs hunk=13 added=50 # its rows are rendere
+ crates/gpui/src/style.rs removed=25 # restrict_scroll_to_axis's doc described upstream's remapping of a wheel to the other axis, which fast::scroll_chain removes; it is cut to a line pointing to docs/scrolling.md
+ crates/gpui/src/app.rs removed=25 #record_entities_accessed's body is replaced by fast::tracked_entities, which updates only the entities a window started or stopped drawing; it forwards to it
+ crates/gpui/src/key_dispatch.rs removed=55 # reuse_subtree's node-by-node copy is replaced by fast::dispatch::copy_nodes, which writes a reused stretch in one pass, and move_node, used only by it, goes with it; the listener lists become fast::dispatch::Listeners, a one-word change per field
+-crates/gpui_apple/src/metal_renderer.rs hunk=11 added=45 # draw_primitives_to_texture returns the command buffer fast::paths encodes when the frame has paths, a call rustfmt spreads over eleven lines since upstream's objc2-metal port added the surface_textures parameter it must pass on (the frame's CoreVideo textures, kept alive until the GPU completes); draw_polychrome_sprites returns once fast::layers::composite has drawn a batch of scroll layer tiles, a call rustfmt spreads over ten lines; fast::dynamic_textures draws its staged uploads into the frame's command buffer at the draw entry point and resolves a dynamic texture id before the sprite atlas, two-line hooks
++crates/gpui_apple/src/metal_renderer.rs hunk=11 added=54 # draw_primitives_to_texture returns the command buffer fast::paths encodes when the frame has paths, a call rustfmt spreads over eleven lines since upstream's objc2-metal port added the surface_textures parameter it must pass on (the frame's CoreVideo textures, kept alive until the GPU completes); draw_polychrome_sprites returns once fast::layers::composite has drawn a batch of scroll layer tiles, a call rustfmt spreads over ten lines; fast::dynamic_textures draws its staged uploads into the frame's command buffer at the draw entry point and resolves a dynamic texture id before the sprite atlas, two-line hooks; fast::step_patches copies pictures out of the frame before it is presented and presents the frame itself when a picture changes with it
+ crates/gpui/src/gpui.rs hunk=16 # exports fast::composition's public API (window composition, zed-industries/zed#62379) item by item, a list rustfmt spreads over six lines next to the scroll layer exports; fast::dynamic_textures adds its four public names to the same alphabetized group
+-crates/gpui/src/platform.rs hunk=17 added=61 # PlatformWindow's four window composition methods (zed-industries/zed#62379), each a default body forwarding to fast::composition, which rustfmt spreads over three or four lines; PlatformWindow::render_region_to_image and PlatformHeadlessRenderer::render_scene_region_to_image (test-support) are default bodies forwarding to fast::test_rendering::crop_image, which rustfmt spreads over seven or eight lines with their signatures
+-crates/gpui/src/platform/test/window.rs hunk=9 # TestWindow's render_region_to_image (test-support) forwards to fast::test_rendering::render_test_window_region; a trait impl's methods cannot move out of it, and rustfmt spreads its signature over six lines
+-crates/gpui_macos/src/window.rs hunk=19 # PlatformWindow's four window composition methods (zed-industries/zed#62379), each a body forwarding to fast::composition, which rustfmt spreads over three to six lines
++crates/gpui/src/elements/img.rs removed=40 # request_layout's frame timing, which drew the whole window on every display refresh, is replaced by fast::animated_images; it forwards to it
++crates/gpui/src/platform.rs hunk=17 added=75 # PlatformWindow's four window composition methods (zed-industries/zed#62379), each a default body forwarding to fast::composition, which rustfmt spreads over three or four lines; PlatformWindow::render_region_to_image and PlatformHeadlessRenderer::render_scene_region_to_image (test-support) are default bodies forwarding to fast::test_rendering::crop_image, which rustfmt spreads over seven or eight lines with their signatures; PlatformWindow::create_step_patch, the seam of fast::steps, is a default body returning None; decoded clipboard pictures and PNGs pass through fast::animated_images
++crates/gpui/src/platform/test/window.rs hunk=9 # TestWindow's render_region_to_image (test-support) forwards to fast::test_rendering::render_test_window_region; a trait impl's methods cannot move out of it, and rustfmt spreads its signature over six lines; create_step_patch forwards to the recording patch of fast::tests::steps
++crates/gpui_macos/src/window.rs hunk=19 # PlatformWindow's four window composition methods (zed-industries/zed#62379), each a body forwarding to fast::composition, which rustfmt spreads over three to six lines; create_step_patch forwards to the renderer
+ crates/gpui_windows/src/events.rs removed=25 # handle_size_change's resize error handling and handle_device_lost's panic on a failed renderer rebuild are replaced by fast::device_recovery, which retries a resize the device can still serve and asks the platform for new devices before giving up; both forward to it
+ crates/gpui_windows/src/window.rs hunk=18 # PlatformWindow's four window composition methods (zed-industries/zed#62379), each a one-line body forwarding to fast::composition; a trait impl's methods cannot move out of it; post-presentation frame requests add two adjacent hooks
+ crates/gpui_linux/src/linux/wayland/window.rs hunk=19 # WaylandWindow's four window composition methods (zed-industries/zed#62379), each a body forwarding to fast::composition::wayland, which rustfmt spreads over three or six lines
+ crates/gpui_linux/src/linux/x11/window.rs hunk=19 # X11Window's four window composition methods (zed-industries/zed#62379), each a body forwarding to fast::composition::x11, which rustfmt spreads over three or six lines
+ 
+ crates/gpui_linux/src/linux/x11/client.rs added=48 # existing overlay input hook plus native pointer recipient, coordinate and focus-id hooks; a FocusIn/FocusOut arm ignoring focus moves into child windows through fast::x11_focus, which rustfmt spreads over two lines; all routing logic stays in fast::composition::x11
+-crates/gpui_apple/src/text_system.rs hunk=16 added=55 removed=30 # load_family no longer skips a font without an 'm' glyph (the system's Arial Hebrew, Geeza Pro and Apple Color Emoji among them): upstream's guard block, which protected callers of em metrics in Zed's editor, is removed whole; AppleTextSystem holds fast::glyph_coverage::FontSmoothing and forwards set_font_smoothing, font_smoothing, and glyph_dilation_for_color to it
++crates/gpui_apple/src/text_system.rs hunk=16 added=145 removed=35 # load_family no longer skips a font without an 'm' glyph (the system's Arial Hebrew, Geeza Pro and Apple Color Emoji among them): upstream's guard block, which protected callers of em metrics in Zed's editor, is removed whole; AppleTextSystem holds fast::glyph_coverage::FontSmoothing and forwards set_font_smoothing, font_smoothing, and glyph_dilation_for_color to it; one-line hooks for fast::synthetic_styles, whose calls rustfmt spreads over four to nine lines where a font is chosen, a run is laid out and a glyph is measured and drawn, with a fourteen-line method that splits the state it borrows; font_metrics takes the emoji font's from fast::emoji_sizes; fast::fallback_designs builds the line and scales the positions of the fonts it draws by a matrix, and fast::emoji_sizes also gives the origin of an emoji, calls rustfmt spreads over seven to twelve lines; tab_space is a trait method whose body borrows the state it measures with
+ crates/gpui_apple/src/display_link.rs any # zed-industries/zed#67486 and #67878 (the view's CADisplayLink) taken ahead of the import: upstream's file at 0b8d056a with the link fields pub(crate) for fast::display_link_timing; delete at the sync that passes them
+ crates/gpui_macos/src/display_link.rs any # the same two commits: upstream removes the CAMetalDisplayLink source's frame pacing and its tests; delete at the sync that passes them
 diff --git a/vendor/accesskit_macos/src/node.rs b/vendor/accesskit_macos/src/node.rs
 index 75b4e028403f720e0a5d6b124139e1eab459c823..80f7523e452e9abdbb4af8997cb213812641bdf1 100644
 --- a/vendor/accesskit_macos/src/node.rs

@@ -1,0 +1,11 @@
+# Copy to .cargo/config.toml in the folder that holds app/, forks/ and tools/.
+# Builds the app against the working copies in forks/ instead of the pinned
+# releases. Delete that file to go back to the pinned ones.
+[patch."https://github.com/getpaseo/gpui-fast"]
+gpui = { path = "forks/gpui-fast/crates/gpui" }
+gpui_platform = { path = "forks/gpui-fast/crates/gpui_platform" }
+http_client = { path = "forks/gpui-fast/crates/http_client" }
+
+[patch.crates-io]
+gpui = { path = "forks/gpui-fast/crates/gpui" }
+gpui_platform = { path = "forks/gpui-fast/crates/gpui_platform" }
